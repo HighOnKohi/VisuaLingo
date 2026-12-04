@@ -1,0 +1,1 @@
+{"format":"visualingo-mlp-v1","language":"fsl","features":"landmarks_v1","labels":[],"layers":[],"metrics":{"note":"placeholder - run ml/train.py --language fsl --install"}}

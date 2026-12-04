@@ -1,0 +1,1 @@
+{"format":"visualingo-mlp-v1","language":"asl","features":"landmarks_v1","labels":[],"layers":[],"metrics":{"note":"placeholder - run ml/train.py --language asl --install"}}

@@ -1,0 +1,116 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useCameraPermissions } from 'expo-camera';
+import React from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Palette, Radius, Spacing } from '@/constants/theme';
+import type { SignLanguage } from '@/lib/types';
+
+import HandScannerDom from './HandScannerDom';
+
+export interface HandScannerProps {
+  language: SignLanguage;
+  targetLabel?: string | null;
+  allowedLabels?: string[] | null;
+  paused?: boolean;
+  height?: number;
+  onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => void;
+  onMatch?: (label: string) => void;
+  onReady?: (source: 'model' | 'starter', labels: string[]) => void;
+}
+
+export function HandScanner({
+  language,
+  targetLabel = null,
+  allowedLabels = null,
+  paused = false,
+  height = 320,
+  onPrediction,
+  onMatch,
+  onReady,
+}: HandScannerProps) {
+  const [permission, requestPermission] = useCameraPermissions();
+
+  // On native, ask for OS camera permission before mounting the DOM WebView.
+  if (Platform.OS !== 'web' && !permission?.granted) {
+    return (
+      <View style={[styles.gate, { height }]}>
+        <Ionicons name="camera-outline" size={36} color={Palette.blue} />
+        <Text style={styles.gateTitle}>Camera permission needed</Text>
+        <Text style={styles.gateBody}>
+          VisuaLingo uses your camera on-device to detect hand landmarks and recognize signs. No video leaves your device.
+        </Text>
+        <Pressable style={styles.gateBtn} onPress={requestPermission}>
+          <Text style={styles.gateBtnText}>Allow camera</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.wrap, { height }]}>
+      <HandScannerDom
+        language={language}
+        targetLabel={targetLabel}
+        allowedLabels={allowedLabels}
+        paused={paused}
+        onPrediction={async (label, confidence, source) => {
+          onPrediction?.(label, confidence, source);
+        }}
+        onMatch={async (label) => {
+          onMatch?.(label);
+        }}
+        onReady={async (source, labels) => {
+          onReady?.(source, labels);
+        }}
+        dom={{
+          scrollEnabled: false,
+          allowsInlineMediaPlayback: true,
+          mediaPlaybackRequiresUserAction: false,
+          style: { flex: 1, backgroundColor: '#131F24' },
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    width: '100%',
+    borderRadius: Radius.lg,
+    overflow: 'hidden',
+    backgroundColor: '#131F24',
+  },
+  gate: {
+    width: '100%',
+    borderRadius: Radius.lg,
+    backgroundColor: '#1B2B32',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    gap: Spacing.sm,
+  },
+  gateTitle: {
+    color: '#F1F7FB',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  gateBody: {
+    color: '#A6B4BF',
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  gateBtn: {
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.green,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
+  },
+  gateBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 14,
+  },
+});
