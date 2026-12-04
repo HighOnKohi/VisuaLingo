@@ -4,7 +4,7 @@ import React from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Card, Centered, Chip, ChunkyButton } from '@/components/ui';
+import { BrandLogo, Card, Centered, Chip, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
@@ -45,7 +45,15 @@ export default function SettingsScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          <Text style={[styles.title, { color: theme.text }]}>Profile &amp; Settings</Text>
+          <View style={styles.brandHeader}>
+            <BrandLogo size={48} />
+            <View>
+              <Text style={[styles.title, { color: theme.text }]}>VisuaLingo</Text>
+              <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
+                Profile &amp; Settings
+              </Text>
+            </View>
+          </View>
 
           {/* Sign Language Selector (ASL / FSL) */}
           <Card style={styles.card}>
@@ -209,6 +217,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
+  brandHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   title: { fontSize: 24, fontWeight: '900' },
   card: { gap: Spacing.md },
   sectionTitle: { fontSize: 16, fontWeight: '800' },

@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Centered, ChunkyButton } from '@/components/ui';
+import { BrandLogo, Card, Centered, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -53,6 +53,9 @@ export default function AuthScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.wrap}>
           <Card style={styles.card}>
+            <View style={{ alignItems: 'center', marginBottom: 4 }}>
+              <BrandLogo size={68} />
+            </View>
             <Text style={[styles.title, { color: theme.text }]}>
               {mode === 'signin' ? 'Welcome back' : 'Create your account'}
             </Text>

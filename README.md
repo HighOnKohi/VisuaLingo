@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/images/logo.png" alt="VisuaLingo logo" width="96" />
+</p>
+
 # VisuaLingo
 
 A Duolingo-style sign language learning app for **American Sign Language (ASL)** and **Filipino Sign Language (FSL)** — built with **Expo (React Native + Web)**, **Supabase**, **Vercel**, and a **Python + MediaPipe** training pipeline with **on-device / in-browser inference**.

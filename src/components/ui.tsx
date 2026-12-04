@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import React from 'react';
 import {
   Pressable,
@@ -14,6 +15,19 @@ import { LANGUAGES } from '@/content/curriculum';
 import { useTheme } from '@/hooks/use-theme';
 import { effectiveStreak } from '@/lib/dates';
 import type { SignLanguage, Stats } from '@/lib/types';
+
+const LOGO_SOURCE = require('@/assets/images/logo.png');
+
+export function BrandLogo({ size = 32 }: { size?: number }) {
+  return (
+    <Image
+      source={LOGO_SOURCE}
+      style={{ width: size, height: size }}
+      contentFit="contain"
+      accessibilityLabel="VisuaLingo logo"
+    />
+  );
+}
 
 type ButtonVariant = 'green' | 'blue' | 'orange' | 'red' | 'purple' | 'outline';
 
@@ -190,13 +204,16 @@ export function TopStatsBar({
   return (
     <View style={[styles.statsBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
       <Centered style={styles.statsBarInner}>
-        <Pressable
-          onPress={onLanguagePress}
-          style={[styles.langPill, { backgroundColor: theme.muted, borderColor: theme.border }]}>
-          <Text style={styles.langFlag}>{langInfo.flag}</Text>
-          <Text style={[styles.langCode, { color: theme.text }]}>{langInfo.short}</Text>
-          <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
-        </Pressable>
+        <View style={styles.brandLeft}>
+          <BrandLogo size={32} />
+          <Pressable
+            onPress={onLanguagePress}
+            style={[styles.langPill, { backgroundColor: theme.muted, borderColor: theme.border }]}>
+            <Text style={styles.langFlag}>{langInfo.flag}</Text>
+            <Text style={[styles.langCode, { color: theme.text }]}>{langInfo.short}</Text>
+            <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
+          </Pressable>
+        </View>
 
         <View style={styles.statGroup}>
           <View style={styles.statItem}>
@@ -284,6 +301,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  brandLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   langPill: {
     flexDirection: 'row',
