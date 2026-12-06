@@ -349,3 +349,35 @@ create policy "resources: public read" on public.resources
   for select using (is_published or public.is_admin());
 create policy "resources: admin write" on public.resources
   for all using (public.is_admin()) with check (public.is_admin());
+
+-- ---------------------------------------------------------------------------
+-- Role privileges (required on newer Supabase projects without default grants)
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+
+grant select on
+  public.lessons,
+  public.lesson_items,
+  public.quiz_questions,
+  public.resource_categories,
+  public.resources
+to anon;
+
+grant select, update on public.profiles to authenticated;
+
+grant select on
+  public.lesson_progress,
+  public.quiz_attempts,
+  public.daily_activity
+to authenticated;
+
+grant select, insert, update, delete on
+  public.lessons,
+  public.lesson_items,
+  public.quiz_questions,
+  public.resource_categories,
+  public.resources
+to authenticated;
+
+grant execute on function public.is_admin() to anon, authenticated;
+grant execute on function public.record_quiz_attempt(uuid, integer, integer, date) to authenticated;

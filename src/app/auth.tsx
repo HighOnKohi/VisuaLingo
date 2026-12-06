@@ -18,6 +18,14 @@ export default function AuthScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const exitAuth = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
+  };
+
   const submit = async () => {
     setError(null);
     setNotice(null);
@@ -29,14 +37,14 @@ export default function AuthScreen() {
     try {
       if (mode === 'signin') {
         await signIn(email, password);
-        router.back();
+        exitAuth();
       } else {
         const res = await signUp(email, password, displayName || email.split('@')[0]);
         if (res.needsConfirm) {
           setNotice('Check your inbox to confirm your email, then sign in.');
           setMode('signin');
         } else {
-          router.back();
+          exitAuth();
         }
       }
     } catch (err) {

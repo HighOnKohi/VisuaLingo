@@ -7,8 +7,9 @@ This guide covers deploying all three pieces of VisuaLingo: **Supabase** (databa
 ## 1. Supabase Setup
 
 1. Create a new project at [supabase.com](https://supabase.com).
-2. In the **SQL Editor**, run the initial schema migration:
+2. In the **SQL Editor**, run the SQL migrations in order:
    - [`supabase/migrations/20261204000000_init.sql`](../supabase/migrations/20261204000000_init.sql)
+   - [`supabase/migrations/20261206000000_grants.sql`](../supabase/migrations/20261206000000_grants.sql) *(idempotent role grants for `anon` / `authenticated`)*
 3. Next, run the curriculum & starter resource seed:
    - [`supabase/seed.sql`](../supabase/seed.sql)
    *(Both files are idempotent if you need to re-run the seed later after running `npm run seed:generate`.)*

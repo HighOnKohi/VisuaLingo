@@ -213,9 +213,10 @@ Populate `.env` (for local runs) and **Vercel → Project Settings → Environme
 
 ### Database Migrations
 
-Run these two SQL files in order in the **Supabase SQL Editor**:
-1. `supabase/migrations/20261204000000_init.sql` — creates all 9 tables, triggers (`handle_new_user`, `protect_profile_columns`), `is_admin()`, RLS policies, and the atomic `record_quiz_attempt()` RPC
-2. `supabase/seed.sql` — idempotently seeds ASL & FSL lessons, default resource categories, and starter resources *(regenerated from `src/content/curriculum.ts` via `npm run seed:generate`)*
+Run these SQL files in order in the **Supabase SQL Editor**:
+1. `supabase/migrations/20261204000000_init.sql` — creates all 9 tables, triggers (`handle_new_user`, `protect_profile_columns`), `is_admin()`, RLS policies, role grants, and the atomic `record_quiz_attempt()` RPC
+2. `supabase/migrations/20261206000000_grants.sql` — idempotent least-privilege `GRANT`s for `anon` and `authenticated` roles *(safe to re-run on existing projects)*
+3. `supabase/seed.sql` — idempotently seeds ASL & FSL lessons, default resource categories, and starter resources *(regenerated from `src/content/curriculum.ts` via `npm run seed:generate`)*
 
 To promote a signed-up account to administrator (unlocking **Admin Studio**):
 ```sql
