@@ -82,9 +82,46 @@ Until you install a trained `assets/models/asl.json` or `assets/models/fsl.json`
 
 ---
 
-## Scope: Static vs Motion Signs
+## Scope: Static vs Dynamic (Motion) Signs
 
-Single-frame landmark classification works best on **static handshapes** (manual alphabet except `J`/`Z`, numbers `0`–`9`, static signs like `i-love-you`). Signs requiring trajectory motion (`J`, `Z`, `10`, multi-step words/phrases) have `recognizable: false` in `src/content/curriculum.ts` so quizzes automatically test them with multiple-choice questions instead of frustrating camera prompts.
+VisuaLingo supports **two complementary on-device classifiers** built on the same **MediaPipe `HandLandmarker`** (`numHands: 2`):
+
+1. **Static handshapes (`landmarks_v1` → `visualingo-mlp-v1`)**: single-frame 63-float vectors for fingerspelling letters (except `J`/`Z`), numbers `0`–`9`, and static signs (`i-love-you`). Stored in `assets/models/{asl,fsl}.json`.
+2. **Dynamic movement signs (`seq_v1` → `visualingo-seq-v1`)**: `MotionSegmenter` detects `idle → moving → idle` segments across **1 or 2 hands**, extracts 67-float frame vectors (primary 10-point shape + wrist position/scale + secondary hand flag/shape/position/scale), normalizes the trajectory to mean primary wrist & scale, resamples to `12` frames, and appends clipped duration (`805` floats total). Stored in `assets/models/{asl,fsl}-seq.json`.
+   - When `assets/models/asl-seq.json` is still a placeholder, a conservative **ASL-only starter dynamic classifier** (`src/recognition/dynamic-starter.ts`) handles 6 mutually exclusive starter motions (`hello`, `yes`, `please`, `sorry`, `help`, `more`).
+   - **FSL isolation:** ASL word motions are **never** applied to FSL. Train a dedicated FSL dynamic model from **FSL-105** (CC BY 4.0) or FSL webcam recordings.
+   - Include a `_none` background class (reaching, scratching, random motion) during training; labels starting with `_` are treated as "not a sign" so uncertain movements display *"Sign not recognized. Please try again."*
+
+### Training Dynamic Models (`seq_v1` / `visualingo-seq-v1`)
+
+```bash
+cd ml
+
+# Option A — Record 1- or 2-hand dynamic clips via webcam (SPACE starts/stops each clip, or --auto)
+python collect_sequences.py --language asl --label hello --samples 30 --source signer1
+python collect_sequences.py --language asl --label _none --samples 40 --source signer1
+python collect_sequences.py --language fsl --label hello --samples 30 --source signer1
+
+# Option B — Extract sequences from CC BY 4.0 video datasets (PopSign ASL v1.0 / FSL-105)
+python extract_sequences_from_videos.py \
+  --language asl \
+  --root /path/to/popsign_videos \
+  --labels hello,goodbye,please,thank-you,yes,no,help,water,food,drink,happy,sad,good,bad \
+  --max-per-class 80
+
+# Or using a CSV manifest (e.g. FSL-105 train.csv):
+python extract_sequences_from_videos.py \
+  --language fsl \
+  --root /path/to/fsl105/clips \
+  --manifest /path/to/fsl105/train.csv \
+  --video-col video --label-col label
+
+# Train, export, and install into assets/models/<lang>-seq.json:
+python train_sequences.py --language asl --group-by-source --install
+python train_sequences.py --language fsl --group-by-source --install
+```
+
+See [`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md) for dataset licensing and hardware/model comparisons.
 
 ---
 

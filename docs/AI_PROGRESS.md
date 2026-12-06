@@ -6,160 +6,173 @@
 
 ## 1. Project Overview
 
-- **Project:** VisuaLingo — Duolingo-style sign language learning app for **American Sign Language (ASL)** and **Filipino Sign Language (FSL)**.
+- **Project:** VisuaLingo — Duolingo-style sign language learning & beginner translation app for **American Sign Language (ASL)** and **Filipino Sign Language (FSL)**.
 - **Repository:** `HighOnKohi/VisuaLingo` (branch: `main`)
 - **Primary Development Objective:** Integrate suitable pre-trained ML models into the existing Expo / React Native + Web architecture to support:
-  - **Feature A (Sign Language → English):** Camera-based static and dynamic (1- and 2-hand) gesture recognition mapped to English meanings and controlled language-specific phrases.
-  - **Feature B (English → Sign Language):** Beginner-friendly English word and simple phrase lookup displaying authentic ASL or FSL demonstrations, gloss order, grammar notes, and step-by-step replay.
-- **Core Technologies:** Expo SDK 58 (`expo` `~58.1.1`), React Native `0.88.1`, React `19.3.0` (React Compiler enabled), Expo Router 58 (`expo-router/js-tabs`), TypeScript `~6.0.3`, `@mediapipe/tasks-vision` `^1.3.0` (loaded lazily in `'use dom'`), Supabase (`@supabase/supabase-js` `^2.120.0`) with offline `AsyncStorage` Guest Mode fallback, Vercel static SPA export, and offline Python 3.13 + scikit-learn + MediaPipe pipeline (`ml/`).
+  - **Feature A (Sign Language → English):** Camera-based 1- and 2-hand static and dynamic gesture recognition mapped to English meanings and controlled language-specific phrases.
+  - **Feature B (English → Sign Language):** Beginner-friendly English word and simple phrase lookup displaying verified ASL or FSL demonstrations, gloss order, grammar notes, and step-by-step replay.
+- **Core Technologies:** Expo SDK 58 (`expo` `~58.1.1`), React Native `0.88.1`, React `19.3.0` (React Compiler enabled), Expo Router 58 (`expo-router/js-tabs`), TypeScript `~6.0.3`, `@mediapipe/tasks-vision` `^1.3.0` (lazy browser ESM dynamic `import()` in `'use dom'`), Supabase (`@supabase/supabase-js` `^2.120.0`) + offline `AsyncStorage` Guest Mode fallback, Vercel static SPA export, and offline Python 3.13 + scikit-learn + MediaPipe pipeline (`ml/`).
 
 ---
 
 ## 2. Overall Development Status
 
-- **Current Phase:** Phase 2 — Model Integration (Dynamic & 2-Hand Recognition)
+- **Current Phase:** Core Implementation Complete (Phases 1–6 automated verification passed; dataset training & physical-device camera QA remain optional follow-up milestones)
 - **Completed Phases:**
-  - Phase 1: Repository Analysis & Pre-Trained Model Research
-- **Ongoing Phases:**
-  - Phase 2: Model Integration (core `seq_v1` TS/Python modules written; scanner integration, collection/video extraction scripts, and tests remaining)
-- **Pending Phases:**
-  - Phase 3: Sign-to-English Translation
-  - Phase 4: English-to-Sign Translation
-  - Phase 5: UI Integration
-  - Phase 6: Testing & Validation
-- **Estimated Completion:** ~25%
+  - Phase 1: Repository Analysis & Pre-Trained Model Research (`0247260`)
+  - Phase 2: Model Integration — 2-hand MediaPipe HandLandmarker + `seq_v1` / `visualingo-seq-v1` dynamic recognition + ASL starter dynamic classifier + Python training/extraction scripts (`c18cca7`)
+  - Phase 3: Sign-to-English Translation Engine (`97ac383`)
+  - Phase 4: English-to-Sign Translation Engine (`97ac383`)
+  - Phase 5: UI Integration — `SignToEnglishView`, `EnglishToSignView`, Camera tab 3-mode switcher, Learn screen quick-launch (`5ebc245`)
+  - Phase 6: Automated Testing, Python ↔ TS Parity, Web Build & Expo Doctor Validation (`5ebc245` + docs commit)
+- **Ongoing / Optional Next Phases:**
+  - Training & installing real-world weights (`assets/models/{asl,fsl}.json` and `assets/models/{asl,fsl}-seq.json`) from PopSign ASL v1.0 (CC BY 4.0) and FSL-105 (CC BY 4.0) / webcam recordings.
+  - Physical-device lighting/distance/camera QA on Web, Android, and iOS.
+  - Optional future upgrade to MediaPipe Holistic Landmarker (face + pose + hands) for body-location-dependent signs (chin/forehead/chest) and facial grammar.
+- **Estimated Completion:** 90% (100% of software architecture, pipelines, UI, and automated tests; remaining 10% is collecting/downloading CC BY 4.0 datasets to train production `.json` weights and manual live-camera testing).
 
 ---
 
 ## 3. Repository Analysis
 
 ### Important Directories & Files
-- `src/app/` — Expo Router screens (`_layout.tsx`, `(tabs)/index.tsx`, `(tabs)/practice.tsx`, `(tabs)/resources.tsx`, `(tabs)/progress.tsx`, `(tabs)/settings.tsx`, `lesson/[id].tsx`, `quiz/[id].tsx`, `resource/[id].tsx`, `admin/index.tsx`, `auth.tsx`).
-- `src/recognition/` — On-device inference:
-  - `recognizer.ts` — `landmarksV1()` (63-float vector), `mlpForward()`, starter static heuristic (16+ handshapes: `A, B, D, F, I, L, S, U, V, W, Y, 1–9, i-love-you`), `PredictionSmoother` (6-frame majority vote).
-  - `sequence.ts` — *(new, uncommitted)* `seq_v1` dynamic sequence features (12 frames × 67 dims + duration = 805 floats), 2-hand ordering (`orderHands`), `MotionSegmenter`, `createSequenceRecognizer` (confidence + margin thresholds, `_` background filtering).
-  - `models.ts` — Static JSON imports for `assets/models/{asl,fsl}.json` and recognizer cache.
-  - `HandScannerDom.tsx` — `'use dom'` webcam + MediaPipe `HandLandmarker` (currently `numHands: 1`; needs upgrade to `numHands: 2` + dynamic segmentation).
-  - `HandScanner.tsx` — Native `expo-camera` permission gate wrapping `HandScannerDom`.
-- `src/content/curriculum.ts` — Single source of truth for 19 lessons (11 ASL, 8 FSL), 4 resource categories, and 2 starter resources (`supabase/seed.sql` generated via `npm run seed:generate`).
-- `src/components/` — `ui.tsx` (Duolingo primitives) and `ResourceEmbed.tsx` (YouTube, Vimeo, Drive, video, image, PDF, iframe/WebView).
-- `src/lib/` — `supabase.ts`, `api.ts`, `local-store.ts`, `dates.ts`, `embeds.ts`, `quiz-engine.ts`, `types.ts`.
-- `assets/models/` — `asl.json` and `fsl.json` (currently empty `visualingo-mlp-v1` placeholders; no trained weights shipped yet).
-- `ml/` — Offline Python training pipeline (`visualingo_ml/`, `collect.py`, `extract_from_images.py`, `train.py`, `predict_check.py`, `tests/`). Virtual env exists at `ml/.venv` (Windows `ml/.venv/Scripts/python.exe`, Python 3.13.1, numpy 2.5.5, scikit-learn 1.9.1, pandas, pytest, tqdm).
-- `scripts/` — `generate-seed.ts`, `test-core.ts`.
-
-### What Already Works
-- Full 5-tab Expo app with offline Guest Mode and Supabase cloud sync (with RLS + role grants fixed in commit `1f99074`).
-- Real-time 1-hand MediaPipe `HandLandmarker` skeleton tracking in browser and `@expo/dom-webview`.
-- Static handshape recognition via starter heuristic (16+ shapes) and `visualingo-mlp-v1` JSON MLP runtime.
-- Post-lesson quizzes with live camera *"Sign it!"* challenges and MC fallback.
-- Admin Studio for attaching embeddable resource links and per-sign lesson media.
-
-### What Was Missing
-- 2-hand tracking (`numHands: 2`) and dynamic/movement sign recognition.
-- Sign-to-English real-time translation with hold stability, duplicate prevention, explicit uncertain-sign messaging, and language-specific phrase mapping.
-- English-to-Sign lookup, ASL/FSL grammatical gloss ordering, and step-by-step demonstration playback.
-- AI progress and handoff docs (`docs/AI_PROGRESS.md`, `docs/AI_HANDOFF.md`).
+- `src/recognition/` — On-device ML inference:
+  - `recognizer.ts` — `landmarksV1()` (63 floats), `mlpForward()`, starter static heuristic (16+ handshapes), `PredictionSmoother`.
+  - `sequence.ts` — `seq_v1` dynamic sequence features (12 frames × 67 dims + duration = 805 floats), 2-hand `orderHands()`, `frameVectorV1()`, `sequenceV1()`, `MotionSegmenter`, `createSequenceRecognizer()` (confidence + margin gating, `_` background class rejection).
+  - `dynamic-starter.ts` — Conservative **ASL-only** starter dynamic recognizer for 6 mutually exclusive motions (`hello`, `yes`, `please`, `sorry`, `help`, `more`); never applied to FSL.
+  - `models.ts` — Static JSON imports for `asl.json`, `fsl.json`, `asl-seq.json`, `fsl-seq.json`; `getRecognizer`, `getSequenceRecognizer`, `evaluateDynamicSegment`, `getDynamicSource`, `getDynamicLabels`, `isSignRecognizable`.
+  - `HandScannerDom.tsx` — `'use dom'` webcam + MediaPipe `HandLandmarker` (`numHands: 2`), dual-hand skeleton canvas overlay, static + dynamic `MotionSegmenter` pipeline, hand-count & motion/uncertain HUD.
+  - `HandScanner.tsx` — Native `expo-camera` permission gate forwarding static, dynamic, and hand-state callbacks.
+- `src/content/` — `curriculum.ts` (single source of truth for lessons & `supabase/seed.sql`) and `vocabulary.ts` (strictly separated ASL & FSL beginner vocabularies, verified Lifeprint ASL reference links, and language-specific phrase mappings).
+- `src/translation/`:
+  - `sign-to-english.ts` — `SignTranslationSession` (confidence validation, static hold stability, duplicate suppression/cooldown, `"Sign not recognized. Please try again."` uncertain handling) and `translateSignSequence()` (ASL/FSL grammar-aware phrase matching + fingerspelling).
+  - `english-to-sign.ts` — `normalizeEnglish()` + `translateEnglishToSign()` (ASL/FSL phrase & word lookup, dynamic `"My name is <name>"` fingerspelling, `"spell <word>"`, admin `lesson_items.media_url` overlay, strict unsupported-input handling).
+- `src/components/` — `ui.tsx`, `ResourceEmbed.tsx`, `SignToEnglishView.tsx`, `EnglishToSignView.tsx`.
+- `src/app/(tabs)/practice.tsx` — 3-mode switcher (`Sign → EN` | `EN → Sign` | `Practice`), preserving existing Practice mode.
+- `src/app/(tabs)/index.tsx` — Learn path + quick-launch **Sign Translator** card.
+- `assets/models/` — `asl.json`, `fsl.json` (`visualingo-mlp-v1` placeholders), `asl-seq.json`, `fsl-seq.json` (`visualingo-seq-v1` placeholders).
+- `ml/` — Offline Python training pipeline:
+  - Static: `collect.py`, `extract_from_images.py`, `train.py`, `predict_check.py`, `visualingo_ml/{features,landmarker,dataset,training,model_io}.py`.
+  - Dynamic: `collect_sequences.py`, `extract_sequences_from_videos.py`, `train_sequences.py`, `visualingo_ml/{sequence,seq_dataset,seq_training}.py`.
+  - Tests: `ml/tests/{test_features,test_pipeline,test_sequence}.py`.
+  - Local venv: `ml/.venv` (Windows `ml/.venv/Scripts/python.exe`, Python 3.13.1, numpy 2.5.5, scikit-learn 1.9.1, pandas, pytest, tqdm).
 
 ---
 
 ## 4. Model Research
 
-Full comparison table, sizes, URLs, and licensing notes live in [`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md).
+Full comparison table, measured binary sizes, URLs, and licensing review live in [`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md).
 
-- **Selected Pre-Trained Backbone:** **MediaPipe Hand Landmarker** (`hand_landmarker.task`, float16 v1, 7,819,105 bytes measured, Apache-2.0) — extended from `numHands: 1` to `numHands: 2`.
-- **Selected Classifiers:**
+- **Selected Pre-Trained Backbone:** **MediaPipe Hand Landmarker** (`hand_landmarker.task`, float16 v1, 7,819,105 bytes measured, Apache-2.0), upgraded from `numHands: 1` to `numHands: 2`.
+- **Selected On-Device Classifiers:**
   - Static: `landmarks_v1` (63 floats) → `visualingo-mlp-v1` JSON MLP + built-in starter heuristic.
-  - Dynamic: `seq_v1` (12 frames × 67 dims + duration = 805 floats) → `visualingo-seq-v1` JSON MLP (pure TS `mlpForward`, zero extra WASM runtime) + strict ASL-only starter dynamic heuristic for unambiguous starter gestures until trained models are installed.
-- **Recommended Datasets (CC BY 4.0):**
+  - Dynamic: `seq_v1` (805 floats) → `visualingo-seq-v1` JSON MLP (reuses pure-TS `mlpForward`, zero extra WASM/TFLite/ONNX runtime) + strict ASL-only starter dynamic heuristic until trained weights are installed.
+- **Selected Open Datasets (CC BY 4.0):**
   - ASL: **PopSign ASL v1.0** (250 isolated signs, CC BY 4.0) + webcam collection.
-  - FSL: **FSL-105** (105 introductory signs, 2,130 clips, DOI `10.17632/48y2y99mb9`, CC BY 4.0) + webcam collection with Deaf FSL signers.
-- **Rejected Models/Datasets:**
-  - MediaPipe Gesture Recognizer (8.37 MB, only 7 canned gestures; only `ILoveYou` maps to a real sign).
-  - MediaPipe Holistic Landmarker (13.68 MB; deferred until hands-only pipeline is validated due to WebView perf cost).
-  - Kaggle ISLR TFLite solutions (unverified weight publication / competition data redistribution terms; requires Holistic + TFLite WASM runtime).
-  - WLASL (C-UDA 1.0, non-commercial), MS-ASL (non-commercial research only), ASL Citizen (restricted research license).
-- **Verified External ASL Demo Links:** 37 Lifeprint (`lifeprint.com/asl101/pages-signs/...`) URLs verified HTTP 200 with matching titles on 2026-12-06 (external linking only, never re-hosted).
+  - FSL: **FSL-105** (105 introductory signs, 2,130 clips, DOI `10.17632/48y2y99mb9`, CC BY 4.0) + webcam collection with FSL signers.
+- **Rejected Models/Datasets:** MediaPipe Gesture Recognizer (only 7 generic gestures; 8.37 MB), MediaPipe Holistic (13.68 MB, deferred to future upgrade), Kaggle ISLR TFLite weights (unverified weight publication/data redistribution terms + heavy runtime), WLASL (C-UDA 1.0, non-commercial), MS-ASL (non-commercial research only), ASL Citizen (restricted research license).
 
 ---
 
 ## 5. Implementation Progress
 
 ### Completed
-- Repository inspection and model/dataset licensing research ([`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md)).
-- Created `docs/AI_PROGRESS.md` and `docs/AI_HANDOFF.md`.
-- Core `seq_v1` dynamic feature extraction & `MotionSegmenter` in TypeScript (`src/recognition/sequence.ts`) and Python (`ml/visualingo_ml/sequence.py`).
-- Sequence model export/load/install helpers in `ml/visualingo_ml/model_io.py`, dataset I/O in `ml/visualingo_ml/seq_dataset.py`, training + augmentation in `ml/visualingo_ml/seq_training.py`, and CLI `ml/train_sequences.py`.
+- Phase 1: Repository analysis & model/dataset licensing report (`docs/MODEL_RESEARCH.md`, `0247260`).
+- Phase 2: 2-hand MediaPipe tracking, `seq_v1` + `MotionSegmenter` + `visualingo-seq-v1` in TS & Python, ASL starter dynamic classifier, webcam & video-dataset Python extractors, pytest & cross-language parity tests (`c18cca7`).
+- Phase 3: Sign-to-English engine with stability holds, duplicate suppression, uncertain-sign banner, controlled ASL/FSL phrase mapping, and fingerspelling aggregation (`97ac383`).
+- Phase 4: English-to-Sign engine with contraction normalization, ASL/FSL grammar-ordered glosses, verified Lifeprint ASL links, admin `media_url` integration, `"My name is <name>"` fingerspelling, and strict unsupported-input messaging (`97ac383`).
+- Phase 5: `SignToEnglishView.tsx`, `EnglishToSignView.tsx`, 3-mode switcher in `src/app/(tabs)/practice.tsx`, and quick-launch card in `src/app/(tabs)/index.tsx` (`5ebc245`).
+- Phase 6: Full automated verification (`typecheck`, `lint`, `test:core`, `pytest`, `build:web`, `expo-doctor`) and documentation updates.
 
-### In Progress / Pending
-- Placeholder `assets/models/{asl,fsl}-seq.json`, `src/recognition/dynamic-starter.ts`, `src/recognition/models.ts` dynamic loader, and `HandScannerDom.tsx` / `HandScanner.tsx` 2-hand + dynamic upgrade.
-- Python scripts: `ml/collect_sequences.py`, `ml/extract_sequences_from_videos.py`, `ml/tests/test_sequence.py`.
-- Windows + Unix venv detection and `seq_v1` parity tests in `scripts/test-core.ts`.
-- Phase 3: `src/content/vocabulary.ts` and `src/translation/sign-to-english.ts`.
-- Phase 4: `src/translation/english-to-sign.ts`.
-- Phase 5: Bidirectional translator UI (`SignToEnglishView.tsx`, `EnglishToSignView.tsx`, Camera tab integration, Learn shortcut).
-- Phase 6: Full automated verification (`typecheck`, `lint`, `test:core`, `pytest`, `build:web`, `expo-doctor`) and doc updates.
+### Created Files
+- `docs/MODEL_RESEARCH.md`
+- `docs/AI_PROGRESS.md`
+- `docs/AI_HANDOFF.md`
+- `assets/models/asl-seq.json`, `assets/models/fsl-seq.json`
+- `src/recognition/sequence.ts`, `src/recognition/dynamic-starter.ts`
+- `src/content/vocabulary.ts`
+- `src/translation/sign-to-english.ts`, `src/translation/english-to-sign.ts`
+- `src/components/SignToEnglishView.tsx`, `src/components/EnglishToSignView.tsx`
+- `ml/visualingo_ml/sequence.py`, `ml/visualingo_ml/seq_dataset.py`, `ml/visualingo_ml/seq_training.py`
+- `ml/collect_sequences.py`, `ml/extract_sequences_from_videos.py`, `ml/train_sequences.py`
+- `ml/tests/test_sequence.py`
 
-### Created / Modified Files (so far)
-- Created: `docs/MODEL_RESEARCH.md`, `docs/AI_PROGRESS.md`, `docs/AI_HANDOFF.md`, `src/recognition/sequence.ts`, `ml/visualingo_ml/sequence.py`, `ml/visualingo_ml/seq_dataset.py`, `ml/visualingo_ml/seq_training.py`, `ml/train_sequences.py`.
-- Modified: `ml/visualingo_ml/model_io.py`.
-- Dependencies: None added to `package.json`. Local `ml/.venv` created with `numpy`, `scikit-learn`, `pandas`, `pytest`, `tqdm`.
+### Modified Files
+- `ml/visualingo_ml/model_io.py`
+- `src/recognition/models.ts`, `src/recognition/HandScannerDom.tsx`, `src/recognition/HandScanner.tsx`
+- `src/app/(tabs)/practice.tsx`, `src/app/(tabs)/index.tsx`
+- `scripts/test-core.ts`
+- `docs/ML_PIPELINE.md`
+
+### Dependencies Installed / Removed
+- **npm (`package.json`):** Zero new packages added (reused existing Expo SDK 58, `@mediapipe/tasks-vision`, `expo-camera`, `expo-web-browser`, `expo-haptics`).
+- **Python (`ml/.venv`, gitignored):** Installed `numpy 2.5.5`, `scikit-learn 1.9.1`, `pandas`, `pytest`, `tqdm`. *(Install `mediapipe` and `opencv-python` from `ml/requirements.txt` when running webcam/video extraction locally.)*
 
 ---
 
 ## 6. Machine Learning Status
 
-- **MediaPipe:** `HandLandmarker` (`@mediapipe/tasks-vision` `^1.3.0`) running in `HandScannerDom.tsx` (still `numHands: 1`; upgrade to `numHands: 2` next).
-- **Static Recognition:** Working (starter heuristic + `visualingo-mlp-v1` runtime); placeholder `asl.json` / `fsl.json`.
-- **Dynamic Recognition:** Core `seq_v1` math + segmenter implemented in TS & Python; not yet wired into `HandScannerDom.tsx` or tested.
-- **ASL vs FSL Separation:** Strictly enforced; separate models (`asl.json`, `asl-seq.json` vs `fsl.json`, `fsl-seq.json`) and separate vocabularies.
-- **Actual Measured Accuracy:** No real-world dataset has been trained yet (no fabricated accuracy numbers).
+- **MediaPipe:** `HandLandmarker` (`@mediapipe/tasks-vision` `^1.3.0`) upgraded to `numHands: 2` in `HandScannerDom.tsx`, drawing primary (`#1CB0F6`/`#58CC02`) and secondary (`#CE82FF`/`#A5ED6E`) hand skeletons.
+- **Static Recognition:** Active via `landmarks_v1` + starter heuristic (16+ shapes) or trained `assets/models/{asl,fsl}.json`.
+- **Dynamic Recognition:** Active via `MotionSegmenter` + `seq_v1` + `visualingo-seq-v1` (`assets/models/{asl,fsl}-seq.json`), with a 6-sign ASL-only starter dynamic heuristic (`hello`, `yes`, `please`, `sorry`, `help`, `more`).
+- **ASL Status:** 16+ static starter signs + 6 dynamic starter signs ready immediately; ready for PopSign ASL v1.0 extraction & training.
+- **FSL Status:** Manual alphabet + numbers `1–5` + `i-love-you` (`Mahal kita`) active via static starter recognizer; dynamic FSL intentionally waits for a dedicated FSL model (`assets/models/fsl-seq.json` trained from FSL-105 or FSL signers).
+- **Measured Real-World Accuracy:** None claimed (production datasets have not yet been downloaded/trained; synthetic pipeline tests pass >90% static and >85% dynamic validation accuracy).
 
 ---
 
 ## 7. Translation Status
 
-- Sign-to-English engine: Pending (Phase 3).
-- English-to-Sign engine: Pending (Phase 4).
-- Vocabulary & phrase catalog: Pending (Phase 3/4).
+- **ASL Vocabulary:** 38 word entries (Greetings, Courtesy, Responses, People, Needs, Emotions, General/Questions) + 26 letters (`A–Z`) + 11 numbers (`0–10`). 36 verified HTTP-200 Lifeprint reference links attached (external links only).
+- **FSL Vocabulary:** 36 distinct FSL word entries with Tagalog/English glosses + 26 manual alphabet letters + numbers `1–5`. Admin-attached `lesson_items.media_url` renders inline via `ResourceEmbed` when present; honest notice shown when video media is not yet attached.
+- **Supported Phrases:** 18 ASL phrases and 13 FSL phrases (covering all 11 required beginner examples: *Hello*, *Thank you*, *Please*, *How are you?*, *My name is…* including arbitrary fingerspelled names, *I need help.*, *Good morning.*, *What is your name?*, *Nice to meet you.*, *I am learning sign language.*, *Where is the bathroom?*), plus `"spell <word>"` fingerspelling.
+- **Unsupported Expressions:** Explicitly return `status: 'unsupported'` with helpful suggestions — never force word-by-word translations or invent meanings.
 
 ---
 
 ## 8. Issues and Blockers
 
-- `scripts/test-core.ts` currently only checks `ml/.venv/bin/python` (Unix); on Windows the venv binary is `ml/.venv/Scripts/python.exe`, so Python↔TS parity was silently skipped on Windows. Will fix in Phase 2.
-- `ml/.venv` does not yet have `mediapipe` or `opencv-python` installed (only core numeric/training libs `numpy`, `scikit-learn`, `pandas`, `pytest`, `tqdm` are installed for fast headless tests; webcam/video extraction scripts gracefully import `cv2`/`mediapipe` at runtime).
-- Hands-only landmarks cannot observe facial expressions or body-part touch points (forehead/chin/chest); documented as a known limitation until Holistic is evaluated in a future phase.
+- **Hands-only tracking limitation:** `HandLandmarker` tracks 21 points per hand but not face/body landmarks, so signs differentiated mainly by body touch location (e.g., chin vs. forehead vs. chest) or eyebrow grammar require a future Holistic upgrade for high real-world accuracy.
+- **Trained models not yet bundled:** `assets/models/{asl,fsl}.json` and `assets/models/{asl,fsl}-seq.json` remain lightweight placeholders until training data is collected/extracted locally (PopSign / FSL-105 / webcam).
+- **FSL demonstration videos:** No CC BY 4.0 FSL clips are bundled yet; instructors can attach links in Admin Studio → Lesson Media or host FSL-105 clips with attribution.
+- **Live camera / mobile device QA:** Automated tests, web export, and Expo Doctor all pass, but physical lighting/distance/iOS/Android camera QA requires running on real devices/browsers with a webcam.
 
 ---
 
 ## 9. Testing
 
-- Not yet run on the new dynamic modules (scheduled at end of Phase 2 and Phase 6).
+| Check | Command | Result |
+| --- | --- | --- |
+| TypeScript strict check | `npm run typecheck` | **Passed** (0 errors) |
+| ESLint + React Compiler | `npm run lint` | **Passed** (0 errors, 0 warnings) |
+| Core TS + ML parity + Translation tests | `npm run test:core` | **Passed** (Python ↔ TS `landmarks_v1`, `seq_v1` & MLP parity verified; all static/dynamic/Sign→EN/EN→Sign tests passed) |
+| Python ML suite | `ml\.venv\Scripts\python.exe -m pytest ml/tests -q` | **Passed** (`13 passed in 13.68s`) |
+| Production Vercel Web SPA build | `npm run build:web` | **Passed** (`dist/` exported cleanly, 1024 modules) |
+| Expo project diagnostics | `npx expo-doctor` | **Passed** (`20/20 checks passed`) |
+| Live webcam / iOS / Android hardware QA | Manual testing on devices | **Not performed** (headless environment) |
 
 ---
 
 ## 10. Next Steps (Priority Order)
 
-1. Commit Milestone 1 docs (`docs/MODEL_RESEARCH.md`, `docs/AI_PROGRESS.md`, `docs/AI_HANDOFF.md`).
-2. Finish Phase 2: `assets/models/{asl,fsl}-seq.json`, `src/recognition/dynamic-starter.ts`, `src/recognition/models.ts`, `HandScannerDom.tsx` + `HandScanner.tsx` (`numHands: 2` + dynamic pipeline), `ml/collect_sequences.py`, `ml/extract_sequences_from_videos.py`, `ml/tests/test_sequence.py`, and `scripts/test-core.ts` parity tests.
-3. Run pytest + `test:core` + `typecheck` + `lint`; commit Milestone 2.
-4. Implement Phase 3 & 4: `src/content/vocabulary.ts`, `src/translation/sign-to-english.ts`, `src/translation/english-to-sign.ts`, plus unit tests.
-5. Implement Phase 5: `src/components/SignToEnglishView.tsx`, `src/components/EnglishToSignView.tsx`, integrate into `src/app/(tabs)/practice.tsx` and `src/app/(tabs)/index.tsx`.
-6. Execute Phase 6 validation (`typecheck`, `lint`, `test:core`, `pytest`, `build:web`, `expo-doctor`), update docs, and commit milestones.
+1. **Train production ASL models:** Download PopSign ASL v1.0 (CC BY 4.0) or record webcam clips, install `mediapipe` & `opencv-python` into `ml/.venv`, run `ml/extract_sequences_from_videos.py` / `ml/collect_sequences.py` (including `_none`), and run `python ml/train_sequences.py --language asl --group-by-source --install`.
+2. **Train production FSL models & add FSL demos:** Download FSL-105 (CC BY 4.0, DOI `10.17632/48y2y99mb9`) or record with Deaf FSL signers, train `assets/models/fsl-seq.json`, and attach authentic FSL video URLs in Admin Studio → Lesson Media.
+3. **Manual live-camera & device QA:** Test lighting, camera distances, 1- and 2-hand signs, offline Guest Mode, and permission flows on Web (Chrome/Firefox/Safari), Android, and iOS.
+4. **Future accuracy upgrade:** Evaluate MediaPipe Holistic Landmarker (`13.68 MB`) or a lightweight GRU/TCN exported to ONNX/JSON once real datasets are collected.
 
 ---
 
 ## 11. Next AI Agent Instructions
 
 - **Read first:** `docs/AI_PROGRESS.md`, `docs/AI_HANDOFF.md`, `docs/MODEL_RESEARCH.md`, `AGENTS.md`.
+- **Completed — do not repeat:** Phase 1 research, Phase 2 2-hand + `seq_v1` architecture, Phase 3 Sign-to-English engine, Phase 4 English-to-Sign engine, Phase 5 UI integration, and Phase 6 automated tests.
 - **Invariants to preserve:**
-  - `landmarks_v1` and `seq_v1` MUST remain identical between Python (`ml/visualingo_ml/`) and TypeScript (`src/recognition/`).
-  - Never statically value-import `@mediapipe/tasks-vision` (keep `import type` + dynamic browser `import()` in `HandScannerDom.tsx`).
-  - Always run `HandLandmarker` on the **unmirrored** frame; mirror preview visually only.
-  - Keep ASL and FSL strictly separate; never reuse ASL word models or ASL word heuristics for FSL.
-  - Preserve offline Guest Mode, existing lessons, quizzes, and Practice mode.
-  - Follow React Compiler rules (`experiments.reactCompiler: true`).
+  - `landmarks_v1` (`features.py` ↔ `recognizer.ts`) and `seq_v1` (`sequence.py` ↔ `sequence.ts`) parity MUST pass `npm run test:core`.
+  - Keep `@mediapipe/tasks-vision` as `import type` only + native dynamic `import()` in `HandScannerDom.tsx`.
+  - Always feed unmirrored frames into `HandLandmarker`; mirror preview visually only.
+  - Keep ASL and FSL strictly separate.
+  - Follow React Compiler rules (`experiments.reactCompiler: true`, no `Date.now()` in render scope, no ref reads/writes during render).
+  - Never auto-push to GitHub or commit `.env` / large raw datasets.
 
 ---
 
@@ -167,5 +180,5 @@ Full comparison table, sizes, URLs, and licensing notes live in [`docs/MODEL_RES
 
 | Date / Session | Summary | Key Decisions & Discoveries | Commits |
 | --- | --- | --- | --- |
-| 2026-12-06 / Session 1 | Inspected repo, measured MediaPipe `.task` sizes, researched ASL/FSL models & datasets, verified 37 Lifeprint ASL sign URLs, started `seq_v1` TS & Python dynamic modules, created `ml/.venv` on Windows. Interrupted before writing progress docs and wiring scanner. | Selected MediaPipe Hand Landmarker (`numHands: 2`) + `seq_v1`/`visualingo-seq-v1` MLP; PopSign (CC BY 4.0) for ASL & FSL-105 (CC BY 4.0) for FSL; rejected WLASL/MS-ASL/ASL Citizen/Gesture Recognizer. | *(pending)* |
-| 2026-12-06 / Session 2 | Recovered interrupted session state, created `docs/AI_PROGRESS.md` & `docs/AI_HANDOFF.md`, resuming Phase 2 → Phase 6. | Fixed plan to include Windows Python venv path detection in `scripts/test-core.ts` and strict ASL-only starter dynamic heuristic. | *(in progress)* |
+| 2026-12-06 / Session 1 | Inspected repo, measured MediaPipe `.task` sizes, evaluated datasets/licenses, verified 37 Lifeprint ASL URLs, drafted `seq_v1` TS & Python modules, created Windows `ml/.venv`. | Selected MediaPipe Hand Landmarker (`numHands: 2`) + `seq_v1` MLP; PopSign & FSL-105 (CC BY 4.0); rejected WLASL/MS-ASL/ASL Citizen/Gesture Recognizer. | — |
+| 2026-12-06 / Session 2 | Recovered session, created `AI_PROGRESS.md` & `AI_HANDOFF.md`, completed Phase 2 (2-hand scanner, starter ASL dynamic classifier, Python collector/video extractor, pytest + Windows/Unix parity), Phase 3 (Sign→EN), Phase 4 (EN→Sign), Phase 5 (UI in Camera & Learn tabs), and Phase 6 (all 6 automated checks passed). | Added Node ESM resolve hook in `scripts/test-core.ts` so extensionless `src/` imports test cleanly in Node 22 without altering `tsconfig.json`; moved `Date.now()` defaults into `SignTranslationSession` to satisfy React Compiler `react-hooks/purity`. | `0247260`, `c18cca7`, `97ac383`, `5ebc245` |
