@@ -17,14 +17,16 @@
 
 ## 2. Overall Development Status
 
-- **Current Phase:** Core Implementation Complete (Phases 1–6 automated verification passed; dataset training & physical-device camera QA remain optional follow-up milestones)
+- **Current Phase:** Recognition Architecture Refactoring & Acceptance Verification **COMPLETE** (`6ad7ac0`); ready for real-world dataset training (PopSign ASL v1.0 / FSL-105 / multi-signer webcam data) and live hardware QA.
 - **Completed Phases:**
   - Phase 1: Repository Analysis & Pre-Trained Model Research (`0247260`)
   - Phase 2: Model Integration — 2-hand MediaPipe HandLandmarker + `seq_v1` / `visualingo-seq-v1` dynamic recognition + ASL starter dynamic classifier + Python training/extraction scripts (`c18cca7`)
   - Phase 3: Sign-to-English Translation Engine (`97ac383`)
   - Phase 4: English-to-Sign Translation Engine (`97ac383`)
   - Phase 5: UI Integration — `SignToEnglishView`, `EnglishToSignView`, Camera tab 3-mode switcher, Learn screen quick-launch (`5ebc245`)
-  - Phase 6: Automated Testing, Python ↔ TS Parity, Web Build & Expo Doctor Validation (`5ebc245` + docs commit)
+  - Phase 6: Automated Testing, Python ↔ TS Parity, Web Build & Expo Doctor Validation (`5ebc245`, `8853a9b`)
+  - Lifeprint Direct Video / Clip Embeds (`4035f47`, `78ec32c`)
+  - Recognition Diagnosis & Refactoring — Explicit Modes (`Alphabet`/`Word`/`Phrase`/`Practice`), 8-State `TemporalRecognitionEngine`, `SEQ_FRAMES=16`, Cached MediaPipe & Direct-DOM Fluidity, Leak-Free ML Evaluation, 10/10 Acceptance Suite (`6ad7ac0`)
 - **Ongoing / Optional Next Phases:**
   - Training & installing real-world weights (`assets/models/{asl,fsl}.json` and `assets/models/{asl,fsl}-seq.json`) from PopSign ASL v1.0 (CC BY 4.0) and FSL-105 (CC BY 4.0) / webcam recordings.
   - Physical-device lighting/distance/camera QA on Web, Android, and iOS.
@@ -143,13 +145,22 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 
 | Check | Command | Result |
 | --- | --- | --- |
+| Recognition Acceptance Suite (10/10) | `npm run test:recognition` | **Passed (10/10)** — `0` stray letters in Word/Phrase modes, `0.0%` random-reach FPR, 3-frame dropout bridged, `0.044 ms/frame` dual-hand throughput (~22,860 fps engine ceiling) |
+| Core TS + ML parity + Translation tests | `npm run test:core` | **Passed** (Python ↔ TS `landmarks_v1`, `seq_v1` at `16` frames & MLP parity verified) |
+| Python ML suite | `ml\.venv\Scripts\python.exe -m pytest ml/tests -q` | **Passed** (`13 passed in 17.14s`, including dropout-bridging & evaluation metrics) |
 | TypeScript strict check | `npm run typecheck` | **Passed** (0 errors) |
 | ESLint + React Compiler | `npm run lint` | **Passed** (0 errors, 0 warnings) |
-| Core TS + ML parity + Translation tests | `npm run test:core` | **Passed** (Python ↔ TS `landmarks_v1`, `seq_v1` & MLP parity verified; all static/dynamic/Sign→EN/EN→Sign tests passed) |
-| Python ML suite | `ml\.venv\Scripts\python.exe -m pytest ml/tests -q` | **Passed** (`13 passed in 13.68s`) |
-| Production Vercel Web SPA build | `npm run build:web` | **Passed** (`dist/` exported cleanly, 1024 modules) |
+| Production Vercel Web SPA build | `npm run build:web` | **Passed** (`dist/` exported cleanly, 1026 modules) |
 | Expo project diagnostics | `npx expo-doctor` | **Passed** (`20/20 checks passed`) |
 | Live webcam / iOS / Android hardware QA | Manual testing on devices | **Not performed** (headless environment) |
+
+### Before vs. After Refactoring (Measured on Same Synthetic Scenarios)
+- **Hello wave + rest:** Before `["5", "hello", "5"]` → After (Word Mode) `["hello"]`
+- **Hello wave + 2–3 frame tracking dropout:** Before `["5", "hello", "5"]` + `uncertainCount=1` → After `["hello"]`, `uncertainCount=0`
+- **Incomplete 250 ms gesture:** Before `uncertainCount=1` (prematurely classified) → After `[]`, `uncertainCount=0`
+- **2-hand HELP + rest:** Before `["A", "help", "A"]` → After (Word Mode) `["help"]`
+- **Random slow hand reach:** Before `["5", "A"]` (false positives) → After `[]` (`0.0%` FPR)
+- **Sequence-length ablation (unseen-signer GroupShuffleSplit, 7 classes):** `K=8: 0.9143`, `K=12: 0.8857`, **`K=16: 0.9786` (`0.026 ms/seq`)**, `K=20: 0.9857` → selected `SEQ_FRAMES=16` (backward compatible with `12`-frame models).
 
 ---
 
@@ -181,4 +192,4 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 | Date / Session | Summary | Key Decisions & Discoveries | Commits |
 | --- | --- | --- | --- |
 | 2026-12-06 / Session 1 | Inspected repo, measured MediaPipe `.task` sizes, evaluated datasets/licenses, verified 37 Lifeprint ASL URLs, drafted `seq_v1` TS & Python modules, created Windows `ml/.venv`. | Selected MediaPipe Hand Landmarker (`numHands: 2`) + `seq_v1` MLP; PopSign & FSL-105 (CC BY 4.0); rejected WLASL/MS-ASL/ASL Citizen/Gesture Recognizer. | — |
-| 2026-12-06 / Session 2 | Recovered session, created `AI_PROGRESS.md` & `AI_HANDOFF.md`, completed Phase 2 (2-hand scanner, starter ASL dynamic classifier, Python collector/video extractor, pytest + Windows/Unix parity), Phase 3 (Sign→EN), Phase 4 (EN→Sign), Phase 5 (UI in Camera & Learn tabs), and Phase 6 (all 6 automated checks passed). | Added Node ESM resolve hook in `scripts/test-core.ts` so extensionless `src/` imports test cleanly in Node 22 without altering `tsconfig.json`; moved `Date.now()` defaults into `SignTranslationSession` to satisfy React Compiler `react-hooks/purity`. | `0247260`, `c18cca7`, `97ac383`, `5ebc245` |
+| 2026-12-06 / Session 2 | Recovered session, completed Phases 1–6, embedded direct Lifeprint ASL videos/GIFs, then diagnosed and refactored recognition architecture (`modes.ts`, 8-state `TemporalRecognitionEngine`, cached MediaPipe singleton, direct-DOM hold bar, `SEQ_FRAMES=16`, leak-free `evaluation.py`, and 10/10 acceptance suite). | Root-caused letter/phrase conflicts (unrestricted static classification on moving frames + no mode isolation), dropout aborts (instant reset on 1 null frame), and rAF re-render churn; caught & fixed static duplicate-lock bug via Test #10. | `0247260`, `c18cca7`, `97ac383`, `5ebc245`, `8853a9b`, `4035f47`, `78ec32c`, `6ad7ac0` |
