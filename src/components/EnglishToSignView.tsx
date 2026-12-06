@@ -266,15 +266,15 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               </View>
             </View>
 
-            {/* Inline demonstration media: admin-attached media first, else embedded Lifeprint ASL preview */}
+            {/* Inline demonstration media: admin-attached media first, else direct Lifeprint ASL video/GIF */}
             {activeStep.mediaUrl ? (
               <ResourceEmbed
                 key={activeStep.mediaUrl}
                 url={activeStep.mediaUrl}
                 title={activeStep.english}
-                height={220}
+                height={240}
               />
-            ) : activeStep.referenceUrl ? (
+            ) : activeStep.previewMediaUrl || activeStep.referenceUrl ? (
               <View style={styles.previewWrap}>
                 <Pressable
                   onPress={() => setShowPreview((p) => !p)}
@@ -282,7 +282,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                   <View style={styles.previewHeaderLeft}>
                     <Ionicons name="videocam" size={16} color={Palette.blue} />
                     <Text style={[styles.previewTitle, { color: theme.text }]}>
-                      Lifeprint ASL Preview
+                      ASL Video Demo (Lifeprint)
                     </Text>
                   </View>
                   <Text style={styles.previewToggle}>
@@ -291,10 +291,12 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                 </Pressable>
                 {showPreview && (
                   <ResourceEmbed
-                    key={activeStep.referenceUrl}
-                    url={activeStep.referenceUrl}
+                    key={activeStep.previewMediaUrl ?? activeStep.referenceUrl!}
+                    url={activeStep.previewMediaUrl ?? activeStep.referenceUrl!}
+                    externalUrl={activeStep.referenceUrl ?? undefined}
+                    externalLabel={activeStep.referenceUrl ? 'Full Lifeprint page' : undefined}
                     title={`${activeStep.english} — Lifeprint ASL`}
-                    height={360}
+                    height={activeStep.previewMediaUrl ? 240 : 340}
                   />
                 )}
               </View>

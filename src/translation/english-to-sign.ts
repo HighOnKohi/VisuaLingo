@@ -23,7 +23,9 @@ export interface SignDemoStep {
   instructions: string;
   /** Admin-attached media_url from Supabase lesson_items (rendered via ResourceEmbed). */
   mediaUrl: string | null;
-  /** Verified external demonstration reference (e.g. Lifeprint ASL page). */
+  /** Verified direct video / YouTube / animated GIF demonstration URL (Lifeprint ASL). */
+  previewMediaUrl: string | null;
+  /** Verified external demonstration reference (e.g. Lifeprint ASL source page). */
   referenceUrl: string | null;
   referenceLabel: string | null;
   isFingerspell: boolean;
@@ -74,6 +76,7 @@ function buildStep(
     hands: entry.hands,
     instructions: entry.instructions,
     mediaUrl: adminMedia,
+    previewMediaUrl: entry.previewMediaUrl ?? null,
     referenceUrl: entry.referenceUrl ?? null,
     referenceLabel: entry.referenceLabel ?? null,
     isFingerspell,

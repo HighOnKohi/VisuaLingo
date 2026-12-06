@@ -421,13 +421,14 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.equal(normalizeEnglish("What's your name?!"), 'what is your name');
   assert.equal(normalizeEnglish("Where's the bathroom?"), 'where is the bathroom');
 
-  // ASL grammar: WH-word at end
+  // ASL grammar: WH-word at end + direct Lifeprint video preview
   const aslBath = translateEnglishToSign('asl', 'Where is the bathroom?');
   assert.equal(aslBath.status, 'matched');
   assert.deepEqual(
     aslBath.steps.map((s) => s.id),
     ['bathroom', 'where'],
   );
+  assert.ok(aslBath.steps[0].previewMediaUrl?.includes('youtu.be/2xdhyJEgXdI'));
   assert.ok(aslBath.steps[0].referenceUrl?.includes('lifeprint.com'));
 
   // ASL "What is your name?" -> YOUR + NAME + WHAT
@@ -451,6 +452,7 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   const fslThank = translateEnglishToSign('fsl', 'Thank you');
   assert.equal(fslThank.status, 'matched');
   assert.equal(fslThank.steps[0].gloss, 'SALAMAT');
+  assert.equal(fslThank.steps[0].previewMediaUrl, null);
   assert.equal(fslThank.steps[0].referenceUrl, null);
   assert.equal(fslThank.steps[0].needsVideoDemo, true);
 

@@ -16,6 +16,9 @@ export interface ResourceEmbedProps {
   displayMode?: 'embed' | 'link';
   title?: string;
   height?: number;
+  /** Optional override URL for the footer external link (e.g. source lesson page for attribution). */
+  externalUrl?: string;
+  externalLabel?: string;
 }
 
 export function openExternalUrl(url: string) {
@@ -33,6 +36,8 @@ export function ResourceEmbed({
   displayMode = 'embed',
   title = 'Embedded resource',
   height,
+  externalUrl,
+  externalLabel,
 }: ResourceEmbedProps) {
   const theme = useTheme();
 
@@ -80,6 +85,7 @@ export function ResourceEmbed({
           <video
             src={parsed.embedUrl}
             controls
+            loop
             playsInline
             style={{ width: '100%', height: frameHeight, backgroundColor: '#000', display: 'block' }}
           />
@@ -98,7 +104,7 @@ export function ResourceEmbed({
             source={
               parsed.kind === 'video'
                 ? {
-                    html: `<!doctype html><html><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh"><video src="${parsed.embedUrl.replace(/"/g, '&quot;')}" controls playsinline style="max-width:100%;max-height:100%"></video></body></html>`,
+                    html: `<!doctype html><html><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh"><video src="${parsed.embedUrl.replace(/"/g, '&quot;')}" controls loop playsinline style="max-width:100%;max-height:100%"></video></body></html>`,
                   }
                 : { uri: parsed.embedUrl }
             }
@@ -113,10 +119,10 @@ export function ResourceEmbed({
 
       <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
         <Text style={[styles.footerHost, { color: theme.textSecondary }]} numberOfLines={1}>
-          {hostnameOf(url)}
+          {hostnameOf(externalUrl ?? url)}
         </Text>
-        <Pressable onPress={() => openExternalUrl(url)} style={styles.footerBtn}>
-          <Text style={styles.footerBtnText}>Open externally</Text>
+        <Pressable onPress={() => openExternalUrl(externalUrl ?? url)} style={styles.footerBtn}>
+          <Text style={styles.footerBtnText}>{externalLabel ?? 'Open externally'}</Text>
           <Ionicons name="open-outline" size={14} color={Palette.blue} />
         </Pressable>
       </View>

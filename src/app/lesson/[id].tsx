@@ -65,10 +65,11 @@ export default function LessonScreen() {
   const catMeta = CATEGORIES[lesson.category];
   const canCamera = item.recognizable && isSignRecognizable(lesson.language, item.sign_label);
   const practiced = Boolean(practicedIds[item.id]);
-  const lifeprintUrl =
+  const lifeprintVocab =
     !item.media_url && lesson.language === 'asl'
-      ? findVocabById('asl', item.sign_label)?.referenceUrl ?? null
+      ? findVocabById('asl', item.sign_label)
       : null;
+  const lifeprintMediaUrl = lifeprintVocab?.previewMediaUrl ?? lifeprintVocab?.referenceUrl ?? null;
 
   const go = (next: number) => {
     setIndex(next);
@@ -124,13 +125,15 @@ export default function LessonScreen() {
             </View>
 
             {item.media_url ? (
-              <ResourceEmbed key={item.media_url} url={item.media_url} title={item.meaning} height={220} />
-            ) : lifeprintUrl ? (
+              <ResourceEmbed key={item.media_url} url={item.media_url} title={item.meaning} height={240} />
+            ) : lifeprintMediaUrl ? (
               <ResourceEmbed
-                key={lifeprintUrl}
-                url={lifeprintUrl}
+                key={lifeprintMediaUrl}
+                url={lifeprintMediaUrl}
+                externalUrl={lifeprintVocab?.referenceUrl}
+                externalLabel={lifeprintVocab?.referenceUrl ? 'Full Lifeprint page' : undefined}
                 title={`${item.meaning} — Lifeprint ASL`}
-                height={340}
+                height={lifeprintVocab?.previewMediaUrl ? 240 : 340}
               />
             ) : null}
 
