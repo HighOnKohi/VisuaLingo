@@ -17,7 +17,7 @@
 
 ## 2. Overall Development Status
 
-- **Current Phase:** Recognition Architecture Refactoring & Acceptance Verification **COMPLETE** (`6ad7ac0`); ready for real-world dataset training (PopSign ASL v1.0 / FSL-105 / multi-signer webcam data) and live hardware QA.
+- **Current Phase:** Internet-Sourced Dataset Acquisition, `visualingo-gru-v1` Architecture, & Real-World Model Training **COMPLETE** (ASL static 24-letter MLP + FSL dynamic 19-sign+`_none` GRU trained, evaluated on held-out test splits, and bundled); ready for live webcam/mobile QA and optional full PopSign ASL v1.0 dynamic training.
 - **Completed Phases:**
   - Phase 1: Repository Analysis & Pre-Trained Model Research (`0247260`)
   - Phase 2: Model Integration — 2-hand MediaPipe HandLandmarker + `seq_v1` / `visualingo-seq-v1` dynamic recognition + ASL starter dynamic classifier + Python training/extraction scripts (`c18cca7`)
@@ -26,12 +26,14 @@
   - Phase 5: UI Integration — `SignToEnglishView`, `EnglishToSignView`, Camera tab 3-mode switcher, Learn screen quick-launch (`5ebc245`)
   - Phase 6: Automated Testing, Python ↔ TS Parity, Web Build & Expo Doctor Validation (`5ebc245`, `8853a9b`)
   - Lifeprint Direct Video / Clip Embeds (`4035f47`, `78ec32c`)
-  - Recognition Diagnosis & Refactoring — Explicit Modes (`Alphabet`/`Word`/`Phrase`/`Practice`), 8-State `TemporalRecognitionEngine`, `SEQ_FRAMES=16`, Cached MediaPipe & Direct-DOM Fluidity, Leak-Free ML Evaluation, 10/10 Acceptance Suite (`6ad7ac0`)
+  - Recognition Diagnosis & Refactoring — Explicit Modes (`Alphabet`/`Word`/`Phrase`/`Practice`), 8-State `TemporalRecognitionEngine`, `SEQ_FRAMES=16`, Cached MediaPipe & Direct-DOM Fluidity, Leak-Free ML Evaluation, 10/10 Acceptance Suite (`6ad7ac0`, `e81d3eb`)
+  - **Internet-Sourced Datasets & Real Model Training (Session 3):** Licensed dataset verification & download (**FSL-105** CC BY 4.0, **Transactional FSL** CC BY 4.0, **ASL-Now** MIT, **PopSign ASL v1.0** CC BY 4.0 sample shard verified; MS-ASL / ASL Citizen rejected on license), reusable `ml/datasets/` preprocessors, PyTorch 1-layer **`visualingo-gru-v1`** + pure-TS `gruForward()` parity, trained & bundled **`assets/models/asl.json`** (`98.05%` held-out test, `146.3 KiB`) and **`assets/models/fsl-seq.json`** (`96.60%` combined held-out test, `0.00%` runtime-gated OOV FPR, `165.0 KiB`), updated FSL vocabulary, and authored `docs/DATASET_SOURCES.md`.
 - **Ongoing / Optional Next Phases:**
-  - Training & installing real-world weights (`assets/models/{asl,fsl}.json` and `assets/models/{asl,fsl}-seq.json`) from PopSign ASL v1.0 (CC BY 4.0) and FSL-105 (CC BY 4.0) / webcam recordings.
+  - Downloading full PopSign ASL v1.0 (CC BY 4.0, ~48 GB image shards or Kaggle/GT MediaPipe landmark parquet) and running `ml/datasets/prepare_popsign.py` + `ml/train_gru.py --language asl --install` to replace the 6-sign ASL dynamic starter heuristic with a full trained `assets/models/asl-seq.json` GRU.
+  - Collecting FSL static manual alphabet recordings to combine with Transactional FSL static numbers (`1–9`) into `assets/models/fsl.json`.
   - Physical-device lighting/distance/camera QA on Web, Android, and iOS.
   - Optional future upgrade to MediaPipe Holistic Landmarker (face + pose + hands) for body-location-dependent signs (chin/forehead/chest) and facial grammar.
-- **Estimated Completion:** 90% (100% of software architecture, pipelines, UI, and automated tests; remaining 10% is collecting/downloading CC BY 4.0 datasets to train production `.json` weights and manual live-camera testing).
+- **Estimated Completion:** 95% (production ASL static MLP and FSL dynamic GRU trained & bundled from verified MIT / CC BY 4.0 datasets; remaining 5% is optional full 48 GB PopSign ASL dynamic download and live hardware camera QA).
 
 ---
 
@@ -114,19 +116,32 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 
 ## 6. Machine Learning Status
 
-- **MediaPipe:** `HandLandmarker` (`@mediapipe/tasks-vision` `^1.3.0`) upgraded to `numHands: 2` in `HandScannerDom.tsx`, drawing primary (`#1CB0F6`/`#58CC02`) and secondary (`#CE82FF`/`#A5ED6E`) hand skeletons.
-- **Static Recognition:** Active via `landmarks_v1` + starter heuristic (16+ shapes) or trained `assets/models/{asl,fsl}.json`.
-- **Dynamic Recognition:** Active via `MotionSegmenter` + `seq_v1` + `visualingo-seq-v1` (`assets/models/{asl,fsl}-seq.json`), with a 6-sign ASL-only starter dynamic heuristic (`hello`, `yes`, `please`, `sorry`, `help`, `more`).
-- **ASL Status:** 16+ static starter signs + 6 dynamic starter signs ready immediately; ready for PopSign ASL v1.0 extraction & training.
-- **FSL Status:** Manual alphabet + numbers `1–5` + `i-love-you` (`Mahal kita`) active via static starter recognizer; dynamic FSL intentionally waits for a dedicated FSL model (`assets/models/fsl-seq.json` trained from FSL-105 or FSL signers).
-- **Measured Real-World Accuracy:** None claimed (production datasets have not yet been downloaded/trained; synthetic pipeline tests pass >90% static and >85% dynamic validation accuracy).
+- **MediaPipe:** `HandLandmarker` (`@mediapipe/tasks-vision` `^1.3.0`) runs as a cached module singleton (`numHands: 2`) in `HandScannerDom.tsx`, drawing primary (`#1CB0F6`/`#58CC02`) and secondary (`#CE82FF`/`#A5ED6E`) hand skeletons on unmirrored frames.
+- **Trained & Bundled Models (Strict Held-Out Test Splits, Zero Leakage):**
+  - **`assets/models/asl.json` (`visualingo-mlp-v1`, `146.3 KiB`, `0.016 ms/frame` in TS):** Trained on `sid220/asl-now-fingerspelling` (MIT, 24 static letters `A–Y` excl. `J,Z`; recording-grouped 70/15/15 split: `1,311` train / `281` val / `282` test unique recordings).
+    - Train acc `99.73%` (`F1 0.9974`) · Val acc `97.51%` (`F1 0.9728`) · **Held-out Test acc `98.05%` (`macro F1 0.9829`)**, sklearn ↔ NumPy export agreement `1.0000`.
+    - Top test confusions: `D→O (2)`, `G→P (2)`, `R→U (2)`, `T→M (2)`, `Y→I (2)`, `S→A (1)`.
+    - Non-letter starter labels (`1–9`, `i-love-you`) preserved cleanly in `recognizer.ts` when explicitly requested by Word Mode or Numbers lessons.
+  - **`assets/models/fsl-seq.json` (`visualingo-gru-v1`, 1-layer GRU `H=48`, `K=12`, `165.0 KiB`, `0.290 ms/seq` in TS):** Trained exclusively on authentic **FSL-105** (CC BY 4.0, official `train.csv`/`test.csv`) + **Transactional FSL** (CC BY 4.0, stratified 70/15/15) across **19 dynamic FSL signs + `_none` real OOV negatives** (`567` train / `122` val / `147` held-out test).
+    - Train acc `100.0%` · Val acc `95.90%` (`F1 0.9474`) · **Combined Held-out Test acc `96.60%` (`macro F1 0.9629`)**, PyTorch ↔ NumPy export agreement `1.0000` (`max_prob_diff = 7.4e-5`).
+    - Per-source held-out test breakdown: **Official FSL-105 `test.csv` (`n=83`): `95.18%` acc (`F1 0.9575`)**; **Transactional FSL test (`n=64`): `98.44%` acc (`F1 0.9832`)**.
+    - **Runtime-gated (`conf >= 0.60, margin >= 0.20`) on official FSL-105 `test.csv`:** **`0/26 (0.00%)` OOV `_none` false-positive rate**, `54/57 (94.74%)` positive signs accepted & classified accurately (`1` abstained, `2` wrong).
+    - Top test confusions: `_none→again (1)`, `_none→understand (1)`, `father→good (1)`, `no→wait (1)`, `welcome→understand (1)` (all 2 raw `_none` confusions rejected cleanly under runtime gating).
+- **Standalone Benchmarks (Not Overwriting Active Models):**
+  - **FSL Static Numbers (`ml/models/fsl-numbers-v1.json`, Transactional FSL `1–9`, `83.8 KiB`):** Recording-grouped 70/15/15 (`270/58/58` recordings) → Val `98.85%` (`F1 0.9894`), **Held-out Test `98.28%` (`F1 0.9879`)**. Kept separate from `assets/models/fsl.json` so FSL Alphabet Mode keeps its manual alphabet starter heuristic until FSL static letter recordings are added.
+  - **Transactional FSL 16-class Dynamic GRU vs. MLP (`476/102/103` split):** GRU-H64@K=16 achieved **`98.06%` test acc (`F1 0.9799`, `237.0 KiB`)** vs. MLP@K=16 `96.12%` (`893.1 KiB`); GRU-H64@K=24 reached `99.03%` test acc (`237.0 KiB`) vs. MLP@K=24 `95.15%` (`1,316 KiB`).
+  - **FSL-105 Alone (14 classes + `_none`, `267/59/83` split):** GRU-H48@K=16 achieved **`97.59%` test acc (`F1 0.9661`, `158.4 KiB`)** vs. MLP@K=16 `90.36%` (`891.3 KiB`).
+- **Remaining Placeholders:**
+  - `assets/models/asl-seq.json` remains placeholder (6-sign ASL-only starter dynamic heuristic active); `ml/datasets/prepare_popsign.py` is tested and ready once PopSign ASL v1.0 (CC BY 4.0) full shards/landmarks are downloaded locally.
+  - `assets/models/fsl.json` remains placeholder (manual alphabet + numbers `1–9` + `i-love-you` starter heuristic active).
+- **Full Dataset Licensing & Attribution:** See [`docs/DATASET_SOURCES.md`](DATASET_SOURCES.md).
 
 ---
 
 ## 7. Translation Status
 
 - **ASL Vocabulary:** 39 word entries (Greetings, Courtesy, Responses, People, Needs, Emotions, General/Questions) + 26 letters (`A–Z`) + 11 numbers (`0–10`). All 39 ASL word entries embed **just the verified sign video/animation** inline via `ResourceEmbed` (30 oEmbed-verified Lifeprint `[Signs]` YouTube videos, 1 looping MP4, 6 animated GIFs, 2 reference photos) with a "Full Lifeprint page" attribution link in the footer (admin `media_url` takes priority when set).
-- **FSL Vocabulary:** 36 distinct FSL word entries with Tagalog/English glosses + 26 manual alphabet letters + numbers `1–5`. Admin-attached `lesson_items.media_url` renders inline via `ResourceEmbed` when present; honest notice shown when video media is not yet attached.
+- **FSL Vocabulary:** 46 distinct FSL word entries with Tagalog/English glosses (including all 19 dynamic FSL signs trained from FSL-105 + Transactional FSL) + 26 manual alphabet letters + numbers `1–5`. Admin-attached `lesson_items.media_url` renders inline via `ResourceEmbed` when present; honest notice shown when video media is not yet attached.
 - **Supported Phrases:** 18 ASL phrases and 13 FSL phrases (covering all 11 required beginner examples: *Hello*, *Thank you*, *Please*, *How are you?*, *My name is…* including arbitrary fingerspelled names, *I need help.*, *Good morning.*, *What is your name?*, *Nice to meet you.*, *I am learning sign language.*, *Where is the bathroom?*), plus `"spell <word>"` fingerspelling.
 - **Unsupported Expressions:** Explicitly return `status: 'unsupported'` with helpful suggestions — never force word-by-word translations or invent meanings.
 
@@ -135,7 +150,8 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 ## 8. Issues and Blockers
 
 - **Hands-only tracking limitation:** `HandLandmarker` tracks 21 points per hand but not face/body landmarks, so signs differentiated mainly by body touch location (e.g., chin vs. forehead vs. chest) or eyebrow grammar require a future Holistic upgrade for high real-world accuracy.
-- **Trained models not yet bundled:** `assets/models/{asl,fsl}.json` and `assets/models/{asl,fsl}-seq.json` remain lightweight placeholders until training data is collected/extracted locally (PopSign / FSL-105 / webcam).
+- **Remaining placeholders:** `assets/models/asl-seq.json` (deferred pending ~48 GB PopSign ASL v1.0 download; ASL 6-sign dynamic starter remains active) and `assets/models/fsl.json` (FSL manual alphabet starter remains active).
+- **FSL-105 signer metadata:** FSL-105's official `train.csv` / `test.csv` does not expose per-signer IDs in the manifest, so live webcam generalization across unseen camera angles/lighting should still be validated during hardware QA.
 - **FSL demonstration videos:** No CC BY 4.0 FSL clips are bundled yet; instructors can attach links in Admin Studio → Lesson Media or host FSL-105 clips with attribution.
 - **Live camera / mobile device QA:** Automated tests, web export, and Expo Doctor all pass, but physical lighting/distance/iOS/Android camera QA requires running on real devices/browsers with a webcam.
 
@@ -192,4 +208,5 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 | Date / Session | Summary | Key Decisions & Discoveries | Commits |
 | --- | --- | --- | --- |
 | 2026-12-06 / Session 1 | Inspected repo, measured MediaPipe `.task` sizes, evaluated datasets/licenses, verified 37 Lifeprint ASL URLs, drafted `seq_v1` TS & Python modules, created Windows `ml/.venv`. | Selected MediaPipe Hand Landmarker (`numHands: 2`) + `seq_v1` MLP; PopSign & FSL-105 (CC BY 4.0); rejected WLASL/MS-ASL/ASL Citizen/Gesture Recognizer. | — |
-| 2026-12-06 / Session 2 | Recovered session, completed Phases 1–6, embedded direct Lifeprint ASL videos/GIFs, then diagnosed and refactored recognition architecture (`modes.ts`, 8-state `TemporalRecognitionEngine`, cached MediaPipe singleton, direct-DOM hold bar, `SEQ_FRAMES=16`, leak-free `evaluation.py`, and 10/10 acceptance suite). | Root-caused letter/phrase conflicts (unrestricted static classification on moving frames + no mode isolation), dropout aborts (instant reset on 1 null frame), and rAF re-render churn; caught & fixed static duplicate-lock bug via Test #10. | `0247260`, `c18cca7`, `97ac383`, `5ebc245`, `8853a9b`, `4035f47`, `78ec32c`, `6ad7ac0` |
+| 2026-12-06 / Session 2 | Recovered session, completed Phases 1–6, embedded direct Lifeprint ASL videos/GIFs, then diagnosed and refactored recognition architecture (`modes.ts`, 8-state `TemporalRecognitionEngine`, cached MediaPipe singleton, direct-DOM hold bar, `SEQ_FRAMES=16`, leak-free `evaluation.py`, and 10/10 acceptance suite). | Root-caused letter/phrase conflicts (unrestricted static classification on moving frames + no mode isolation), dropout aborts (instant reset on 1 null frame), and rAF re-render churn; caught & fixed static duplicate-lock bug via Test #10. | `0247260`, `c18cca7`, `97ac383`, `5ebc245`, `8853a9b`, `4035f47`, `78ec32c`, `6ad7ac0`, `e81d3eb` |
+| 2026-12-06 / Session 3 | Verified licenses & downloaded FSL-105 (CC BY 4.0), Transactional FSL (CC BY 4.0), ASL-Now (MIT), and PopSign sample shard (CC BY 4.0); rejected MS-ASL & ASL Citizen on license; built `ml/datasets/` preprocessors and `visualingo-gru-v1` (PyTorch GRU + pure-NumPy + pure-TS parity); trained & bundled `assets/models/asl.json` (98.05% test) & `assets/models/fsl-seq.json` (96.60% test, 0% gated OOV FPR); authored `docs/DATASET_SOURCES.md`. | Pure-TS `visualingo-gru-v1` outperformed flattened MLP by `+2–7%` test accuracy while cutting JSON size `4×–5.6×` (`165 KiB`) at `0.29 ms/seq` with zero new runtime dependencies; preserved non-letter starter shapes (`1–9`, `i-love-you`) in `recognizer.ts` alongside the 24-letter ASL neural model. | Pending commit |

@@ -84,46 +84,58 @@ Until you install a trained `assets/models/asl.json` or `assets/models/fsl.json`
 
 ## Scope: Static vs Dynamic (Motion) Signs
 
-VisuaLingo supports **two complementary on-device classifiers** built on the same **MediaPipe `HandLandmarker`** (`numHands: 2`):
+VisuaLingo supports **two complementary on-device classifier families** built on the same **MediaPipe `HandLandmarker`** (`numHands: 2`):
 
-1. **Static handshapes (`landmarks_v1` → `visualingo-mlp-v1`)**: single-frame 63-float vectors for fingerspelling letters (except `J`/`Z`), numbers `0`–`9`, and static signs (`i-love-you`). Stored in `assets/models/{asl,fsl}.json`.
-2. **Dynamic movement signs (`seq_v1` → `visualingo-seq-v1`)**: `TemporalRecognitionEngine` (8-state machine: `IDLE → HAND_DETECTED → MOVEMENT_STARTED → COLLECTING_SEQUENCE → MOVEMENT_ENDED → CLASSIFYING → CONFIRMED → COOLDOWN`) tracks **1 or 2 hands**, bridges brief MediaPipe dropouts (≤ 220 ms), discards incomplete/micro-jitter segments, extracts 67-float frame vectors, normalizes trajectory to mean primary wrist & scale, resamples to `16` frames (validated by multi-signer ablation: `0.9786` vs `0.8857` at 12 frames; `12`-frame JSON models remain supported via `model.frames`), and appends clipped duration (`1073` floats total). Stored in `assets/models/{asl,fsl}-seq.json`.
+1. **Static handshapes (`landmarks_v1` → `visualingo-mlp-v1`)**: single-frame 63-float vectors for fingerspelling letters (except motion letters `J`/`Z`), numbers `0`–`9`, and static signs (`i-love-you`). Stored in `assets/models/{asl,fsl}.json`.
+   - **`assets/models/asl.json`** ships pre-trained on `sid220/asl-now-fingerspelling` (MIT, 24 static letters `A–Y` excl. `J,Z`, `146.3 KiB`, `98.05%` held-out test accuracy / `0.9829` macro F1, `0.016 ms/frame` in TS), while preserving non-letter starter shapes (`1–9`, `i-love-you`) when requested.
+   - **`assets/models/fsl.json`** stays a placeholder so FSL Alphabet mode uses the manual alphabet starter heuristic until FSL static alphabet recordings are collected (a standalone FSL numbers `1–9` benchmark model from Transactional FSL achieved `98.28%` test accuracy at `83.8 KiB`).
+2. **Dynamic movement signs (`seq_v1` → `visualingo-gru-v1` or `visualingo-seq-v1`)**: `TemporalRecognitionEngine` (8-state machine: `IDLE → HAND_DETECTED → MOVEMENT_STARTED → COLLECTING_SEQUENCE → MOVEMENT_ENDED → CLASSIFYING → CONFIRMED → COOLDOWN`) tracks **1 or 2 hands**, bridges brief MediaPipe dropouts (≤ 220 ms), discards incomplete/micro-jitter segments, extracts 67-float frame vectors, normalizes trajectory to mean primary wrist & scale, resamples to `model.frames` (default `16`, or `12`–`24` depending on model), and appends clipped duration. Stored in `assets/models/{asl,fsl}-seq.json`.
+   - **Recommended architecture (`visualingo-gru-v1`):** Lightweight 1-layer unidirectional GRU (`input_size=67`, `hidden_size=48` or `64`, PyTorch `[r, z, n]` gate order, temporal pooling `[h_last, h_mean, h_max, dur]`, softmax head) trained in PyTorch (`ml/visualingo_ml/gru_model.py`, `ml/train_gru.py`) and executed in pure TypeScript (`gruForward()` in `src/recognition/sequence.ts`) with exact Python ↔ TypeScript parity (`npm run test:core`) and zero extra WASM/ONNX/TFLite runtime. Benchmarks on real FSL datasets show GRU outperforms flattened MLP by `+2–7%` test accuracy while being **4×–5.6× smaller** (`~165 KiB` vs `~890 KiB`) and **~2.5× faster** (`0.29 ms/sequence` in TS).
+   - **`assets/models/fsl-seq.json`** ships pre-trained (`visualingo-gru-v1`, `H=48`, `K=12`, `165.0 KiB`, `0.29 ms/seq`) on authentic **FSL-105** + **Transactional FSL** (both CC BY 4.0) covering **19 FSL dynamic signs + `_none` real OOV negatives**: `96.60%` combined held-out test accuracy (`95.18%` on official FSL-105 `test.csv`, `98.44%` on Transactional FSL test, and **`0/26 (0.00%)` runtime-gated OOV FPR** at `conf >= 0.60, margin >= 0.20`).
    - **Mode isolation (`src/recognition/modes.ts`):** `Alphabet` (A–Z only), `Word` (static + dynamic words; excludes A–Z/0–10), `Phrase` (multi-sign sequences with prefix hints; excludes A–Z/0–10), and `Practice` (lessons/quizzes).
-   - **Leak-free evaluation (`ml/visualingo_ml/evaluation.py`):** Both `train.py` and `train_sequences.py` support `--group-by-source` and output per-class precision/recall/F1, macro F1, confusion matrices, class-imbalance warnings, and `_none` false-positive rates. `predict_check.py` supports both `visualingo-mlp-v1` and `visualingo-seq-v1`.
+   - **Leak-free evaluation (`ml/visualingo_ml/evaluation.py`):** All training scripts support `--group-by-source` / explicit train-val-test splits and output per-class precision/recall/F1, macro F1, confusion matrices, class-imbalance warnings, and `_none` false-positive rates. `predict_check.py` supports `visualingo-mlp-v1`, `visualingo-seq-v1`, and `visualingo-gru-v1`.
    - When `assets/models/asl-seq.json` is still a placeholder, a conservative **ASL-only starter dynamic classifier** (`src/recognition/dynamic-starter.ts`) handles 6 mutually exclusive starter motions (`hello`, `yes`, `please`, `sorry`, `help`, `more`).
-   - **FSL isolation:** ASL word motions are **never** applied to FSL. Train a dedicated FSL dynamic model from **FSL-105** (CC BY 4.0) or FSL webcam recordings.
-   - Include a `_none` background class (reaching, scratching, random motion) during training; labels starting with `_` are treated as "not a sign" so uncertain movements display *"Sign not recognized. Please try again."*
+   - **FSL isolation:** ASL datasets and word motions are **never** reused for FSL.
 
-### Training Dynamic Models (`seq_v1` / `visualingo-seq-v1`)
+### Internet-Sourced Dataset Pipelines (`ml/datasets/`)
+
+See [`docs/DATASET_SOURCES.md`](DATASET_SOURCES.md) for verified licenses, DOIs, sample counts, and attribution requirements.
+
+```bash
+# 1. ASL static alphabet (sid220/asl-now-fingerspelling, MIT)
+python ml/datasets/prepare_asl_now.py
+python ml/datasets/train_static_eval.py --language asl --csv ml/data/asl/landmarks_asl_now.csv --out ml/models/asl-static-v1.json --install
+
+# 2. Transactional FSL (CC BY 4.0, MediaPipe Holistic .npy -> seq_v1 + static numbers)
+python ml/datasets/prepare_transactional_fsl.py
+
+# 3. FSL-105 (CC BY 4.0, .MOV clips + official train.csv/test.csv -> MediaPipe 2-hand seq_v1)
+python ml/datasets/prepare_fsl105.py
+
+# 4. Benchmark GRU vs MLP across K=12, 16, 24 and train Combined Authentic FSL GRU
+python ml/datasets/train_fsl_dynamic_benchmarks.py --mode all --install-combined
+
+# 5. PopSign ASL v1.0 (CC BY 4.0, Parquet image shards OR Kaggle/GT MediaPipe landmark parquet)
+python ml/datasets/prepare_popsign.py --format images --input ml/data/raw/popsign --out-dir ml/data/asl
+python ml/train_gru.py --language asl --csv ml/data/asl/popsign_sequences.csv --group-by-source --install
+```
+
+### Training Dynamic Models from Webcam / Custom Videos (`seq_v1` / `visualingo-gru-v1` / `visualingo-seq-v1`)
 
 ```bash
 cd ml
 
-# Option A — Record 1- or 2-hand dynamic clips via webcam (SPACE starts/stops each clip, or --auto)
+# Record 1- or 2-hand dynamic clips via webcam (SPACE starts/stops each clip, or --auto)
 python collect_sequences.py --language asl --label hello --samples 30 --source signer1
 python collect_sequences.py --language asl --label _none --samples 40 --source signer1
 python collect_sequences.py --language fsl --label hello --samples 30 --source signer1
 
-# Option B — Extract sequences from CC BY 4.0 video datasets (PopSign ASL v1.0 / FSL-105)
-python extract_sequences_from_videos.py \
-  --language asl \
-  --root /path/to/popsign_videos \
-  --labels hello,goodbye,please,thank-you,yes,no,help,water,food,drink,happy,sad,good,bad \
-  --max-per-class 80
-
-# Or using a CSV manifest (e.g. FSL-105 train.csv):
-python extract_sequences_from_videos.py \
-  --language fsl \
-  --root /path/to/fsl105/clips \
-  --manifest /path/to/fsl105/train.csv \
-  --video-col video --label-col label
-
-# Train, export, and install into assets/models/<lang>-seq.json:
+# Train compact GRU (recommended) or MLP, export, and install into assets/models/<lang>-seq.json:
+python train_gru.py --language asl --group-by-source --hidden-size 48 --install
 python train_sequences.py --language asl --group-by-source --install
-python train_sequences.py --language fsl --group-by-source --install
 ```
 
-See [`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md) for dataset licensing and hardware/model comparisons.
+See [`docs/DATASET_SOURCES.md`](DATASET_SOURCES.md) and [`docs/MODEL_RESEARCH.md`](MODEL_RESEARCH.md) for dataset licensing and hardware/model comparisons.
 
 ---
 

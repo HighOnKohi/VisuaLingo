@@ -742,6 +742,16 @@ const FSL_WORDS: VocabEntry[] = [
   fslWord('meet', 'MAKILALA', 'Meet', 'general', ['meet', 'makilala'], { hands: 2 }),
   fslWord('learn', 'ARAL', 'Learn', 'general', ['learn', 'learning', 'aral']),
   fslWord('sign', 'SENYAS (FSL)', 'Sign language (FSL)', 'general', ['sign', 'sign language', 'fsl'], { hands: 2 }),
+  fslWord('welcome', 'WALANG ANUMAN', "You're welcome", 'courtesy', ['welcome', 'you are welcome', 'walang anuman']),
+  fslWord('understand', 'NAIINTINDIHAN', 'Understand', 'general', ['understand', 'naiintindihan']),
+  fslWord('dont-understand', 'HINDI NAIINTINDIHAN', "Don't understand", 'general', ['do not understand', 'i do not understand', 'hindi naiintindihan']),
+  fslWord('good-morning', 'MAGANDANG UMAGA', 'Good morning', 'greetings', ['good morning', 'magandang umaga'], { hands: 2 }),
+  fslWord('how-are-you', 'KUMUSTA KA', 'How are you?', 'greetings', ['how are you', 'kumusta ka']),
+  fslWord('nice-to-meet-you', 'IKINAGAGALAK KITANG MAKILALA', 'Nice to meet you', 'greetings', ['nice to meet you'], { hands: 2 }),
+  fslWord('wait', 'SANDALI', 'Wait', 'general', ['wait', 'hold on', 'sandali', 'teka']),
+  fslWord('again', 'ULIT', 'Again', 'general', ['again', 'repeat', 'ulit']),
+  fslWord('how-much', 'MAGKANO', 'How much?', 'needs', ['how much', 'magkano']),
+  fslWord('how-many', 'ILAN', 'How many?', 'needs', ['how many', 'ilan']),
 ];
 
 export const VOCABULARY: Record<SignLanguage, VocabEntry[]> = {
@@ -977,6 +987,7 @@ export const FSL_PHRASES: PhraseMapping[] = [
     acceptedSignSequences: [
       ['hello', 'you'],
       ['how', 'you'],
+      ['how-are-you'],
     ],
     grammarNote: 'In FSL, KUMUSTA + IKAW (with raised/questioning facial expression) asks "How are you?".',
   },
@@ -1005,7 +1016,7 @@ export const FSL_PHRASES: PhraseMapping[] = [
     english: 'Good morning.',
     inputs: ['good morning', 'magandang umaga'],
     signSequence: ['good', 'morning'],
-    acceptedSignSequences: [['good', 'morning']],
+    acceptedSignSequences: [['good', 'morning'], ['good-morning']],
     grammarNote: 'FSL greeting: MAGANDA/MABUTI + UMAGA (Magandang umaga).',
   },
   {
@@ -1024,7 +1035,7 @@ export const FSL_PHRASES: PhraseMapping[] = [
     english: 'Nice to meet you.',
     inputs: ['nice to meet you'],
     signSequence: ['nice', 'meet', 'you'],
-    acceptedSignSequences: [['nice', 'meet', 'you']],
+    acceptedSignSequences: [['nice', 'meet', 'you'], ['nice-to-meet-you']],
     grammarNote: 'FSL gloss sequence: IKINAGAGALAK + MAKILALA + IKAW.',
   },
   {
