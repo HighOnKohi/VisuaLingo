@@ -8,6 +8,7 @@ import { ResourceEmbed } from '@/components/ResourceEmbed';
 import { Card, Centered, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { CATEGORIES } from '@/content/curriculum';
+import { findVocabById } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchLesson } from '@/lib/api';
@@ -64,6 +65,10 @@ export default function LessonScreen() {
   const catMeta = CATEGORIES[lesson.category];
   const canCamera = item.recognizable && isSignRecognizable(lesson.language, item.sign_label);
   const practiced = Boolean(practicedIds[item.id]);
+  const lifeprintUrl =
+    !item.media_url && lesson.language === 'asl'
+      ? findVocabById('asl', item.sign_label)?.referenceUrl ?? null
+      : null;
 
   const go = (next: number) => {
     setIndex(next);
@@ -119,7 +124,14 @@ export default function LessonScreen() {
             </View>
 
             {item.media_url ? (
-              <ResourceEmbed url={item.media_url} title={item.meaning} height={220} />
+              <ResourceEmbed key={item.media_url} url={item.media_url} title={item.meaning} height={220} />
+            ) : lifeprintUrl ? (
+              <ResourceEmbed
+                key={lifeprintUrl}
+                url={lifeprintUrl}
+                title={`${item.meaning} — Lifeprint ASL`}
+                height={340}
+              />
             ) : null}
 
             <View style={[styles.instrBox, { backgroundColor: theme.muted }]}>

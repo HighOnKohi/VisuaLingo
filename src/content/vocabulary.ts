@@ -302,6 +302,8 @@ const ASL_WORDS: VocabEntry[] = [
     motion: 'static',
     hands: 1,
     instructions: 'Hold a flat open palm facing outward toward the person you are addressing.',
+    referenceUrl: lp('y/your'),
+    referenceLabel: 'Lifeprint ASL Preview',
     aliases: ['your', 'yours'],
   },
   {
@@ -470,6 +472,8 @@ const ASL_WORDS: VocabEntry[] = [
     motion: 'static',
     hands: 1,
     instructions: 'Extend your thumb, index finger, and pinky while folding your middle and ring fingers down (combines I, L, and Y).',
+    referenceUrl: 'https://www.lifeprint.com/asl101/topics/i_love_you.htm',
+    referenceLabel: 'Lifeprint ASL Preview',
     aliases: ['i love you', 'love you'],
   },
   // General & Questions
@@ -1015,9 +1019,10 @@ export const PHRASES: Record<SignLanguage, PhraseMapping[]> = {
 };
 
 export function findVocabById(language: SignLanguage, id: string): VocabEntry | null {
-  const exact = VOCABULARY[language].find((v) => v.id === id);
+  const normalizedId = id === 'excuse-me' ? 'excuse' : id;
+  const exact = VOCABULARY[language].find((v) => v.id === normalizedId);
   if (exact) return exact;
-  const upper = id.toUpperCase();
+  const upper = normalizedId.toUpperCase();
   return VOCABULARY[language].find((v) => v.id.toUpperCase() === upper) ?? null;
 }
 

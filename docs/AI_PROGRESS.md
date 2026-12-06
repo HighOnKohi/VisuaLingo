@@ -123,7 +123,7 @@ Full comparison table, measured binary sizes, URLs, and licensing review live in
 
 ## 7. Translation Status
 
-- **ASL Vocabulary:** 38 word entries (Greetings, Courtesy, Responses, People, Needs, Emotions, General/Questions) + 26 letters (`A–Z`) + 11 numbers (`0–10`). 36 verified HTTP-200 Lifeprint reference links attached (external links only).
+- **ASL Vocabulary:** 38 word entries (Greetings, Courtesy, Responses, People, Needs, Emotions, General/Questions) + 26 letters (`A–Z`) + 11 numbers (`0–10`). All 38 ASL word entries have verified HTTP-200, iframe-compatible Lifeprint previews embedded inline via `ResourceEmbed` (in both English → Sign Translator and ASL lesson cards when no admin `media_url` is set).
 - **FSL Vocabulary:** 36 distinct FSL word entries with Tagalog/English glosses + 26 manual alphabet letters + numbers `1–5`. Admin-attached `lesson_items.media_url` renders inline via `ResourceEmbed` when present; honest notice shown when video media is not yet attached.
 - **Supported Phrases:** 18 ASL phrases and 13 FSL phrases (covering all 11 required beginner examples: *Hello*, *Thank you*, *Please*, *How are you?*, *My name is…* including arbitrary fingerspelled names, *I need help.*, *Good morning.*, *What is your name?*, *Nice to meet you.*, *I am learning sign language.*, *Where is the bathroom?*), plus `"spell <word>"` fingerspelling.
 - **Unsupported Expressions:** Explicitly return `status: 'unsupported'` with helpful suggestions — never force word-by-word translations or invent meanings.

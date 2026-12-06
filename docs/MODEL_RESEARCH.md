@@ -64,7 +64,7 @@ _Last updated: 2026-12-06 (session 1). Sizes marked **measured** were checked wi
 
 | Source | Language | How it is used | License / terms | Status |
 | --- | --- | --- | --- | --- |
-| **Lifeprint (ASL University, Dr. Bill Vicars)** sign pages | ASL | External "Watch on Lifeprint" link per vocabulary entry (opened in browser, not re-hosted) | Copyrighted; linking only | 37 page URLs **verified (HTTP 200 + matching title)** on 2026-12-06 and stored in `src/content/vocabulary.ts`. `iloveyou` (404) and `later` (wrong title) were excluded. |
+| **Lifeprint (ASL University, Dr. Bill Vicars)** sign pages | ASL | Embedded inline via `ResourceEmbed` (`<iframe>` on Web, `WebView` on Native, with "Open externally" footer fallback — never re-hosted) | Copyrighted; iframe embed / linking only | 39 page URLs **verified (HTTP 200, matching title, no `X-Frame-Options` or `CSP frame-ancestors` block)** on 2026-12-06 covering all 38 ASL word entries in `src/content/vocabulary.ts` (including `topics/i_love_you.htm` and `pages-signs/y/your.htm`). |
 | Admin-attached `lesson_items.media_url` (Admin Studio) | ASL & FSL | Embedded with `ResourceEmbed` when present | Whatever the admin uploads | Preferred for FSL; currently empty in seed. |
 | FSL-105 clips | FSL | Could be self-hosted as demonstration videos (CC BY 4.0 allows redistribution with attribution) | CC BY 4.0 | **Not yet imported** (needs download + hosting decision). |
 | Generated hand animations | — | — | — | **Not used** (cannot be guaranteed linguistically accurate). |

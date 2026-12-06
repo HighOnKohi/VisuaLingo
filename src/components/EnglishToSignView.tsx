@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ResourceEmbed } from '@/components/ResourceEmbed';
 import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
@@ -32,6 +31,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const [submittedQuery, setSubmittedQuery] = useState('Hello');
   const [stepIndex, setStepIndex] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
+  const [showPreview, setShowPreview] = useState(true);
 
   // Collect admin-attached media_url per sign_label from the active language's lessons.
   const mediaByLabel = useMemo(() => {
@@ -90,14 +90,6 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
     setStepIndex(0);
     if (result.steps.length > 1) {
       setAutoPlay(true);
-    }
-  };
-
-  const openExternal = (url: string) => {
-    if (Platform.OS === 'web') {
-      Linking.openURL(url).catch(() => {});
-    } else {
-      WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}));
     }
   };
 
@@ -274,27 +266,43 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               </View>
             </View>
 
-            {/* Admin-attached inline video/GIF/image demonstration */}
-            {activeStep.mediaUrl && (
-              <ResourceEmbed url={activeStep.mediaUrl} title={activeStep.english} height={210} />
-            )}
+            {/* Inline demonstration media: admin-attached media first, else embedded Lifeprint ASL preview */}
+            {activeStep.mediaUrl ? (
+              <ResourceEmbed
+                key={activeStep.mediaUrl}
+                url={activeStep.mediaUrl}
+                title={activeStep.english}
+                height={220}
+              />
+            ) : activeStep.referenceUrl ? (
+              <View style={styles.previewWrap}>
+                <Pressable
+                  onPress={() => setShowPreview((p) => !p)}
+                  style={styles.previewHeader}>
+                  <View style={styles.previewHeaderLeft}>
+                    <Ionicons name="videocam" size={16} color={Palette.blue} />
+                    <Text style={[styles.previewTitle, { color: theme.text }]}>
+                      Lifeprint ASL Preview
+                    </Text>
+                  </View>
+                  <Text style={styles.previewToggle}>
+                    {showPreview ? 'Hide' : 'Show'}
+                  </Text>
+                </Pressable>
+                {showPreview && (
+                  <ResourceEmbed
+                    key={activeStep.referenceUrl}
+                    url={activeStep.referenceUrl}
+                    title={`${activeStep.english} — Lifeprint ASL`}
+                    height={360}
+                  />
+                )}
+              </View>
+            ) : null}
 
             <Text style={[styles.instructions, { color: theme.text }]}>
               {activeStep.instructions}
             </Text>
-
-            {/* Verified external video link (Lifeprint ASL) */}
-            {activeStep.referenceUrl && (
-              <Pressable
-                onPress={() => openExternal(activeStep.referenceUrl!)}
-                style={[styles.refBtn, { borderColor: Palette.blue }]}>
-                <Ionicons name="videocam-outline" size={18} color={Palette.blue} />
-                <Text style={styles.refBtnText}>
-                  {activeStep.referenceLabel ?? 'Watch authentic video demonstration'}
-                </Text>
-                <Ionicons name="open-outline" size={15} color={Palette.blue} />
-              </Pressable>
-            )}
 
             {/* Honest notice for FSL signs without admin video yet */}
             {activeStep.needsVideoDemo && (
@@ -474,17 +482,15 @@ const styles = StyleSheet.create({
   stepGloss: { fontSize: 20, fontWeight: '900', marginTop: 2 },
   stepEnglish: { fontSize: 13, fontWeight: '600' },
   instructions: { fontSize: 14, lineHeight: 21 },
-  refBtn: {
+  previewWrap: { gap: Spacing.xs },
+  previewHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    borderWidth: 2,
-    borderRadius: Radius.md,
-    paddingVertical: 10,
-    paddingHorizontal: Spacing.md,
+    justifyContent: 'space-between',
   },
-  refBtnText: { fontSize: 13, fontWeight: '800', color: Palette.blue },
+  previewHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  previewTitle: { fontSize: 13, fontWeight: '800' },
+  previewToggle: { fontSize: 12, fontWeight: '800', color: Palette.blue },
   fslNote: {
     flexDirection: 'row',
     alignItems: 'flex-start',
