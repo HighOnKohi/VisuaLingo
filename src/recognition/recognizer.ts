@@ -153,25 +153,57 @@ export interface Recognizer {
 export function createRecognizer(model: unknown): Recognizer {
   if (isUsableModel(model)) {
     const labels = model.labels;
+    const modelLabelSet = new Set(labels);
+    // Preserve non-letter starter shapes (numbers 1-9 and 'i-love-you') when a trained
+    // static alphabet model does not include those classes, without ever falling back to
+    // heuristic rules for letters A-Z.
+    const extraStarter = new Set(
+      Array.from(HEURISTIC_LABELS).filter((l) => !modelLabelSet.has(l) && !/^[A-Z]$/.test(l)),
+    );
+    const combinedLabels = new Set([...labels, ...extraStarter]);
     return {
       source: 'model',
-      labels: new Set(labels),
+      labels: combinedLabels,
       predict(features, allowed) {
-        const probs = mlpForward(model, features);
         const allowSet = allowed && allowed.length ? new Set(allowed) : null;
-        let total = 0;
-        let best = -1;
-        for (let k = 0; k < probs.length; k++) {
-          if (allowSet && !allowSet.has(labels[k])) continue;
-          total += probs[k];
-          if (best < 0 || probs[k] > probs[best]) best = k;
+        let hasModelCandidate = !allowSet;
+        if (allowSet) {
+          for (const l of allowSet) {
+            if (modelLabelSet.has(l)) {
+              hasModelCandidate = true;
+              break;
+            }
+          }
         }
-        if (best < 0) return { label: null, confidence: 0, matches: [] };
-        // Confidence is relative within the allowed set, but damped by the absolute probability
-        // so that random hand poses don't look confident when the allowed set is small.
-        const confidence = Math.sqrt((probs[best] / (total || 1)) * probs[best]);
-        const label = confidence >= 0.5 ? labels[best] : null;
-        return { label, confidence, matches: label ? [label] : [] };
+        if (hasModelCandidate) {
+          const probs = mlpForward(model, features);
+          let total = 0;
+          let best = -1;
+          for (let k = 0; k < probs.length; k++) {
+            if (allowSet && !allowSet.has(labels[k])) continue;
+            total += probs[k];
+            if (best < 0 || probs[k] > probs[best]) best = k;
+          }
+          if (best >= 0) {
+            // Confidence is relative within the allowed set, but damped by the absolute probability
+            // so that random hand poses don't look confident when the allowed set is small.
+            const confidence = Math.sqrt((probs[best] / (total || 1)) * probs[best]);
+            const label = confidence >= 0.5 ? labels[best] : null;
+            if (label) {
+              return { label, confidence, matches: [label] };
+            }
+          }
+        }
+        // Only fall back to non-letter starter shapes when explicitly requested in `allowed`
+        if (allowSet && extraStarter.size > 0) {
+          const fallbackMatches = heuristicClassify(features).filter(
+            (m) => extraStarter.has(m) && allowSet.has(m),
+          );
+          if (fallbackMatches.length > 0) {
+            return { label: fallbackMatches[0], confidence: 0.8, matches: fallbackMatches };
+          }
+        }
+        return { label: null, confidence: 0, matches: [] };
       },
     };
   }

@@ -17,6 +17,7 @@ import numpy as np
 
 from visualingo_ml.dataset import default_csv_path, read_csv
 from visualingo_ml.evaluation import evaluate_predictions, format_evaluation_report
+from visualingo_ml.gru_model import GRU_FORMAT
 from visualingo_ml.model_io import forward, load_model, load_seq_model
 from visualingo_ml.seq_dataset import default_seq_csv_path, read_seq_csv
 from visualingo_ml.sequence import SEQ_FORMAT
@@ -30,7 +31,7 @@ def main(argv=None) -> int:
 
     with open(args.model, "r", encoding="utf-8") as f:
         header = json.load(f)
-    is_seq = header.get("format") == SEQ_FORMAT
+    is_seq = header.get("format") in (SEQ_FORMAT, GRU_FORMAT)
 
     if is_seq:
         model = load_seq_model(args.model)
@@ -48,10 +49,11 @@ def main(argv=None) -> int:
     ev = evaluate_predictions(y[known], pred[known], labels=list(model["labels"])) if known.any() else None
 
     print(f"model: {args.model}  format={model['format']}  language={model['language']}  labels={len(labels)}")
-    print(
-        "layers: "
-        + " -> ".join(f"{len(l['weights'])}x{len(l['bias'])}({l['activation']})" for l in model["layers"])
-    )
+    head_desc = " -> ".join(f"{len(l['weights'])}x{len(l['bias'])}({l['activation']})" for l in model["layers"])
+    if model.get("format") == GRU_FORMAT:
+        print(f"arch: GRU({model['input_size']}->{model['hidden_size']}, {model.get('frames')}f) -> {head_desc}")
+    else:
+        print("layers: " + head_desc)
     print(f"samples: {len(y)} (known labels: {int(known.sum())})")
     print(f"probabilities sum to 1: {bool(np.allclose(probs.sum(1), 1.0))}")
     if ev is not None:

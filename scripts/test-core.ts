@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { join } from 'node:path';
 
@@ -36,7 +36,7 @@ register(
 );
 
 import type { Landmark, MlpModel } from '../src/recognition/recognizer.ts';
-import type { HandObservation, SeqModel } from '../src/recognition/sequence.ts';
+import type { GruModel, HandObservation, SeqModel } from '../src/recognition/sequence.ts';
 
 const { effectiveStreak, nextStreak } = await import('../src/lib/dates.ts');
 const { detectResourceType, isSafeHttpUrl, resolveEmbed } = await import('../src/lib/embeds.ts');
@@ -46,6 +46,8 @@ const {
   createSequenceRecognizer,
   FRAME_DIM,
   frameVectorV1,
+  GRU_FORMAT,
+  gruForward,
   MotionSegmenter,
   orderHands,
   SEQ_DIM,
@@ -59,6 +61,7 @@ const { SignTranslationSession, translateSignSequence, UNCERTAIN_MESSAGE } = awa
 const { normalizeEnglish, translateEnglishToSign } = await import(
   '../src/translation/english-to-sign.ts'
 );
+const { findVocabById } = await import('../src/content/vocabulary.ts');
 
 // 1. Streak logic
 assert.equal(nextStreak(0, null, '2026-12-03'), 1);
@@ -199,6 +202,46 @@ const bgSeqModel: SeqModel = {
 };
 assert.equal(createSequenceRecognizer(bgSeqModel).predict(seqR).label, null);
 
+// Deterministic visualingo-gru-v1 model test
+const H_TOY = 4;
+const toyGruModel: GruModel = {
+  format: GRU_FORMAT,
+  language: 'fsl',
+  features: 'seq_v1',
+  pooling: 'last_mean_max_dur',
+  frames: SEQ_FRAMES,
+  input_size: FRAME_DIM,
+  hidden_size: H_TOY,
+  labels: ['_none', 'hello', 'thank-you'],
+  gru: {
+    w_ih: Array.from({ length: FRAME_DIM }, (_, i) =>
+      Array.from({ length: 3 * H_TOY }, (_, j) => Math.sin(i * 0.3 + j * 0.7) * 0.25),
+    ),
+    w_hh: Array.from({ length: H_TOY }, (_, i) =>
+      Array.from({ length: 3 * H_TOY }, (_, j) => Math.cos(i * 0.5 - j * 0.4) * 0.2),
+    ),
+    b_ih: Array.from({ length: 3 * H_TOY }, (_, j) => (j % 3) * 0.05 - 0.05),
+    b_hh: Array.from({ length: 3 * H_TOY }, (_, j) => ((j + 1) % 3) * 0.04 - 0.04),
+  },
+  layers: [
+    {
+      weights: Array.from({ length: 3 * H_TOY + 1 }, (_, i) => [
+        Math.sin(i * 0.4) * 0.3,
+        Math.cos(i * 0.2) * 0.4,
+        -Math.sin(i * 0.3) * 0.2,
+      ]),
+      bias: [-0.1, 0.5, 0.1],
+      activation: 'softmax',
+    },
+  ],
+};
+const gruProbsTs = gruForward(toyGruModel, seqR);
+assert.equal(gruProbsTs.length, 3);
+assert.ok(Math.abs(gruProbsTs.reduce((a, b) => a + b, 0) - 1) < 1e-9);
+const gruRec = createSequenceRecognizer(toyGruModel, { minConfidence: 0.2, minMargin: 0.0 });
+assert.equal(gruRec.available, true);
+assert.equal(gruRec.kind, 'gru');
+
 // Starter dynamic ASL classifier tests (all 6 signs + uncertain rejection)
 const makeSeq = (gen: (u: number) => HandObservation[]) => ({
   frames: Array.from({ length: 18 }, (_, i) => frameVectorV1(gen(i / 17))!),
@@ -298,6 +341,7 @@ if (pyBin) {
 import json, sys, numpy as np
 sys.path.insert(0, 'ml')
 from visualingo_ml.features import landmarks_v1
+from visualingo_ml.gru_model import gru_forward
 from visualingo_ml.model_io import forward
 from visualingo_ml.sequence import frame_vector_v1, sequence_v1
 payload = json.loads(sys.stdin.read())
@@ -305,13 +349,15 @@ feats = landmarks_v1(payload['pts'], 'Right')
 probs = forward(payload['model'], np.asarray([feats], dtype=np.float32))[0]
 seq_frames = [frame_vector_v1([(np.asarray(h['pts']), h['hand']) for h in fr]) for fr in payload['seqFrames']]
 seq_vec = sequence_v1(seq_frames, 750.0)
-print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_vec.tolist()}))
+gru_probs = gru_forward(payload['gruModel'], np.asarray([seq_vec], dtype=np.float64))[0]
+print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_vec.tolist(), 'gruProbs': gru_probs.tolist()}))
 `,
     ],
     {
       input: JSON.stringify({
         pts: rightHand.map((p) => [p.x, p.y, p.z]),
         model: toyModel,
+        gruModel: toyGruModel,
         seqFrames: [
           [
             { pts: hRightObs.landmarks.map((p) => [p.x, p.y, p.z]), hand: 'Right' },
@@ -330,7 +376,7 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
       encoding: 'utf8',
     },
   );
-  const parsed = JSON.parse(pyOut) as { feats: number[]; probs: number[]; seq: number[] };
+  const parsed = JSON.parse(pyOut) as { feats: number[]; probs: number[]; seq: number[]; gruProbs: number[] };
   for (let i = 0; i < 63; i++) {
     assert.ok(Math.abs(fRight[i] - parsed.feats[i]) < 1e-5, `Python/TS feature mismatch at ${i}`);
   }
@@ -341,7 +387,12 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   for (let i = 0; i < SEQ_DIM; i++) {
     assert.ok(Math.abs(twoHandSeqTs[i] - parsed.seq[i]) < 1e-5, `Python/TS seq_v1 mismatch at ${i}`);
   }
-  console.log('Python <-> TypeScript landmarks_v1, seq_v1 & MLP parity verified!');
+  const twoHandGruTs = gruForward(toyGruModel, twoHandSeqTs);
+  assert.equal(parsed.gruProbs.length, twoHandGruTs.length);
+  for (let k = 0; k < twoHandGruTs.length; k++) {
+    assert.ok(Math.abs(twoHandGruTs[k] - parsed.gruProbs[k]) < 1e-5, `Python/TS GRU mismatch at ${k}`);
+  }
+  console.log('Python <-> TypeScript landmarks_v1, seq_v1, MLP & GRU parity verified!');
 }
 
 // 6. Sign-to-English translation tests (mode isolation, stability, duplicates, uncertainty, ASL & FSL phrases)
@@ -527,6 +578,40 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.equal(unsupported.status, 'unsupported');
   assert.equal(unsupported.steps.length, 0);
   assert.ok(unsupported.suggestions.length > 0);
+}
+
+// 8. Bundled trained models verification (assets/models/asl.json & assets/models/fsl-seq.json)
+{
+  const aslRaw = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'models', 'asl.json'), 'utf8'));
+  const aslRec = createRecognizer(aslRaw);
+  assert.equal(aslRec.source, 'model');
+  for (const ch of 'ABCDEFGHIKLMNOPQRSTUVWXY') {
+    assert.ok(aslRec.labels.has(ch), `ASL static model should include letter ${ch}`);
+  }
+  assert.ok(!aslRec.labels.has('J') && !aslRec.labels.has('Z'), 'Dynamic letters J/Z stay out of static alphabet');
+  // Non-letter starter labels ('i-love-you', '1'..'9') must remain preserved when requested
+  assert.ok(aslRec.labels.has('i-love-you'));
+  assert.ok(aslRec.labels.has('5'));
+
+  const fslSeqRaw = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'models', 'fsl-seq.json'), 'utf8'));
+  const fslSeqRec = createSequenceRecognizer(fslSeqRaw);
+  assert.equal(fslSeqRec.available, true);
+  assert.equal(fslSeqRec.kind, 'gru');
+  assert.ok(fslSeqRec.labels.has('_none'), 'FSL GRU model should include _none background class');
+  const fslActiveLabels = Array.from(fslSeqRec.labels).filter((l) => !l.startsWith('_'));
+  assert.ok(fslActiveLabels.length >= 15, `Expected >= 15 active FSL dynamic labels, got ${fslActiveLabels.length}`);
+  for (const lbl of fslActiveLabels) {
+    assert.ok(findVocabById('fsl', lbl), `FSL vocabulary must define label "${lbl}"`);
+  }
+
+  // FSL-105 single-sign greeting phrases decode cleanly in Phrase Mode
+  const fslGm = translateSignSequence(
+    'fsl',
+    [{ id: 'good-morning', gloss: 'MAGANDANG UMAGA', english: 'Good morning', confidence: 0.92, kind: 'dynamic', source: 'model', at: 1 }],
+    'phrase',
+  );
+  assert.equal(fslGm.kind, 'phrase');
+  assert.equal(fslGm.english, 'Good morning.');
 }
 
 console.log('All core TypeScript tests passed!');

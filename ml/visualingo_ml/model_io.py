@@ -75,12 +75,13 @@ def export_seq_mlp(
 
 
 def load_seq_model(path: str) -> Dict[str, Any]:
+    from .gru_model import GRU_FORMAT
     from .sequence import SEQ_FEATURE_SET, SEQ_FORMAT
 
     with open(path, "r", encoding="utf-8") as f:
         model = json.load(f)
-    if model.get("format") != SEQ_FORMAT or model.get("features") != SEQ_FEATURE_SET:
-        raise ValueError(f"not a {SEQ_FORMAT} model: {path}")
+    if model.get("format") not in (SEQ_FORMAT, GRU_FORMAT) or model.get("features") != SEQ_FEATURE_SET:
+        raise ValueError(f"not a {SEQ_FORMAT} or {GRU_FORMAT} model: {path}")
     return model
 
 
@@ -102,6 +103,10 @@ def load_model(path: str) -> Dict[str, Any]:
 
 def forward(model: Dict[str, Any], X: np.ndarray) -> np.ndarray:
     """Pure-numpy forward pass; returns class probabilities (N, num_labels)."""
+    if model.get("format") == "visualingo-gru-v1":
+        from .gru_model import gru_forward
+
+        return gru_forward(model, X)
     h = np.atleast_2d(np.asarray(X, dtype=np.float64))
     for layer in model["layers"]:
         W = np.asarray(layer["weights"], dtype=np.float64)

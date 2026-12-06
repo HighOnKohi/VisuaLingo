@@ -18,6 +18,7 @@ import { landmarksV1, mlpForward, type Landmark, type MlpLayer } from './recogni
 
 export const SEQ_FEATURE_SET = 'seq_v1';
 export const SEQ_FORMAT = 'visualingo-seq-v1';
+export const GRU_FORMAT = 'visualingo-gru-v1';
 export const SEQ_FRAMES = 16;
 /** Landmarks kept per hand for the shape part (wrist is always 0 after centering, so dropped). */
 export const SEQ_POINTS = [2, 4, 5, 8, 9, 12, 13, 16, 17, 20] as const;
@@ -371,7 +372,7 @@ export class MotionSegmenter {
 }
 
 // ---------------------------------------------------------------------------
-// Sequence model
+// Sequence models: `visualingo-seq-v1` (MLP) and `visualingo-gru-v1` (1-layer GRU)
 // ---------------------------------------------------------------------------
 export interface SeqModel {
   format: typeof SEQ_FORMAT;
@@ -379,6 +380,31 @@ export interface SeqModel {
   features?: typeof SEQ_FEATURE_SET;
   frames?: number;
   labels: string[];
+  layers: MlpLayer[];
+  metrics?: Record<string, unknown>;
+}
+
+export interface GruWeights {
+  /** Input-to-hidden weights [inputSize][3 * hiddenSize] in PyTorch [r, z, n] gate order. */
+  w_ih: number[][];
+  /** Hidden-to-hidden weights [hiddenSize][3 * hiddenSize] in PyTorch [r, z, n] gate order. */
+  w_hh: number[][];
+  /** Input-to-hidden bias [3 * hiddenSize]. */
+  b_ih: number[];
+  /** Hidden-to-hidden bias [3 * hiddenSize]. */
+  b_hh: number[];
+}
+
+export interface GruModel {
+  format: typeof GRU_FORMAT;
+  language?: string;
+  features?: typeof SEQ_FEATURE_SET;
+  pooling?: 'last_mean_max_dur';
+  frames?: number;
+  input_size: number;
+  hidden_size: number;
+  labels: string[];
+  gru: GruWeights;
   layers: MlpLayer[];
   metrics?: Record<string, unknown>;
 }
@@ -395,6 +421,7 @@ export interface SequenceRecognizer {
   available: boolean;
   frames: number;
   labels: Set<string>;
+  kind?: 'gru' | 'mlp' | 'none';
   predict(seq: number[]): SeqPrediction;
 }
 
@@ -406,44 +433,159 @@ export function isUsableSeqModel(m: unknown): m is SeqModel {
   return expectedFrames >= 2 && model.layers[0].weights.length === seqDimForFrames(expectedFrames);
 }
 
+export function isUsableGruModel(m: unknown): m is GruModel {
+  const model = m as GruModel | null;
+  if (!model || model.format !== GRU_FORMAT) return false;
+  if (!model.labels?.length || !model.layers?.length || !model.gru) return false;
+  const D = model.input_size;
+  const H = model.hidden_size;
+  if (!(D > 0 && H > 0)) return false;
+  const g = model.gru;
+  if (
+    g.w_ih?.length !== D ||
+    g.w_hh?.length !== H ||
+    g.b_ih?.length !== 3 * H ||
+    g.b_hh?.length !== 3 * H
+  ) {
+    return false;
+  }
+  return model.layers[0].weights.length === 3 * H + 1;
+}
+
+function sigmoid(x: number): number {
+  const c = x < -60 ? -60 : x > 60 ? 60 : x;
+  return 1 / (1 + Math.exp(-c));
+}
+
+/**
+ * Pure-TypeScript forward pass for `visualingo-gru-v1`.
+ * Matches `ml/visualingo_ml/gru_model.py` (`gru_forward`) and PyTorch `nn.GRU` exactly.
+ */
+export function gruForward(model: GruModel, seq: number[]): number[] {
+  const D = model.input_size;
+  const H = model.hidden_size;
+  const H2 = H * 2;
+  const H3 = H * 3;
+  const steps = Math.floor((seq.length - 1) / D);
+  if (steps < 2 || steps * D + 1 !== seq.length) {
+    throw new Error(`Invalid seq_v1 length ${seq.length} for GRU input_size=${D}`);
+  }
+  const dur = seq[seq.length - 1];
+  const { w_ih, w_hh, b_ih, b_hh } = model.gru;
+
+  const h = new Float64Array(H);
+  const hSum = new Float64Array(H);
+  const hMax = new Float64Array(H);
+  hMax.fill(-Infinity);
+  const gIh = new Float64Array(H3);
+  const gHh = new Float64Array(H3);
+
+  for (let t = 0; t < steps; t++) {
+    const offset = t * D;
+    for (let j = 0; j < H3; j++) {
+      gIh[j] = b_ih[j];
+      gHh[j] = b_hh[j];
+    }
+    for (let i = 0; i < D; i++) {
+      const xi = seq[offset + i];
+      if (xi === 0) continue;
+      const row = w_ih[i];
+      for (let j = 0; j < H3; j++) gIh[j] += xi * row[j];
+    }
+    for (let i = 0; i < H; i++) {
+      const hi = h[i];
+      if (hi === 0) continue;
+      const row = w_hh[i];
+      for (let j = 0; j < H3; j++) gHh[j] += hi * row[j];
+    }
+    for (let j = 0; j < H; j++) {
+      const r = sigmoid(gIh[j] + gHh[j]);
+      const z = sigmoid(gIh[H + j] + gHh[H + j]);
+      const n = Math.tanh(gIh[H2 + j] + r * gHh[H2 + j]);
+      const hj = (1 - z) * n + z * h[j];
+      h[j] = hj;
+      hSum[j] += hj;
+      if (hj > hMax[j]) hMax[j] = hj;
+    }
+  }
+
+  const pooled = new Array<number>(3 * H + 1);
+  for (let j = 0; j < H; j++) {
+    pooled[j] = h[j];
+    pooled[H + j] = hSum[j] / steps;
+    pooled[H2 + j] = hMax[j];
+  }
+  pooled[H3] = dur;
+
+  return mlpForward({ format: 'visualingo-mlp-v1', labels: model.labels, layers: model.layers }, pooled);
+}
+
+function topPredictionFromProbs(
+  labels: string[],
+  probs: number[],
+  minConfidence: number,
+  minMargin: number,
+): SeqPrediction {
+  let b1 = 0;
+  let b2 = -1;
+  for (let k = 1; k < probs.length; k++) {
+    if (probs[k] > probs[b1]) {
+      b2 = b1;
+      b1 = k;
+    } else if (b2 < 0 || probs[k] > probs[b2]) {
+      b2 = k;
+    }
+  }
+  const confidence = probs[b1];
+  const margin = confidence - (b2 >= 0 ? probs[b2] : 0);
+  // Labels starting with '_' (e.g. '_none') are background / "not a sign" classes.
+  const isBackground = labels[b1].startsWith('_');
+  const ok = !isBackground && confidence >= minConfidence && margin >= minMargin;
+  return { label: ok ? labels[b1] : null, confidence, best: labels[b1], margin };
+}
+
 export function createSequenceRecognizer(
   model: unknown,
   opts: { minConfidence?: number; minMargin?: number } = {},
 ): SequenceRecognizer {
   const minConfidence = opts.minConfidence ?? 0.6;
   const minMargin = opts.minMargin ?? 0.2;
-  if (!isUsableSeqModel(model)) {
+
+  if (isUsableGruModel(model)) {
+    const labels = model.labels;
+    const frames = model.frames ?? SEQ_FRAMES;
     return {
-      available: false,
-      frames: SEQ_FRAMES,
-      labels: new Set(),
-      predict: () => ({ label: null, confidence: 0, best: null, margin: 0 }),
+      available: true,
+      frames,
+      labels: new Set(labels),
+      kind: 'gru',
+      predict(seq) {
+        const probs = gruForward(model, seq);
+        return topPredictionFromProbs(labels, probs, minConfidence, minMargin);
+      },
     };
   }
-  const labels = model.labels;
-  const frames = model.frames ?? SEQ_FRAMES;
+
+  if (isUsableSeqModel(model)) {
+    const labels = model.labels;
+    const frames = model.frames ?? SEQ_FRAMES;
+    return {
+      available: true,
+      frames,
+      labels: new Set(labels),
+      kind: 'mlp',
+      predict(seq) {
+        const probs = mlpForward({ format: 'visualingo-mlp-v1', labels, layers: model.layers }, seq);
+        return topPredictionFromProbs(labels, probs, minConfidence, minMargin);
+      },
+    };
+  }
+
   return {
-    available: true,
-    frames,
-    labels: new Set(labels),
-    predict(seq) {
-      const probs = mlpForward({ format: 'visualingo-mlp-v1', labels, layers: model.layers }, seq);
-      let b1 = 0;
-      let b2 = -1;
-      for (let k = 1; k < probs.length; k++) {
-        if (probs[k] > probs[b1]) {
-          b2 = b1;
-          b1 = k;
-        } else if (b2 < 0 || probs[k] > probs[b2]) {
-          b2 = k;
-        }
-      }
-      const confidence = probs[b1];
-      const margin = confidence - (b2 >= 0 ? probs[b2] : 0);
-      // Labels starting with '_' (e.g. '_none') are background / "not a sign" classes.
-      const isBackground = labels[b1].startsWith('_');
-      const ok = !isBackground && confidence >= minConfidence && margin >= minMargin;
-      return { label: ok ? labels[b1] : null, confidence, best: labels[b1], margin };
-    },
+    available: false,
+    frames: SEQ_FRAMES,
+    labels: new Set(),
+    kind: 'none',
+    predict: () => ({ label: null, confidence: 0, best: null, margin: 0 }),
   };
 }
