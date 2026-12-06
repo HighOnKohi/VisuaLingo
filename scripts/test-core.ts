@@ -53,6 +53,12 @@ const {
   SEQ_FRAMES,
   sequenceV1,
 } = await import('../src/recognition/sequence.ts');
+const { SignTranslationSession, translateSignSequence, UNCERTAIN_MESSAGE } = await import(
+  '../src/translation/sign-to-english.ts'
+);
+const { normalizeEnglish, translateEnglishToSign } = await import(
+  '../src/translation/english-to-sign.ts'
+);
 
 // 1. Streak logic
 assert.equal(nextStreak(0, null, '2026-12-03'), 1);
@@ -332,6 +338,156 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
     assert.ok(Math.abs(twoHandSeqTs[i] - parsed.seq[i]) < 1e-5, `Python/TS seq_v1 mismatch at ${i}`);
   }
   console.log('Python <-> TypeScript landmarks_v1, seq_v1 & MLP parity verified!');
+}
+
+// 6. Sign-to-English translation tests (stability, duplicates, uncertainty, ASL & FSL phrases)
+{
+  const session = new SignTranslationSession('asl', {
+    staticHoldMs: 500,
+    duplicateCooldownMs: 1500,
+  });
+
+  // Static hold stability + duplicate suppression
+  let u = session.pushStatic('A', 0.85, 'starter', 100);
+  assert.equal(u.status, 'holding');
+  assert.equal(u.tokens.length, 0);
+  u = session.pushStatic('A', 0.85, 'starter', 350);
+  assert.equal(u.status, 'holding');
+  assert.ok(u.holdProgress > 0.4 && u.holdProgress < 0.6);
+  u = session.pushStatic('A', 0.85, 'starter', 650);
+  assert.equal(u.status, 'recognized');
+  assert.equal(u.tokens.length, 1);
+  assert.equal(u.tokens[0].id, 'A');
+
+  // Holding the same static sign longer must NOT emit duplicates
+  u = session.pushStatic('A', 0.85, 'starter', 1200);
+  assert.equal(u.tokens.length, 1);
+  assert.equal(u.committed, null);
+
+  // Low-confidence / uncertain dynamic segment surfaces exact message and never appends
+  u = session.pushDynamic({ label: null, confidence: 0.2, source: 'starter', uncertain: true }, 1400);
+  assert.equal(u.status, 'uncertain');
+  assert.equal(u.statusMessage, UNCERTAIN_MESSAGE);
+  assert.equal(u.tokens.length, 1);
+
+  // Dynamic recognition + phrase mapping: I + NEED + HELP -> "I need help."
+  session.clear();
+  session.appendManual('i', 2000);
+  session.appendManual('need', 2400);
+  u = session.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 2800);
+  assert.equal(u.translation.kind, 'phrase');
+  assert.equal(u.translation.english, 'I need help.');
+
+  // Duplicate dynamic sign within cooldown is suppressed
+  u = session.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 3100);
+  assert.equal(u.committed, null);
+  assert.equal(u.tokens.length, 3);
+
+  // ASL WH-final phrase recognition: YOUR + NAME + WHAT -> "What is your name?"
+  const aslWh = translateSignSequence('asl', [
+    { id: 'your', gloss: 'YOUR', english: 'Your', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
+    { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
+    { id: 'what', gloss: 'WHAT', english: 'What', confidence: 0.9, kind: 'dynamic', source: 'model', at: 3 },
+  ]);
+  assert.equal(aslWh.kind, 'phrase');
+  assert.equal(aslWh.english, 'What is your name?');
+
+  // MY + NAME + fingerspelled letters -> "My name is Alex."
+  const nameSeq = translateSignSequence('asl', [
+    { id: 'my', gloss: 'MY', english: 'My', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
+    { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
+    { id: 'A', gloss: 'fs-A', english: 'Letter A', confidence: 0.9, kind: 'static', source: 'starter', at: 3 },
+    { id: 'L', gloss: 'fs-L', english: 'Letter L', confidence: 0.9, kind: 'static', source: 'starter', at: 4 },
+    { id: 'E', gloss: 'fs-E', english: 'Letter E', confidence: 0.9, kind: 'static', source: 'starter', at: 5 },
+    { id: 'X', gloss: 'fs-X', english: 'Letter X', confidence: 0.9, kind: 'static', source: 'starter', at: 6 },
+  ]);
+  assert.equal(nameSeq.english, 'My name is Alex.');
+
+  // FSL separate mapping: KUMUSTA + IKAW -> "How are you?"
+  const fslHow = translateSignSequence('fsl', [
+    { id: 'hello', gloss: 'KUMUSTA', english: 'Hello / How are you?', confidence: 0.9, kind: 'dynamic', source: 'model', at: 1 },
+    { id: 'you', gloss: 'IKAW', english: 'You', confidence: 0.9, kind: 'static', source: 'model', at: 2 },
+  ]);
+  assert.equal(fslHow.kind, 'phrase');
+  assert.equal(fslHow.english, 'How are you?');
+
+  // Switching language clears buffer cleanly
+  const switched = session.setLanguage('fsl');
+  assert.equal(switched.tokens.length, 0);
+}
+
+// 7. English-to-Sign translation tests (ASL & FSL separation, grammar order, unsupported)
+{
+  assert.equal(normalizeEnglish("What's your name?!"), 'what is your name');
+  assert.equal(normalizeEnglish("Where's the bathroom?"), 'where is the bathroom');
+
+  // ASL grammar: WH-word at end
+  const aslBath = translateEnglishToSign('asl', 'Where is the bathroom?');
+  assert.equal(aslBath.status, 'matched');
+  assert.deepEqual(
+    aslBath.steps.map((s) => s.id),
+    ['bathroom', 'where'],
+  );
+  assert.ok(aslBath.steps[0].referenceUrl?.includes('lifeprint.com'));
+
+  // ASL "What is your name?" -> YOUR + NAME + WHAT
+  const aslNameQ = translateEnglishToSign('asl', "What's your name?");
+  assert.equal(aslNameQ.status, 'matched');
+  assert.deepEqual(
+    aslNameQ.steps.map((s) => s.id),
+    ['your', 'name', 'what'],
+  );
+
+  // Dynamic "My name is Ana" -> MY + NAME + A + N + A
+  const aslMyName = translateEnglishToSign('asl', 'My name is Ana.');
+  assert.equal(aslMyName.status, 'matched');
+  assert.deepEqual(
+    aslMyName.steps.map((s) => s.id),
+    ['my', 'name', 'A', 'N', 'A'],
+  );
+  assert.equal(aslMyName.steps[2].isFingerspell, true);
+
+  // FSL strictly separate: does NOT attach ASL Lifeprint URLs to FSL word signs
+  const fslThank = translateEnglishToSign('fsl', 'Thank you');
+  assert.equal(fslThank.status, 'matched');
+  assert.equal(fslThank.steps[0].gloss, 'SALAMAT');
+  assert.equal(fslThank.steps[0].referenceUrl, null);
+  assert.equal(fslThank.steps[0].needsVideoDemo, true);
+
+  // Admin-attached media overrides needsVideoDemo
+  const fslWithMedia = translateEnglishToSign('fsl', 'Thank you', {
+    'thank-you': 'https://youtu.be/dQw4w9WgXcQ',
+  });
+  assert.equal(fslWithMedia.steps[0].mediaUrl, 'https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(fslWithMedia.steps[0].needsVideoDemo, false);
+
+  // All 11 required example prompts resolve cleanly in both ASL and FSL
+  const requiredExamples = [
+    'Hello',
+    'Thank you',
+    'Please',
+    'How are you?',
+    'My name is Alex',
+    'I need help.',
+    'Good morning.',
+    'What is your name?',
+    'Nice to meet you.',
+    'I am learning sign language.',
+    'Where is the bathroom?',
+  ];
+  for (const lang of ['asl', 'fsl'] as const) {
+    for (const ex of requiredExamples) {
+      const res = translateEnglishToSign(lang, ex);
+      assert.equal(res.status, 'matched', `Expected ${lang} match for "${ex}"`);
+      assert.ok(res.steps.length > 0);
+    }
+  }
+
+  // Unsupported input returns explicit unsupported status (never invents word-by-word)
+  const unsupported = translateEnglishToSign('asl', 'Quantum mechanics is fascinating');
+  assert.equal(unsupported.status, 'unsupported');
+  assert.equal(unsupported.steps.length, 0);
+  assert.ok(unsupported.suggestions.length > 0);
 }
 
 console.log('All core TypeScript tests passed!');

@@ -1,0 +1,225 @@
+/**
+ * Feature B: English -> Sign Language (ASL / FSL) translation engine.
+ *
+ * Uses verified language-specific phrase and vocabulary mappings instead of blind
+ * word-by-word translation. Unsupported inputs are reported transparently with
+ * suggestions rather than generating misleading sign sequences.
+ */
+import {
+  findVocabById,
+  getSuggestedPhrases,
+  PHRASES,
+  VOCABULARY,
+  type VocabEntry,
+} from '../content/vocabulary';
+import type { SignLanguage } from '../lib/types';
+
+export interface SignDemoStep {
+  id: string;
+  gloss: string;
+  english: string;
+  motion: 'static' | 'dynamic';
+  hands: 1 | 2;
+  instructions: string;
+  /** Admin-attached media_url from Supabase lesson_items (rendered via ResourceEmbed). */
+  mediaUrl: string | null;
+  /** Verified external demonstration reference (e.g. Lifeprint ASL page). */
+  referenceUrl: string | null;
+  referenceLabel: string | null;
+  isFingerspell: boolean;
+  needsVideoDemo: boolean;
+}
+
+export interface EnglishToSignResult {
+  status: 'matched' | 'unsupported' | 'empty';
+  language: SignLanguage;
+  normalizedInput: string;
+  matchedTitle: string | null;
+  steps: SignDemoStep[];
+  grammarNote: string | null;
+  message: string | null;
+  suggestions: string[];
+}
+
+const CONTRACTIONS: [RegExp, string][] = [
+  [/\bwhat['’]s\b/g, 'what is'],
+  [/\bwhere['’]s\b/g, 'where is'],
+  [/\bwho['’]s\b/g, 'who is'],
+  [/\bi['’]m\b/g, 'i am'],
+  [/\bdon['’]t\b/g, 'do not'],
+  [/\bcan['’]t\b/g, 'cannot'],
+  [/\bit['’]s\b/g, 'it is'],
+  [/\byou['’]re\b/g, 'you are'],
+];
+
+export function normalizeEnglish(raw: string): string {
+  let s = raw.trim().toLowerCase();
+  for (const [re, rep] of CONTRACTIONS) s = s.replace(re, rep);
+  s = s.replace(/[^a-z0-9\s]/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+function buildStep(
+  entry: VocabEntry,
+  mediaByLabel?: Record<string, string | null>,
+  isFingerspell = false,
+): SignDemoStep {
+  const adminMedia = mediaByLabel?.[entry.id] ?? null;
+  return {
+    id: entry.id,
+    gloss: entry.gloss,
+    english: entry.english,
+    motion: entry.motion,
+    hands: entry.hands,
+    instructions: entry.instructions,
+    mediaUrl: adminMedia,
+    referenceUrl: entry.referenceUrl ?? null,
+    referenceLabel: entry.referenceLabel ?? null,
+    isFingerspell,
+    needsVideoDemo: Boolean(entry.needsVideoDemo && !adminMedia),
+  };
+}
+
+function buildFingerspellSteps(
+  language: SignLanguage,
+  word: string,
+  mediaByLabel?: Record<string, string | null>,
+): SignDemoStep[] {
+  const letters = word.toUpperCase().replace(/[^A-Z]/g, '').split('');
+  const steps: SignDemoStep[] = [];
+  for (const ch of letters) {
+    const entry = findVocabById(language, ch);
+    if (entry) steps.push(buildStep(entry, mediaByLabel, true));
+  }
+  return steps;
+}
+
+/**
+ * Translate an English word or beginner phrase into an ASL or FSL sign sequence.
+ */
+export function translateEnglishToSign(
+  language: SignLanguage,
+  input: string,
+  mediaByLabel?: Record<string, string | null>,
+): EnglishToSignResult {
+  const suggestions = getSuggestedPhrases(language);
+  const normalized = normalizeEnglish(input);
+  if (!normalized) {
+    return {
+      status: 'empty',
+      language,
+      normalizedInput: '',
+      matchedTitle: null,
+      steps: [],
+      grammarNote: null,
+      message: 'Type an English word or phrase, or tap an example below.',
+      suggestions,
+    };
+  }
+
+  // 1. Dynamic "my name is <Name>" (supports fingerspelling any Latin name)
+  const nameMatch = normalized.match(/^my name is ([a-z]{1,20})$/);
+  if (nameMatch) {
+    const rawName = nameMatch[1];
+    const prettyName = rawName[0].toUpperCase() + rawName.slice(1);
+    const myEntry = findVocabById(language, 'my');
+    const nameEntry = findVocabById(language, 'name');
+    const steps: SignDemoStep[] = [];
+    if (myEntry) steps.push(buildStep(myEntry, mediaByLabel));
+    if (nameEntry) steps.push(buildStep(nameEntry, mediaByLabel));
+    steps.push(...buildFingerspellSteps(language, rawName, mediaByLabel));
+    return {
+      status: 'matched',
+      language,
+      normalizedInput: normalized,
+      matchedTitle: `My name is ${prettyName}.`,
+      steps,
+      grammarNote:
+        language === 'asl'
+          ? `ASL omits "is": sign MY + NAME, then fingerspell ${rawName.toUpperCase()}.`
+          : `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
+      message: null,
+      suggestions,
+    };
+  }
+
+  // 2. Explicit "spell <word>" helper for fingerspelling practice
+  const spellMatch = normalized.match(/^(?:spell|fingerspell) ([a-z]{1,20})$/);
+  if (spellMatch) {
+    const word = spellMatch[1];
+    const steps = buildFingerspellSteps(language, word, mediaByLabel);
+    if (steps.length > 0) {
+      return {
+        status: 'matched',
+        language,
+        normalizedInput: normalized,
+        matchedTitle: `Fingerspell “${word.toUpperCase()}”`,
+        steps,
+        grammarNote: `Fingerspelling each letter using the ${language.toUpperCase()} manual alphabet.`,
+        message: null,
+        suggestions,
+      };
+    }
+  }
+
+  // 3. Exact verified phrase match for the chosen language
+  const phrases = PHRASES[language];
+  const matchedPhrase = phrases.find((p) => p.inputs.includes(normalized));
+  if (matchedPhrase) {
+    const steps: SignDemoStep[] = [];
+    for (const signId of matchedPhrase.signSequence) {
+      const entry = findVocabById(language, signId);
+      if (entry) steps.push(buildStep(entry, mediaByLabel));
+    }
+    return {
+      status: 'matched',
+      language,
+      normalizedInput: normalized,
+      matchedTitle: matchedPhrase.english,
+      steps,
+      grammarNote: matchedPhrase.grammarNote,
+      message: null,
+      suggestions,
+    };
+  }
+
+  // 4. Single vocabulary word / alias / letter / number match
+  const vocab = VOCABULARY[language];
+  const matchedWord = vocab.find((v) => v.aliases.includes(normalized));
+  if (matchedWord) {
+    return {
+      status: 'matched',
+      language,
+      normalizedInput: normalized,
+      matchedTitle: matchedWord.english,
+      steps: [buildStep(matchedWord, mediaByLabel, matchedWord.category === 'alphabet')],
+      grammarNote:
+        matchedWord.category === 'alphabet'
+          ? `${language.toUpperCase()} manual alphabet handshape.`
+          : null,
+      message: null,
+      suggestions,
+    };
+  }
+
+  // 5. Unsupported input — never invent a word-by-word translation
+  const nearby = phrases
+    .filter((p) =>
+      normalized
+        .split(' ')
+        .some((w) => w.length >= 3 && p.inputs.some((inp) => inp.includes(w))),
+    )
+    .map((p) => p.english);
+
+  return {
+    status: 'unsupported',
+    language,
+    normalizedInput: normalized,
+    matchedTitle: null,
+    steps: [],
+    grammarNote: null,
+    message: `“${input.trim()}” is not in the verified ${language.toUpperCase()} beginner library yet. To avoid inaccurate translations, VisuaLingo only displays verified signs and phrases. Try one of the supported phrases below, or type “spell <word>” to fingerspell.`,
+    suggestions: nearby.length > 0 ? nearby : suggestions,
+  };
+}
