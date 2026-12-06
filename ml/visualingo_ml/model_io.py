@@ -55,6 +55,35 @@ def export_mlp(
     }
 
 
+def export_seq_mlp(
+    clf,
+    language: str,
+    labels: Sequence[str],
+    metrics: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Export a sequence classifier (``seq_v1`` inputs) as ``visualingo-seq-v1``.
+
+    Same layer layout as ``visualingo-mlp-v1``; only the header differs.
+    """
+    from .sequence import SEQ_FEATURE_SET, SEQ_FORMAT, SEQ_FRAMES
+
+    model = export_mlp(clf, language, labels, metrics)
+    model["format"] = SEQ_FORMAT
+    model["features"] = SEQ_FEATURE_SET
+    model["frames"] = SEQ_FRAMES
+    return model
+
+
+def load_seq_model(path: str) -> Dict[str, Any]:
+    from .sequence import SEQ_FEATURE_SET, SEQ_FORMAT
+
+    with open(path, "r", encoding="utf-8") as f:
+        model = json.load(f)
+    if model.get("format") != SEQ_FORMAT or model.get("features") != SEQ_FEATURE_SET:
+        raise ValueError(f"not a {SEQ_FORMAT} model: {path}")
+    return model
+
+
 def save_model(model: Dict[str, Any], path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -98,9 +127,10 @@ def predict_labels(model: Dict[str, Any], X: np.ndarray) -> List[str]:
     return [labels[i] for i in probs.argmax(axis=1)]
 
 
-def install(path: str, language: str, repo_root: str) -> str:
+def install(path: str, language: str, repo_root: str, suffix: str = "") -> str:
+    """Copy a model into assets/models/<language><suffix>.json (suffix '-seq' for sequence models)."""
     dest_dir = os.path.join(repo_root, "assets", "models")
     os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, f"{language}.json")
+    dest = os.path.join(dest_dir, f"{language}{suffix}.json")
     shutil.copyfile(path, dest)
     return dest

@@ -6,17 +6,25 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import type { SignLanguage } from '@/lib/types';
 
-import HandScannerDom from './HandScannerDom';
+import HandScannerDom, {
+  type DynamicResultPayload,
+  type HandStatePayload,
+} from './HandScannerDom';
+
+export type { DynamicResultPayload, HandStatePayload };
 
 export interface HandScannerProps {
   language: SignLanguage;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
   paused?: boolean;
+  enableDynamic?: boolean;
   height?: number;
   onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => void;
   onMatch?: (label: string) => void;
   onReady?: (source: 'model' | 'starter', labels: string[]) => void;
+  onDynamicResult?: (result: DynamicResultPayload) => void;
+  onHandState?: (state: HandStatePayload) => void;
 }
 
 export function HandScanner({
@@ -24,10 +32,13 @@ export function HandScanner({
   targetLabel = null,
   allowedLabels = null,
   paused = false,
+  enableDynamic = true,
   height = 320,
   onPrediction,
   onMatch,
   onReady,
+  onDynamicResult,
+  onHandState,
 }: HandScannerProps) {
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -54,6 +65,7 @@ export function HandScanner({
         targetLabel={targetLabel}
         allowedLabels={allowedLabels}
         paused={paused}
+        enableDynamic={enableDynamic}
         onPrediction={async (label, confidence, source) => {
           onPrediction?.(label, confidence, source);
         }}
@@ -62,6 +74,12 @@ export function HandScanner({
         }}
         onReady={async (source, labels) => {
           onReady?.(source, labels);
+        }}
+        onDynamicResult={async (res) => {
+          onDynamicResult?.(res);
+        }}
+        onHandState={async (state) => {
+          onHandState?.(state);
         }}
         dom={{
           scrollEnabled: false,
