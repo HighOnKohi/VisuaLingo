@@ -1,21 +1,47 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { EnglishToSignView } from '@/components/EnglishToSignView';
+import { SignToEnglishView } from '@/components/SignToEnglishView';
 import { Card, Centered, Chip, TopStatsBar } from '@/components/ui';
-import { Palette, Spacing } from '@/constants/theme';
+import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
+import { findVocabById } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { HandScanner } from '@/recognition/HandScanner';
-import { getRecognizer } from '@/recognition/models';
+import { getDynamicLabels, getRecognizer } from '@/recognition/models';
+
+type CameraMode = 'sign-to-en' | 'en-to-sign' | 'practice';
+
+function parseMode(raw?: string): CameraMode | null {
+  if (raw === 'sign-to-en' || raw === 'en-to-sign' || raw === 'practice') return raw;
+  return null;
+}
 
 export default function PracticeScreen() {
   const theme = useTheme();
+  const params = useLocalSearchParams<{ mode?: string }>();
   const { language, lessons, progress } = useApp();
+
+  const paramMode = parseMode(params.mode);
+  const [selectedMode, setSelectedMode] = useState<{ fromParam: CameraMode | null; active: CameraMode }>({
+    fromParam: paramMode,
+    active: paramMode ?? 'sign-to-en',
+  });
+
+  // Sync mode smoothly if navigated here with a new query param (no synchronous setState in useEffect).
+  const mode: CameraMode =
+    paramMode && paramMode !== selectedMode.fromParam ? paramMode : selectedMode.active;
+
+  const setMode = (next: CameraMode) => {
+    setSelectedMode({ fromParam: paramMode, active: next });
+  };
+
   const [target, setTarget] = useState<string | null>(null);
   const [detected, setDetected] = useState<{ label: string | null; confidence: number }>({
     label: null,
@@ -24,6 +50,7 @@ export default function PracticeScreen() {
   const [lastMatched, setLastMatched] = useState<string | null>(null);
 
   const recognizer = getRecognizer(language);
+  const dynamicLabels = useMemo(() => getDynamicLabels(language), [language]);
 
   // Map sign_label -> lesson item for showing meaning + instructions.
   const itemMap = useMemo(() => {
@@ -38,19 +65,32 @@ export default function PracticeScreen() {
     return map;
   }, [lessons]);
 
-  const supportedLabels = useMemo(
-    () => Array.from(recognizer.labels).sort(),
-    [recognizer],
-  );
+  const supportedLabels = useMemo(() => {
+    const all = new Set<string>([...Array.from(recognizer.labels), ...dynamicLabels]);
+    return Array.from(all).sort();
+  }, [recognizer, dynamicLabels]);
 
-  const activeInfo = (target ? itemMap.get(target) : null) ??
-    (detected.label ? itemMap.get(detected.label) : null);
+  const lookupInfo = (label: string | null) => {
+    if (!label) return null;
+    const fromLesson = itemMap.get(label);
+    if (fromLesson) return fromLesson;
+    const fromVocab = findVocabById(language, label);
+    return fromVocab ? { meaning: fromVocab.english, instructions: fromVocab.instructions } : null;
+  };
+
+  const activeInfo = lookupInfo(target) ?? lookupInfo(detected.label);
 
   const handleMatch = (label: string) => {
     setLastMatched(label);
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
+  };
+
+  const handlePracticeFromTranslator = (label: string) => {
+    setTarget(label);
+    setLastMatched(null);
+    setMode('practice');
   };
 
   return (
@@ -63,107 +103,160 @@ export default function PracticeScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: theme.text }]}>Live Sign Camera</Text>
-            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-              Show your hand in frame to test {LANGUAGES[language].short} handshapes on-device.
-            </Text>
+          {/* 3-mode switcher: Sign -> English | English -> Sign | Practice */}
+          <View style={[styles.modeBar, { backgroundColor: theme.muted, borderColor: theme.border }]}>
+            {(
+              [
+                { id: 'sign-to-en', label: 'Sign → EN', icon: 'videocam' },
+                { id: 'en-to-sign', label: 'EN → Sign', icon: 'language' },
+                { id: 'practice', label: 'Practice', icon: 'hand-left' },
+              ] as const
+            ).map((tab) => {
+              const active = mode === tab.id;
+              return (
+                <Pressable
+                  key={tab.id}
+                  onPress={() => setMode(tab.id)}
+                  style={[
+                    styles.modeTab,
+                    active && { backgroundColor: Palette.green, borderColor: Palette.greenDark },
+                  ]}>
+                  <Ionicons
+                    name={tab.icon}
+                    size={15}
+                    color={active ? '#FFFFFF' : theme.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.modeTabText,
+                      { color: active ? '#FFFFFF' : theme.text },
+                    ]}>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          <HandScanner
-            language={language}
-            targetLabel={target}
-            height={360}
-            onPrediction={(label, confidence) => setDetected({ label, confidence })}
-            onMatch={handleMatch}
-          />
+          {mode === 'sign-to-en' && <SignToEnglishView />}
 
-          {/* Live readout / match banner */}
-          {target && lastMatched === target ? (
-            <Card style={[styles.matchCard, { borderColor: Palette.green }]}>
-              <Ionicons name="checkmark-circle" size={28} color={Palette.green} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.matchTitle, { color: Palette.greenDark }]}>
-                  Nice! You signed “{itemMap.get(target)?.meaning ?? target}”
-                </Text>
-                <Text style={[styles.matchSub, { color: theme.textSecondary }]}>
-                  Pick another sign below or switch to Free mode.
-                </Text>
-              </View>
-            </Card>
-          ) : (
-            <Card style={styles.readout}>
-              <View style={styles.readoutTop}>
-                <Text style={[styles.readoutLabel, { color: theme.textSecondary }]}>
-                  {target ? `TARGET SIGN` : `DETECTED SIGN`}
-                </Text>
-                {target && (
-                  <Pressable onPress={() => { setTarget(null); setLastMatched(null); }}>
-                    <Text style={styles.clearLink}>Switch to free mode</Text>
-                  </Pressable>
-                )}
-              </View>
-              <Text style={[styles.readoutBig, { color: theme.text }]}>
-                {target
-                  ? itemMap.get(target)?.meaning ?? target
-                  : detected.label
-                    ? itemMap.get(detected.label)?.meaning ?? detected.label
-                    : 'Waiting for hand…'}
-              </Text>
-              {activeInfo?.instructions && (
-                <Text style={[styles.readoutHint, { color: theme.textSecondary }]}>
-                  {activeInfo.instructions}
-                </Text>
-              )}
-            </Card>
+          {mode === 'en-to-sign' && (
+            <EnglishToSignView onPracticeSign={handlePracticeFromTranslator} />
           )}
 
-          {/* Target sign selector */}
-          <Card style={styles.pickerCard}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Practice a specific sign
-            </Text>
-            <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-              Tap any supported sign and hold it steady until the green bar fills.
-            </Text>
-            <View style={styles.chipGrid}>
-              <Chip
-                label="Free mode"
-                active={target === null}
-                color={Palette.blue}
-                onPress={() => {
-                  setTarget(null);
-                  setLastMatched(null);
-                }}
-              />
-              {supportedLabels.map((lbl) => (
-                <Chip
-                  key={lbl}
-                  label={lbl}
-                  active={target === lbl}
-                  color={Palette.green}
-                  onPress={() => {
-                    setTarget(lbl);
-                    setLastMatched(null);
-                  }}
-                />
-              ))}
-            </View>
-          </Card>
+          {mode === 'practice' && (
+            <>
+              <View style={styles.header}>
+                <Text style={[styles.title, { color: theme.text }]}>Live Sign Practice</Text>
+                <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+                  Show your hand in frame to practice {LANGUAGES[language].short} static and dynamic signs on-device.
+                </Text>
+              </View>
 
-          {/* Model status note */}
-          {recognizer.source === 'starter' && (
-            <Card style={[styles.infoCard, { backgroundColor: theme.muted }]}>
-              <Ionicons name="sparkles-outline" size={20} color={Palette.purple} />
-              <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-                Using the built-in starter recognizer ({supportedLabels.length} static handshapes).
-                Train a full {LANGUAGES[language].short} model with{' '}
-                <Text style={{ fontWeight: '700', color: theme.text }}>
-                  ml/train.py --language {language} --install
-                </Text>{' '}
-                to unlock every letter and custom sign.
-              </Text>
-            </Card>
+              <HandScanner
+                language={language}
+                targetLabel={target}
+                enableDynamic
+                height={360}
+                onPrediction={(label, confidence) => setDetected({ label, confidence })}
+                onDynamicResult={(res) => {
+                  if (res.label) setDetected({ label: res.label, confidence: res.confidence });
+                }}
+                onMatch={handleMatch}
+              />
+
+              {/* Live readout / match banner */}
+              {target && lastMatched === target ? (
+                <Card style={[styles.matchCard, { borderColor: Palette.green }]}>
+                  <Ionicons name="checkmark-circle" size={28} color={Palette.green} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.matchTitle, { color: Palette.greenDark }]}>
+                      Nice! You signed “{lookupInfo(target)?.meaning ?? target}”
+                    </Text>
+                    <Text style={[styles.matchSub, { color: theme.textSecondary }]}>
+                      Pick another sign below or switch to Free mode.
+                    </Text>
+                  </View>
+                </Card>
+              ) : (
+                <Card style={styles.readout}>
+                  <View style={styles.readoutTop}>
+                    <Text style={[styles.readoutLabel, { color: theme.textSecondary }]}>
+                      {target ? 'TARGET SIGN' : 'DETECTED SIGN'}
+                    </Text>
+                    {target && (
+                      <Pressable onPress={() => { setTarget(null); setLastMatched(null); }}>
+                        <Text style={styles.clearLink}>Switch to free mode</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  <Text style={[styles.readoutBig, { color: theme.text }]}>
+                    {target
+                      ? lookupInfo(target)?.meaning ?? target
+                      : detected.label
+                        ? lookupInfo(detected.label)?.meaning ?? detected.label
+                        : 'Waiting for hand…'}
+                  </Text>
+                  {activeInfo?.instructions && (
+                    <Text style={[styles.readoutHint, { color: theme.textSecondary }]}>
+                      {activeInfo.instructions}
+                    </Text>
+                  )}
+                </Card>
+              )}
+
+              {/* Target sign selector */}
+              <Card style={styles.pickerCard}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  Practice a specific sign
+                </Text>
+                <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
+                  Tap any supported sign and hold steady (or perform the movement) to match.
+                </Text>
+                <View style={styles.chipGrid}>
+                  <Chip
+                    label="Free mode"
+                    active={target === null}
+                    color={Palette.blue}
+                    onPress={() => {
+                      setTarget(null);
+                      setLastMatched(null);
+                    }}
+                  />
+                  {supportedLabels.map((lbl) => (
+                    <Chip
+                      key={lbl}
+                      label={lbl}
+                      active={target === lbl}
+                      color={dynamicLabels.includes(lbl) ? Palette.purple : Palette.green}
+                      onPress={() => {
+                        setTarget(lbl);
+                        setLastMatched(null);
+                      }}
+                    />
+                  ))}
+                </View>
+              </Card>
+
+              {/* Model status note */}
+              {recognizer.source === 'starter' && (
+                <Card style={[styles.infoCard, { backgroundColor: theme.muted }]}>
+                  <Ionicons name="sparkles-outline" size={20} color={Palette.purple} />
+                  <Text style={[styles.infoText, { color: theme.textSecondary }]}>
+                    Using the built-in starter recognizer ({supportedLabels.length} signs).
+                    Train custom {LANGUAGES[language].short} models with{' '}
+                    <Text style={{ fontWeight: '700', color: theme.text }}>
+                      ml/train.py
+                    </Text>{' '}
+                    and{' '}
+                    <Text style={{ fontWeight: '700', color: theme.text }}>
+                      ml/train_sequences.py --language {language} --install
+                    </Text>
+                    .
+                  </Text>
+                </Card>
+              )}
+            </>
           )}
         </Centered>
       </ScrollView>
@@ -175,6 +268,24 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
+  modeBar: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: Radius.lg,
+    borderWidth: 2,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    borderWidth: 0,
+  },
+  modeTabText: { fontSize: 13, fontWeight: '800' },
   header: { gap: 4 },
   title: { fontSize: 24, fontWeight: '900' },
   subtitle: { fontSize: 14, lineHeight: 20 },

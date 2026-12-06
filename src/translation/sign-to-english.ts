@@ -229,7 +229,7 @@ export class SignTranslationSession {
     label: string | null,
     confidence: number,
     source: 'model' | 'starter',
-    nowMs: number,
+    nowMs = Date.now(),
   ): SessionUpdate {
     const minConf = source === 'model' ? this.opts.staticModelMinConf : this.opts.staticStarterMinConf;
     const valid = Boolean(label && confidence >= minConf);
@@ -279,7 +279,7 @@ export class SignTranslationSession {
    */
   pushDynamic(
     result: { label: string | null; confidence: number; source: 'model' | 'starter' | 'none'; uncertain: boolean },
-    nowMs: number,
+    nowMs = Date.now(),
   ): SessionUpdate {
     // Reset static hold state when a motion gesture completes
     this.candidateLabel = null;
@@ -310,7 +310,7 @@ export class SignTranslationSession {
   }
 
   /** Manually append a sign (used e.g. for testing or tapping a sign). */
-  appendManual(label: string, nowMs: number): SessionUpdate {
+  appendManual(label: string, nowMs = Date.now()): SessionUpdate {
     const entry = this.resolveEntry(label);
     if (!entry) {
       this.status = 'uncertain';

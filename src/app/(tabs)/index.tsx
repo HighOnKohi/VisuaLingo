@@ -107,6 +107,43 @@ export default function LearnScreen() {
             )}
           </Card>
 
+          {/* Bidirectional Sign Translator shortcut */}
+          <Card style={styles.translatorCard}>
+            <View style={styles.translatorHeader}>
+              <Ionicons name="swap-horizontal" size={20} color={Palette.blue} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.translatorTitle, { color: theme.text }]}>
+                  {LANGUAGES[language].short} Sign Translator
+                </Text>
+                <Text style={[styles.translatorSub, { color: theme.textSecondary }]}>
+                  Recognize signs with your camera or look up English phrases.
+                </Text>
+              </View>
+            </View>
+            <View style={styles.translatorBtns}>
+              <ChunkyButton
+                title="Sign → EN"
+                variant="blue"
+                compact
+                icon="videocam"
+                onPress={() =>
+                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'sign-to-en' } })
+                }
+                style={{ flex: 1 }}
+              />
+              <ChunkyButton
+                title="EN → Sign"
+                variant="purple"
+                compact
+                icon="language"
+                onPress={() =>
+                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'en-to-sign' } })
+                }
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+
           {/* Category filter pills */}
           <ScrollView
             horizontal
@@ -250,6 +287,11 @@ const styles = StyleSheet.create({
   },
   upNextLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
   upNextTitle: { fontSize: 16, fontWeight: '800' },
+  translatorCard: { gap: Spacing.sm },
+  translatorHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  translatorTitle: { fontSize: 15, fontWeight: '800' },
+  translatorSub: { fontSize: 12, marginTop: 1 },
+  translatorBtns: { flexDirection: 'row', gap: Spacing.sm, marginTop: 2 },
   filterRow: { gap: Spacing.sm, paddingVertical: 2 },
   unitSection: { gap: Spacing.md },
   unitBanner: {
