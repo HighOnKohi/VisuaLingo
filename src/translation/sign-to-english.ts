@@ -1,19 +1,22 @@
 /**
- * Feature A: Sign Language -> English translation engine.
+ * Feature A: Mode-isolated Sign Language -> English translation engine.
  *
- * Responsibilities:
- *  - Confidence gating & explicit uncertain-sign messaging ("Sign not recognized. Please try again.")
- *  - Stability hold tracking for static handshapes so transient frames don't emit words
- *  - Duplicate prediction suppression & cooldowns
- *  - Language-specific controlled phrase mapping (ASL and FSL strictly separate)
- *  - Consecutive fingerspelling aggregation (e.g. MY + NAME + A + L + E + X -> "My name is Alex.")
+ * Explicit modes prevent letter/word/phrase conflicts:
+ *  - 'alphabet' : accepts ONLY letters A-Z; outputs fingerspelled text (never phrases)
+ *  - 'word'     : accepts ONLY vocabulary words (static & dynamic); blocks stray letters/digits
+ *  - 'phrase'   : accepts ONLY vocabulary signs (blocks stray letters); prefix-aware controlled
+ *                 phrase decoder that signals incomplete phrases instead of finalizing prematurely
  *
  * Never invents translations or forces uncertain predictions into vocabulary words.
  */
 import { findVocabById, PHRASES, type VocabEntry } from '../content/vocabulary';
 import type { SignLanguage } from '../lib/types';
+import { isAlphabetLabel, isWordLabel, type RecognitionMode } from '../recognition/modes';
+import type { RecognitionEvent } from '../recognition/temporal-engine';
 
 export const UNCERTAIN_MESSAGE = 'Sign not recognized. Please try again.';
+
+export type TranslatorMode = Exclude<RecognitionMode, 'practice'>;
 
 export interface RecognizedToken {
   id: string;
@@ -26,13 +29,16 @@ export interface RecognizedToken {
 }
 
 export interface TranslationOutput {
-  kind: 'empty' | 'phrase' | 'single' | 'fingerspell' | 'gloss-sequence';
+  kind: 'empty' | 'phrase' | 'phrase-in-progress' | 'single' | 'fingerspell' | 'gloss-sequence';
   english: string;
   grammarNote?: string;
   matchedPhraseId?: string;
+  /** Next valid sign glosses when building a partial phrase in Phrase Mode. */
+  nextExpected?: string[];
 }
 
 export interface SessionUpdate {
+  mode: TranslatorMode;
   committed: RecognizedToken | null;
   status: 'idle' | 'holding' | 'recognized' | 'uncertain';
   statusMessage: string;
@@ -42,35 +48,28 @@ export interface SessionUpdate {
 }
 
 export interface SessionOptions {
-  /** Minimum hold time (ms) for static handshapes before committing. */
+  mode: TranslatorMode;
+  /** Minimum hold time (ms) for legacy pushStatic callers. */
   staticHoldMs: number;
   /** Cooldown (ms) before the exact same sign can be committed twice in a row. */
   duplicateCooldownMs: number;
-  /** Confidence threshold for trained static MLP predictions. */
   staticModelMinConf: number;
-  /** Confidence threshold for starter heuristic static predictions. */
   staticStarterMinConf: number;
-  /** Confidence threshold for dynamic model predictions. */
   dynamicModelMinConf: number;
-  /** Confidence threshold for starter dynamic predictions. */
   dynamicStarterMinConf: number;
-  /** Max tokens retained in the active sign buffer. */
   maxTokens: number;
 }
 
 export const DEFAULT_SESSION_OPTIONS: SessionOptions = {
+  mode: 'word',
   staticHoldMs: 650,
-  duplicateCooldownMs: 1600,
-  staticModelMinConf: 0.6,
+  duplicateCooldownMs: 1400,
+  staticModelMinConf: 0.58,
   staticStarterMinConf: 0.7,
   dynamicModelMinConf: 0.6,
   dynamicStarterMinConf: 0.72,
   maxTokens: 12,
 };
-
-function isSingleLetter(id: string): boolean {
-  return /^[A-Z]$/.test(id);
-}
 
 function formatName(letters: string[]): string {
   if (!letters.length) return '';
@@ -78,14 +77,19 @@ function formatName(letters: string[]): string {
   return raw[0].toUpperCase() + raw.slice(1).toLowerCase();
 }
 
+function isTokenAllowedInMode(mode: TranslatorMode, id: string): boolean {
+  if (mode === 'alphabet') return isAlphabetLabel(id);
+  return isWordLabel(id);
+}
+
 /**
- * Map a sequence of recognized sign IDs for a given language into an English output.
- * Accounts for language-specific phrase grammar and fingerspelled names without ever
- * hallucinating unsupported sentences.
+ * Decode a sequence of recognized sign tokens according to the active mode & language.
+ * Accounts for ASL/FSL grammar and prevents premature finalization of partial phrases.
  */
 export function translateSignSequence(
   language: SignLanguage,
   tokens: RecognizedToken[],
+  mode: TranslatorMode = 'phrase',
 ): TranslationOutput {
   if (tokens.length === 0) {
     return { kind: 'empty', english: '' };
@@ -93,12 +97,37 @@ export function translateSignSequence(
 
   const ids = tokens.map((t) => t.id);
 
-  // 1. Dynamic "MY + NAME + <fingerspelled letters>" -> "My name is <Name>."
+  // --- Alphabet Mode: strictly letters -> fingerspelled string ---
+  if (mode === 'alphabet') {
+    const letters = ids.filter(isAlphabetLabel);
+    if (letters.length === 0) return { kind: 'empty', english: '' };
+    return {
+      kind: 'fingerspell',
+      english: letters.join(''),
+      grammarNote:
+        letters.length === 1
+          ? `Fingerspelled letter ${letters[0]}.`
+          : 'Fingerspelled letters combined into text.',
+    };
+  }
+
+  // --- Word Mode: strictly single vocabulary sign ---
+  if (mode === 'word') {
+    const latest = tokens[tokens.length - 1];
+    return {
+      kind: 'single',
+      english: latest.english,
+      grammarNote: `${language.toUpperCase()} ${latest.kind} vocabulary sign (${latest.gloss}).`,
+    };
+  }
+
+  // --- Phrase Mode: controlled language-specific phrase decoder ---
+  // 1. Dynamic "MY + NAME + <letters>" (only if explicitly present)
   if (
     ids.length >= 3 &&
     ids[0] === 'my' &&
     ids[1] === 'name' &&
-    ids.slice(2).every(isSingleLetter)
+    ids.slice(2).every(isAlphabetLabel)
   ) {
     return {
       kind: 'phrase',
@@ -111,7 +140,7 @@ export function translateSignSequence(
     };
   }
 
-  // 2. Exact full-sequence match against controlled language-specific phrases
+  // 2. Exact match against language-specific phrase mappings
   const phrases = PHRASES[language];
   for (const phrase of phrases) {
     for (const seq of phrase.acceptedSignSequences) {
@@ -126,12 +155,26 @@ export function translateSignSequence(
     }
   }
 
-  // 3. Pure fingerspelling sequence (2+ letters, e.g. H-E-L-L-O or A-L-E-X)
-  if (ids.length >= 2 && ids.every(isSingleLetter)) {
+  // 3. Partial prefix check -> signal in-progress phrase instead of prematurely finalizing!
+  const nextIds = new Set<string>();
+  const matchingPhrases: string[] = [];
+  for (const phrase of phrases) {
+    for (const seq of phrase.acceptedSignSequences) {
+      if (seq.length > ids.length && ids.every((id, i) => seq[i] === id)) {
+        nextIds.add(seq[ids.length]);
+        matchingPhrases.push(phrase.english);
+      }
+    }
+  }
+  if (nextIds.size > 0) {
+    const nextExpected = Array.from(nextIds).map(
+      (id) => findVocabById(language, id)?.gloss ?? id.toUpperCase(),
+    );
     return {
-      kind: 'fingerspell',
-      english: ids.join(''),
-      grammarNote: 'Fingerspelled letters combined into text.',
+      kind: 'phrase-in-progress',
+      english: `${tokens.map((t) => t.english).join(' + ')}…`,
+      nextExpected,
+      grammarNote: `Keep signing to complete phrase (e.g. ${matchingPhrases.slice(0, 2).join(' / ')}).`,
     };
   }
 
@@ -143,7 +186,7 @@ export function translateSignSequence(
     };
   }
 
-  // 5. Fallback: show individual glosses transparently without inventing sentence grammar
+  // 5. Controlled fallback: show individual glosses transparently without inventing grammar
   return {
     kind: 'gloss-sequence',
     english: tokens.map((t) => t.english).join(' · '),
@@ -153,11 +196,12 @@ export function translateSignSequence(
 }
 
 /**
- * Stateful real-time translator session managing stability checks, duplicate prevention,
- * uncertain-sign warnings, and live phrase translation.
+ * Stateful mode-aware translator session managing recognized tokens, duplicate suppression,
+ * uncertain-sign warnings, and live phrase/word/alphabet decoding.
  */
 export class SignTranslationSession {
   private language: SignLanguage;
+  private mode: TranslatorMode;
   private opts: SessionOptions;
   private tokens: RecognizedToken[] = [];
 
@@ -171,15 +215,28 @@ export class SignTranslationSession {
   constructor(language: SignLanguage, opts: Partial<SessionOptions> = {}) {
     this.language = language;
     this.opts = { ...DEFAULT_SESSION_OPTIONS, ...opts };
+    this.mode = this.opts.mode;
   }
 
   getLanguage(): SignLanguage {
     return this.language;
   }
 
+  getMode(): TranslatorMode {
+    return this.mode;
+  }
+
   setLanguage(language: SignLanguage): SessionUpdate {
     if (this.language !== language) {
       this.language = language;
+      this.clear();
+    }
+    return this.snapshot(null, 0);
+  }
+
+  setMode(mode: TranslatorMode): SessionUpdate {
+    if (this.mode !== mode) {
+      this.mode = mode;
       this.clear();
     }
     return this.snapshot(null, 0);
@@ -196,6 +253,11 @@ export class SignTranslationSession {
     source: 'model' | 'starter',
     nowMs: number,
   ): RecognizedToken | null {
+    // Enforce strict mode isolation so stray letters can never enter Word/Phrase mode
+    if (!isTokenAllowedInMode(this.mode, label)) {
+      return null;
+    }
+
     // Duplicate suppression within cooldown
     if (
       this.lastCommit &&
@@ -204,6 +266,7 @@ export class SignTranslationSession {
     ) {
       return null;
     }
+
     const entry = this.resolveEntry(label);
     const token: RecognizedToken = {
       id: entry?.id ?? label,
@@ -214,7 +277,15 @@ export class SignTranslationSession {
       source,
       at: nowMs,
     };
-    this.tokens = [...this.tokens.slice(-(this.opts.maxTokens - 1)), token];
+
+    // In Word Mode, display one clean word at a time (keep up to 6 recent words for undo/history,
+    // while translation shows the current word cleanly).
+    if (this.mode === 'word') {
+      this.tokens = [...this.tokens.slice(-5), token];
+    } else {
+      this.tokens = [...this.tokens.slice(-(this.opts.maxTokens - 1)), token];
+    }
+
     this.lastCommit = { id: label, at: nowMs };
     this.status = 'recognized';
     this.statusMessage = `Recognized "${token.english}" (${Math.round(confidence * 100)}%)`;
@@ -222,8 +293,33 @@ export class SignTranslationSession {
   }
 
   /**
-   * Process a smoothed static prediction from HandScanner.
-   * Requires sustained hold stability before committing and locks until hand changes.
+   * Consume a verified event emitted by `TemporalRecognitionEngine`.
+   * Preferred entrypoint when connected to `HandScanner.onRecognitionEvent`.
+   */
+  pushEvent(event: RecognitionEvent): SessionUpdate {
+    if (event.kind === 'uncertain' || !event.label) {
+      this.status = 'uncertain';
+      this.statusMessage = UNCERTAIN_MESSAGE;
+      return this.snapshot(null, 0);
+    }
+
+    if (event.source === 'none') {
+      return this.snapshot(null, 0);
+    }
+
+    const committed = this.commitToken(
+      event.label,
+      event.confidence,
+      event.kind,
+      event.source,
+      event.at,
+    );
+    return this.snapshot(committed, 0);
+  }
+
+  /**
+   * Legacy helper: process a smoothed static prediction directly.
+   * Respects mode isolation (e.g. ignores letters in Word/Phrase mode).
    */
   pushStatic(
     label: string | null,
@@ -232,7 +328,7 @@ export class SignTranslationSession {
     nowMs = Date.now(),
   ): SessionUpdate {
     const minConf = source === 'model' ? this.opts.staticModelMinConf : this.opts.staticStarterMinConf;
-    const valid = Boolean(label && confidence >= minConf);
+    const valid = Boolean(label && confidence >= minConf && isTokenAllowedInMode(this.mode, label));
 
     if (!valid || !label) {
       this.candidateLabel = null;
@@ -245,7 +341,6 @@ export class SignTranslationSession {
       return this.snapshot(null, 0);
     }
 
-    // Same static sign is still being held after already committing -> prevent duplicates
     if (this.lockedStaticLabel === label) {
       return this.snapshot(null, 1);
     }
@@ -274,19 +369,17 @@ export class SignTranslationSession {
   }
 
   /**
-   * Process a completed dynamic motion segment result from HandScanner.
-   * Explicitly surfaces UNCERTAIN_MESSAGE when the movement is not recognized.
+   * Legacy helper: process a completed dynamic segment directly.
    */
   pushDynamic(
     result: { label: string | null; confidence: number; source: 'model' | 'starter' | 'none'; uncertain: boolean },
     nowMs = Date.now(),
   ): SessionUpdate {
-    // Reset static hold state when a motion gesture completes
     this.candidateLabel = null;
     this.candidateSince = 0;
     this.lockedStaticLabel = null;
 
-    if (result.source === 'none') {
+    if (result.source === 'none' || this.mode === 'alphabet') {
       return this.snapshot(null, 0);
     }
 
@@ -309,8 +402,13 @@ export class SignTranslationSession {
     return this.snapshot(committed, 0);
   }
 
-  /** Manually append a sign (used e.g. for testing or tapping a sign). */
+  /** Manually append a sign (used e.g. for testing or tapping a sign chip). */
   appendManual(label: string, nowMs = Date.now()): SessionUpdate {
+    if (!isTokenAllowedInMode(this.mode, label)) {
+      this.status = 'uncertain';
+      this.statusMessage = `Switch mode to use "${label}".`;
+      return this.snapshot(null, 0);
+    }
     const entry = this.resolveEntry(label);
     if (!entry) {
       this.status = 'uncertain';
@@ -326,7 +424,10 @@ export class SignTranslationSession {
       source: 'starter',
       at: nowMs,
     };
-    this.tokens = [...this.tokens.slice(-(this.opts.maxTokens - 1)), token];
+    this.tokens =
+      this.mode === 'word'
+        ? [...this.tokens.slice(-5), token]
+        : [...this.tokens.slice(-(this.opts.maxTokens - 1)), token];
     this.status = 'recognized';
     this.statusMessage = `Added "${entry.english}"`;
     return this.snapshot(token, 0);
@@ -356,12 +457,13 @@ export class SignTranslationSession {
 
   snapshot(committed: RecognizedToken | null = null, holdProgress = 0): SessionUpdate {
     return {
+      mode: this.mode,
       committed,
       status: this.status,
       statusMessage: this.statusMessage,
       holdProgress,
       tokens: this.tokens.slice(),
-      translation: translateSignSequence(this.language, this.tokens),
+      translation: translateSignSequence(this.language, this.tokens, this.mode),
     };
   }
 }

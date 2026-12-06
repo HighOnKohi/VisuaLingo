@@ -26,6 +26,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-iter", type=int, default=500)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--min-samples", type=int, default=5, help="drop labels with fewer samples")
+    ap.add_argument("--group-by-source", action="store_true", help="split train/val by the `source` column to prevent leakage")
     ap.add_argument("--install", action="store_true", help="copy JSON to <repo>/assets/models/<language>.json")
     args = ap.parse_args(argv)
 
@@ -33,18 +34,21 @@ def main(argv=None) -> int:
     if not os.path.exists(csv_path):
         print(f"CSV not found: {csv_path}. Run collect.py or extract_from_images.py first.", file=sys.stderr)
         return 1
-    X, y, _ = read_csv(csv_path)
+    X, y, df = read_csv(csv_path)
     labels, counts = np.unique(y, return_counts=True)
     keep = set(labels[counts >= args.min_samples])
     dropped = sorted(set(labels) - keep)
+    mask = np.isin(y, list(keep))
     if dropped:
         print(f"Dropping labels with < {args.min_samples} samples: {dropped}")
-        mask = np.isin(y, list(keep))
         X, y = X[mask], y[mask]
+    groups = df["source"].astype(str).to_numpy()[mask] if (args.group_by_source and "source" in df.columns) else None
     print(f"Loaded {len(y)} samples, {len(keep)} labels from {csv_path}")
 
     hidden = tuple(int(h) for h in args.hidden.split(",") if h.strip())
-    clf, metrics = train_mlp(X, y, hidden=hidden, val_size=args.val_size, seed=args.seed, max_iter=args.max_iter)
+    clf, metrics = train_mlp(
+        X, y, hidden=hidden, val_size=args.val_size, seed=args.seed, max_iter=args.max_iter, groups=groups
+    )
 
     model = export_mlp(clf, args.language, list(clf.classes_), metrics)
     # Sanity check: rounded JSON weights must agree with sklearn.

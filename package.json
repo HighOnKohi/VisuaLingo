@@ -50,7 +50,8 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "seed:generate": "node --experimental-strip-types scripts/generate-seed.ts",
-    "test:core": "node --experimental-strip-types scripts/test-core.ts"
+    "test:core": "node --experimental-strip-types scripts/test-core.ts",
+    "test:recognition": "node --experimental-strip-types scripts/test-recognition-acceptance.ts"
   },
   "private": true
 }

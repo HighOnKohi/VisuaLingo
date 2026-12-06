@@ -78,8 +78,8 @@ def test_motion_segmenter_detects_moving_clip():
     seg = MotionSegmenter()
     found = []
     t = 0.0
-    # 5 idle frames -> 12 moving frames -> 12 rest frames at 30fps (33ms step)
-    for k in range(29):
+    # 5 idle frames -> 12 moving frames -> 14 rest frames at 30fps (33ms step)
+    for k in range(31):
         if k < 5:
             wx = 0.5
         elif k < 17:
@@ -94,7 +94,21 @@ def test_motion_segmenter_detects_moving_clip():
     assert len(found) == 1
     frames, dur = found[0]
     assert len(frames) >= 10
-    assert dur >= 300.0
+    assert dur >= 320.0
+
+    # Brief 2-frame (66ms) tracking dropout mid-wave must NOT split or abort the segment
+    seg_drop = MotionSegmenter()
+    found_drop = []
+    for k in range(32):
+        t = k * 33.0
+        if k in (10, 11):
+            r = seg_drop.push(t, None)
+        else:
+            wx = 0.5 if k < 5 else (0.5 + (k - 4) * 0.015 if k < 17 else 0.5 + 12 * 0.015)
+            r = seg_drop.push(t, frame_vector_v1([(make_hand(wx=wx, wy=0.5, scale=0.1), "Right")]))
+        if r is not None:
+            found_drop.append(r)
+    assert len(found_drop) == 1
 
     # segment_clip fallback works even for a pre-trimmed static/slow clip
     slow = [(i * 50.0, frame_vector_v1([(make_hand(0.5, 0.5, 0.1), "Right")])) for i in range(6)]

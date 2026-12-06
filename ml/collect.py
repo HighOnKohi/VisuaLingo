@@ -34,6 +34,7 @@ def main(argv=None) -> int:
     ap.add_argument("--language", required=True, choices=["asl", "fsl"])
     ap.add_argument("--label", required=True, help="e.g. A, 5, hello")
     ap.add_argument("--samples", type=int, default=200)
+    ap.add_argument("--source", default="webcam", help="signer/session tag (for --group-by-source)")
     ap.add_argument("--camera", type=int, default=0)
     ap.add_argument("--interval", type=float, default=0.05, help="min seconds between saved samples")
     ap.add_argument("--out", help="CSV path (default data/<language>/landmarks.csv)")
@@ -63,7 +64,7 @@ def main(argv=None) -> int:
                 draw(frame, h.landmarks)
                 now = time.monotonic()
                 if recording and now - last >= args.interval:
-                    writer.write(args.label, h.handedness, landmarks_v1(h.landmarks, h.handedness))
+                    writer.write(args.label, h.handedness, landmarks_v1(h.landmarks, h.handedness), source=args.source)
                     saved += 1
                     last = now
             preview = cv2.flip(frame, 1)  # mirror for display only

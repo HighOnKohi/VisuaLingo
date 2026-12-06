@@ -3,14 +3,8 @@
 MUST stay logically identical to ``src/recognition/sequence.ts`` (verified by
 ``npm run test:core`` when ``ml/.venv`` exists).
 
-Per frame (``frame_vector_v1``), up to two hands (unmirrored MediaPipe landmarks):
-  A.shape(30) A.wx A.wy A.s | B.present | B.shape(30) B.wx B.wy B.s   -> 67 floats
-  * shape = landmarks_v1 of the hand, keeping SEQ_POINTS (10 points x 3)
-  * A = 'Right'-labelled hand when two hands (ties -> larger scale)
-  * a single 'Left' hand mirrors positions (x -> 1 - x)
-Per segment (``sequence_v1``):
-  center positions on the mean A wrist, divide by mean A scale, linearly
-  resample to SEQ_FRAMES frames, append clipped duration -> 805 floats.
+Default SEQ_FRAMES = 16 (validated by multi-signer ablation: 0.9786 vs 0.8857 at 12 frames).
+Supports arbitrary target_frames (including 12) for backward compatibility.
 """
 from __future__ import annotations
 
@@ -24,11 +18,11 @@ from .features import landmarks_v1
 
 SEQ_FEATURE_SET = "seq_v1"
 SEQ_FORMAT = "visualingo-seq-v1"
-SEQ_FRAMES = 12
+SEQ_FRAMES = 16
 SEQ_POINTS = (2, 4, 5, 8, 9, 12, 13, 16, 17, 20)
 SHAPE_DIM = len(SEQ_POINTS) * 3  # 30
 FRAME_DIM = SHAPE_DIM + 3 + 1 + SHAPE_DIM + 3  # 67
-SEQ_DIM = SEQ_FRAMES * FRAME_DIM + 1  # 805
+SEQ_DIM = SEQ_FRAMES * FRAME_DIM + 1  # 1073 at 16 frames
 MAX_DURATION_MS = 4000.0
 
 A_POS = SHAPE_DIM
@@ -36,6 +30,10 @@ B_PRESENT = SHAPE_DIM + 3
 B_POS = SHAPE_DIM + 3 + 1 + SHAPE_DIM
 
 Hand = Tuple[np.ndarray, str]  # (21x3 landmarks, handedness)
+
+
+def seq_dim_for_frames(frames: int) -> int:
+    return frames * FRAME_DIM + 1
 
 
 def _scale(pts: np.ndarray) -> float:
@@ -86,10 +84,14 @@ def frame_vector_v1(hands: Sequence[Hand]) -> Optional[List[float]]:
     return out
 
 
-def sequence_v1(raw_frames: Sequence[Sequence[float]], duration_ms: float) -> Optional[np.ndarray]:
+def sequence_v1(
+    raw_frames: Sequence[Sequence[float]],
+    duration_ms: float,
+    target_frames: int = SEQ_FRAMES,
+) -> Optional[np.ndarray]:
     frames = [list(map(float, f)) for f in raw_frames if f is not None and len(f) == FRAME_DIM]
     n = len(frames)
-    if n < 2:
+    if n < 2 or target_frames < 2:
         return None
     cx = sum(f[A_POS] for f in frames) / n
     cy = sum(f[A_POS + 1] for f in frames) / n
@@ -108,8 +110,8 @@ def sequence_v1(raw_frames: Sequence[Sequence[float]], duration_ms: float) -> Op
             g[B_POS + 2] = f[B_POS + 2] / m
         norm.append(g)
     out: List[float] = []
-    for k in range(SEQ_FRAMES):
-        pos = k * (n - 1) / (SEQ_FRAMES - 1)
+    for k in range(target_frames):
+        pos = k * (n - 1) / (target_frames - 1)
         i0 = int(math.floor(pos))
         i1 = min(n - 1, i0 + 1)
         w = pos - i0
@@ -124,12 +126,15 @@ def sequence_v1(raw_frames: Sequence[Sequence[float]], duration_ms: float) -> Op
 # ---------------------------------------------------------------------------
 @dataclass
 class SegmenterOptions:
-    start_speed: float = 1.2
-    stop_speed: float = 0.5
+    start_speed: float = 1.15
+    stop_speed: float = 0.45
     start_frames: int = 2
-    stop_ms: float = 260
-    min_ms: float = 300
-    max_ms: float = 2600
+    stop_ms: float = 340
+    min_ms: float = 320
+    max_ms: float = 2800
+    min_frames: int = 7
+    max_dropout_ms: float = 220
+    min_path: float = 0.75
     pre_roll: int = 4
 
 
@@ -138,9 +143,28 @@ def frame_speed(prev: Tuple[float, List[float]], cur: Tuple[float, List[float]])
     if dt <= 0:
         return 0.0
     s = (prev[1][A_POS + 2] + cur[1][A_POS + 2]) / 2 or 1.0
-    dx = cur[1][A_POS] - prev[1][A_POS]
-    dy = cur[1][A_POS + 1] - prev[1][A_POS + 1]
-    return math.hypot(dx, dy) / s / dt
+    speed_a = math.hypot(cur[1][A_POS] - prev[1][A_POS], cur[1][A_POS + 1] - prev[1][A_POS + 1]) / s / dt
+    if prev[1][B_PRESENT] > 0.5 and cur[1][B_PRESENT] > 0.5:
+        speed_b = math.hypot(cur[1][B_POS] - prev[1][B_POS], cur[1][B_POS + 1] - prev[1][B_POS + 1]) / s / dt
+        return max(speed_a, speed_b)
+    return speed_a
+
+
+def segment_motion_stats(frames: Sequence[Sequence[float]]) -> Tuple[float, float]:
+    if len(frames) < 2:
+        return 0.0, 0.0
+    mean_s = sum(f[A_POS + 2] for f in frames) / len(frames) or 1.0
+    path_a = 0.0
+    path_b = 0.0
+    xs = [f[A_POS] for f in frames]
+    ys = [f[A_POS + 1] for f in frames]
+    for i in range(1, len(frames)):
+        f, p = frames[i], frames[i - 1]
+        path_a += math.hypot(f[A_POS] - p[A_POS], f[A_POS + 1] - p[A_POS + 1]) / mean_s
+        if f[B_PRESENT] > 0.5 and p[B_PRESENT] > 0.5:
+            path_b += math.hypot(f[B_POS] - p[B_POS], f[B_POS + 1] - p[B_POS + 1]) / mean_s
+    span = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / mean_s
+    return max(path_a, path_b), span
 
 
 @dataclass
@@ -155,26 +179,45 @@ class MotionSegmenter:
         self._active: Optional[List[Tuple[float, List[float]]]] = None
         self._fast = 0
         self._rest_since: Optional[float] = None
+        self._dropout_since: Optional[float] = None
         self._last: Optional[Tuple[float, List[float]]] = None
 
-    def _finish(self):
-        if not self._active or len(self._active) < 3:
+    def _finish(self, due_to_dropout: bool = False):
+        if not self._active or len(self._active) < self.opts.min_frames:
             return None
         duration = self._active[-1][0] - self._active[0][0]
-        if duration < self.opts.min_ms:
+        min_req = max(self.opts.min_ms, 480.0) if due_to_dropout else self.opts.min_ms
+        if duration < min_req:
             return None
-        return [f[1] for f in self._active], duration
+        raw = [f[1] for f in self._active]
+        path, _ = segment_motion_stats(raw)
+        if path < self.opts.min_path:
+            return None
+        return raw, duration
 
     def push(self, t: float, vec: Optional[List[float]]):
         """Returns (frames, duration_ms) when a segment closes, else None."""
+        o = self.opts
         if vec is None:
-            seg = self._finish()
-            self.reset()
-            return seg
+            if self._active is None:
+                if self._dropout_since is None:
+                    self._dropout_since = t
+                if t - self._dropout_since > o.max_dropout_ms:
+                    self.reset()
+                return None
+            if self._dropout_since is None:
+                self._dropout_since = t
+            if t - self._dropout_since > o.max_dropout_ms:
+                seg = self._finish(due_to_dropout=True)
+                self.reset()
+                return seg
+            return None
+
+        self._dropout_since = None
         cur = (float(t), list(vec))
         speed = frame_speed(self._last, cur) if self._last is not None else 0.0
         self._last = cur
-        o = self.opts
+
         if self._active is None:
             self._history.append(cur)
             if len(self._history) > o.pre_roll + o.start_frames:
@@ -185,6 +228,7 @@ class MotionSegmenter:
                 self._history = []
                 self._rest_since = None
             return None
+
         self._active.append(cur)
         if speed < o.stop_speed:
             if self._rest_since is None:
@@ -193,12 +237,17 @@ class MotionSegmenter:
             self._rest_since = None
         span = t - self._active[0][0]
         if (self._rest_since is not None and t - self._rest_since >= o.stop_ms) or span >= o.max_ms:
-            seg = self._finish()
+            seg = self._finish(due_to_dropout=False)
             self._active = None
             self._fast = 0
             self._rest_since = None
             return seg
         return None
+
+    def flush(self):
+        seg = self._finish(due_to_dropout=False)
+        self.reset()
+        return seg
 
 
 def segment_clip(frames: Sequence[Tuple[float, Optional[List[float]]]], opts: Optional[SegmenterOptions] = None):
@@ -210,7 +259,7 @@ def segment_clip(frames: Sequence[Tuple[float, Optional[List[float]]]], opts: Op
         r = seg.push(t, v)
         if r:
             found.append(r)
-    r = seg.push(frames[-1][0] if frames else 0, None)
+    r = seg.flush()
     if r:
         found.append(r)
     if found:

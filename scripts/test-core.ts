@@ -159,16 +159,20 @@ for (let i = 0; i < SEQ_DIM; i++) {
   assert.ok(Math.abs(seqR[i] - seqL[i]) < 1e-9, `seq mirror mismatch at ${i}`);
 }
 
-// MotionSegmenter emits a completed clip after move + rest
+// MotionSegmenter emits a completed clip after move + rest (including bridging a 2-frame dropout)
 const seg = new MotionSegmenter();
 let foundSeg = null;
-for (let k = 0; k < 29; k++) {
+for (let k = 0; k < 33; k++) {
+  if (k === 10 || k === 11) {
+    seg.push(k * 33, null);
+    continue;
+  }
   const wx = k < 5 ? 0.5 : k < 17 ? 0.5 + (k - 4) * 0.015 : 0.5 + 12 * 0.015;
   const fv = frameVectorV1([{ landmarks: synthHand(wx, 0.5, 0.1, true), handedness: 'Right' }])!;
   const res = seg.push(k * 33, fv);
   if (res) foundSeg = res;
 }
-assert.ok(foundSeg !== null, 'MotionSegmenter should emit one segment');
+assert.ok(foundSeg !== null, 'MotionSegmenter should emit one segment even with 2-frame dropout');
 
 // Sequence recognizer honors background '_' classes and confidence/margin thresholds
 const toySeqModel: SeqModel = {
@@ -340,79 +344,112 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   console.log('Python <-> TypeScript landmarks_v1, seq_v1 & MLP parity verified!');
 }
 
-// 6. Sign-to-English translation tests (stability, duplicates, uncertainty, ASL & FSL phrases)
+// 6. Sign-to-English translation tests (mode isolation, stability, duplicates, uncertainty, ASL & FSL phrases)
 {
-  const session = new SignTranslationSession('asl', {
+  const alphaSession = new SignTranslationSession('asl', {
+    mode: 'alphabet',
     staticHoldMs: 500,
     duplicateCooldownMs: 1500,
   });
 
-  // Static hold stability + duplicate suppression
-  let u = session.pushStatic('A', 0.85, 'starter', 100);
+  // Static hold stability + duplicate suppression in Alphabet Mode
+  let u = alphaSession.pushStatic('A', 0.85, 'starter', 100);
   assert.equal(u.status, 'holding');
   assert.equal(u.tokens.length, 0);
-  u = session.pushStatic('A', 0.85, 'starter', 350);
+  u = alphaSession.pushStatic('A', 0.85, 'starter', 350);
   assert.equal(u.status, 'holding');
   assert.ok(u.holdProgress > 0.4 && u.holdProgress < 0.6);
-  u = session.pushStatic('A', 0.85, 'starter', 650);
+  u = alphaSession.pushStatic('A', 0.85, 'starter', 650);
   assert.equal(u.status, 'recognized');
   assert.equal(u.tokens.length, 1);
   assert.equal(u.tokens[0].id, 'A');
+  assert.equal(u.translation.kind, 'fingerspell');
+  assert.equal(u.translation.english, 'A');
 
   // Holding the same static sign longer must NOT emit duplicates
-  u = session.pushStatic('A', 0.85, 'starter', 1200);
+  u = alphaSession.pushStatic('A', 0.85, 'starter', 1200);
   assert.equal(u.tokens.length, 1);
   assert.equal(u.committed, null);
 
-  // Low-confidence / uncertain dynamic segment surfaces exact message and never appends
-  u = session.pushDynamic({ label: null, confidence: 0.2, source: 'starter', uncertain: true }, 1400);
-  assert.equal(u.status, 'uncertain');
-  assert.equal(u.statusMessage, UNCERTAIN_MESSAGE);
+  // Dynamic word signs are ignored in Alphabet Mode
+  u = alphaSession.pushDynamic({ label: 'hello', confidence: 0.9, source: 'starter', uncertain: false }, 1400);
   assert.equal(u.tokens.length, 1);
 
-  // Dynamic recognition + phrase mapping: I + NEED + HELP -> "I need help."
-  session.clear();
-  session.appendManual('i', 2000);
-  session.appendManual('need', 2400);
-  u = session.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 2800);
+  // Phrase Mode: strictly blocks alphabet letters & decodes controlled phrases with partial-prefix awareness
+  const phraseSession = new SignTranslationSession('asl', {
+    mode: 'phrase',
+    staticHoldMs: 500,
+    duplicateCooldownMs: 1500,
+  });
+
+  // Stray letter 'A' MUST be rejected in Phrase Mode
+  u = phraseSession.pushStatic('A', 0.9, 'starter', 1500);
+  assert.equal(u.tokens.length, 0);
+
+  // Low-confidence / uncertain dynamic segment surfaces exact message and never appends
+  u = phraseSession.pushDynamic({ label: null, confidence: 0.2, source: 'starter', uncertain: true }, 1600);
+  assert.equal(u.status, 'uncertain');
+  assert.equal(u.statusMessage, UNCERTAIN_MESSAGE);
+  assert.equal(u.tokens.length, 0);
+
+  // Partial phrase I + NEED -> phrase-in-progress (never prematurely finalized)
+  phraseSession.appendManual('i', 2000);
+  u = phraseSession.appendManual('need', 2400);
+  assert.equal(u.translation.kind, 'phrase-in-progress');
+  assert.ok(u.translation.nextExpected?.includes('HELP'));
+
+  // Completing with dynamic HELP -> "I need help."
+  u = phraseSession.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 2800);
   assert.equal(u.translation.kind, 'phrase');
   assert.equal(u.translation.english, 'I need help.');
 
   // Duplicate dynamic sign within cooldown is suppressed
-  u = session.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 3100);
+  u = phraseSession.pushDynamic({ label: 'help', confidence: 0.8, source: 'starter', uncertain: false }, 3100);
   assert.equal(u.committed, null);
   assert.equal(u.tokens.length, 3);
 
   // ASL WH-final phrase recognition: YOUR + NAME + WHAT -> "What is your name?"
-  const aslWh = translateSignSequence('asl', [
-    { id: 'your', gloss: 'YOUR', english: 'Your', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
-    { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
-    { id: 'what', gloss: 'WHAT', english: 'What', confidence: 0.9, kind: 'dynamic', source: 'model', at: 3 },
-  ]);
+  const aslWh = translateSignSequence(
+    'asl',
+    [
+      { id: 'your', gloss: 'YOUR', english: 'Your', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
+      { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
+      { id: 'what', gloss: 'WHAT', english: 'What', confidence: 0.9, kind: 'dynamic', source: 'model', at: 3 },
+    ],
+    'phrase',
+  );
   assert.equal(aslWh.kind, 'phrase');
   assert.equal(aslWh.english, 'What is your name?');
 
   // MY + NAME + fingerspelled letters -> "My name is Alex."
-  const nameSeq = translateSignSequence('asl', [
-    { id: 'my', gloss: 'MY', english: 'My', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
-    { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
-    { id: 'A', gloss: 'fs-A', english: 'Letter A', confidence: 0.9, kind: 'static', source: 'starter', at: 3 },
-    { id: 'L', gloss: 'fs-L', english: 'Letter L', confidence: 0.9, kind: 'static', source: 'starter', at: 4 },
-    { id: 'E', gloss: 'fs-E', english: 'Letter E', confidence: 0.9, kind: 'static', source: 'starter', at: 5 },
-    { id: 'X', gloss: 'fs-X', english: 'Letter X', confidence: 0.9, kind: 'static', source: 'starter', at: 6 },
-  ]);
+  const nameSeq = translateSignSequence(
+    'asl',
+    [
+      { id: 'my', gloss: 'MY', english: 'My', confidence: 0.9, kind: 'static', source: 'model', at: 1 },
+      { id: 'name', gloss: 'NAME', english: 'Name', confidence: 0.9, kind: 'dynamic', source: 'model', at: 2 },
+      { id: 'A', gloss: 'fs-A', english: 'Letter A', confidence: 0.9, kind: 'static', source: 'starter', at: 3 },
+      { id: 'L', gloss: 'fs-L', english: 'Letter L', confidence: 0.9, kind: 'static', source: 'starter', at: 4 },
+      { id: 'E', gloss: 'fs-E', english: 'Letter E', confidence: 0.9, kind: 'static', source: 'starter', at: 5 },
+      { id: 'X', gloss: 'fs-X', english: 'Letter X', confidence: 0.9, kind: 'static', source: 'starter', at: 6 },
+    ],
+    'phrase',
+  );
   assert.equal(nameSeq.english, 'My name is Alex.');
 
   // FSL separate mapping: KUMUSTA + IKAW -> "How are you?"
-  const fslHow = translateSignSequence('fsl', [
-    { id: 'hello', gloss: 'KUMUSTA', english: 'Hello / How are you?', confidence: 0.9, kind: 'dynamic', source: 'model', at: 1 },
-    { id: 'you', gloss: 'IKAW', english: 'You', confidence: 0.9, kind: 'static', source: 'model', at: 2 },
-  ]);
+  const fslHow = translateSignSequence(
+    'fsl',
+    [
+      { id: 'hello', gloss: 'KUMUSTA', english: 'Hello / How are you?', confidence: 0.9, kind: 'dynamic', source: 'model', at: 1 },
+      { id: 'you', gloss: 'IKAW', english: 'You', confidence: 0.9, kind: 'static', source: 'model', at: 2 },
+    ],
+    'phrase',
+  );
   assert.equal(fslHow.kind, 'phrase');
   assert.equal(fslHow.english, 'How are you?');
 
   // Switching language clears buffer cleanly
-  const switched = session.setLanguage('fsl');
+  const switched = phraseSession.setLanguage('fsl');
   assert.equal(switched.tokens.length, 0);
 }
 

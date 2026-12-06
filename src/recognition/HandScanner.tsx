@@ -8,13 +8,24 @@ import type { SignLanguage } from '@/lib/types';
 
 import HandScannerDom, {
   type DynamicResultPayload,
+  type EngineTelemetryPayload,
   type HandStatePayload,
 } from './HandScannerDom';
+import type { RecognitionMode } from './modes';
+import type { EngineState, RecognitionEvent } from './temporal-engine';
 
-export type { DynamicResultPayload, HandStatePayload };
+export type {
+  DynamicResultPayload,
+  EngineState,
+  EngineTelemetryPayload,
+  HandStatePayload,
+  RecognitionEvent,
+  RecognitionMode,
+};
 
 export interface HandScannerProps {
   language: SignLanguage;
+  mode?: RecognitionMode;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
   paused?: boolean;
@@ -25,10 +36,13 @@ export interface HandScannerProps {
   onReady?: (source: 'model' | 'starter', labels: string[]) => void;
   onDynamicResult?: (result: DynamicResultPayload) => void;
   onHandState?: (state: HandStatePayload) => void;
+  onRecognitionEvent?: (event: RecognitionEvent) => void;
+  onEngineState?: (telemetry: EngineTelemetryPayload) => void;
 }
 
 export function HandScanner({
   language,
+  mode = 'practice',
   targetLabel = null,
   allowedLabels = null,
   paused = false,
@@ -39,6 +53,8 @@ export function HandScanner({
   onReady,
   onDynamicResult,
   onHandState,
+  onRecognitionEvent,
+  onEngineState,
 }: HandScannerProps) {
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -62,6 +78,7 @@ export function HandScanner({
     <View style={[styles.wrap, { height }]}>
       <HandScannerDom
         language={language}
+        mode={mode}
         targetLabel={targetLabel}
         allowedLabels={allowedLabels}
         paused={paused}
@@ -80,6 +97,12 @@ export function HandScanner({
         }}
         onHandState={async (state) => {
           onHandState?.(state);
+        }}
+        onRecognitionEvent={async (ev) => {
+          onRecognitionEvent?.(ev);
+        }}
+        onEngineState={async (telemetry) => {
+          onEngineState?.(telemetry);
         }}
         dom={{
           scrollEnabled: false,

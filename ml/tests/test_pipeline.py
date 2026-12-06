@@ -39,10 +39,12 @@ def test_pipeline(tmp_path):
             w.write(l, h, f)
     X, y, df = read_csv(str(csv_path))
     assert X.shape == (240, 63)
-    assert list(df.columns[:3]) == ["label", "handedness", "f0"]
+    assert list(df.columns[:4]) == ["label", "handedness", "source", "f0"]
 
     clf, metrics = train_mlp(X, y, hidden=(32, 16), verbose=False)
     assert metrics["val_accuracy"] > 0.9
+    assert metrics["val_macro_f1"] > 0.9
+    assert "per_class" in metrics
 
     model = export_mlp(clf, "asl", list(clf.classes_), metrics)
     out = tmp_path / "asl.json"

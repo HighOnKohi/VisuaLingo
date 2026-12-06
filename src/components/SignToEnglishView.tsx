@@ -11,17 +11,23 @@ import { useTheme } from '@/hooks/use-theme';
 import type { SignLanguage } from '@/lib/types';
 import {
   HandScanner,
-  type DynamicResultPayload,
-  type HandStatePayload,
+  type EngineTelemetryPayload,
+  type RecognitionEvent,
 } from '@/recognition/HandScanner';
 import { getDynamicLabels, getDynamicSource, getRecognizer } from '@/recognition/models';
 import {
+  filterStaticLabelsForMode,
+  MODE_CONFIGS,
+} from '@/recognition/modes';
+import {
   SignTranslationSession,
   type SessionUpdate,
+  type TranslatorMode,
 } from '@/translation/sign-to-english';
 
-function makeEmptyUpdate(): SessionUpdate {
+function makeEmptyUpdate(mode: TranslatorMode): SessionUpdate {
   return {
+    mode,
     committed: null,
     status: 'idle',
     statusMessage: 'Show a supported sign to begin.',
@@ -31,26 +37,44 @@ function makeEmptyUpdate(): SessionUpdate {
   };
 }
 
+const MODE_ORDER: TranslatorMode[] = ['word', 'phrase', 'alphabet'];
+
 export function SignToEnglishView() {
   const theme = useTheme();
   const { language, setLanguage } = useApp();
 
+  const [recMode, setRecMode] = useState<TranslatorMode>('word');
   const sessionRef = useRef<SignTranslationSession | null>(null);
-  const [state, setState] = useState<SessionUpdate>(() => makeEmptyUpdate());
-  const [handState, setHandState] = useState<HandStatePayload>({ handCount: 0, isMoving: false });
+  const [state, setState] = useState<SessionUpdate>(() => makeEmptyUpdate('word'));
+  const [telemetry, setTelemetry] = useState<EngineTelemetryPayload>({
+    state: 'IDLE',
+    handCount: 0,
+    isMoving: false,
+    holdProgress: 0,
+    liveLabel: null,
+    fps: 0,
+    inferMs: 0,
+  });
   const [paused, setPaused] = useState(false);
   const [showSupported, setShowSupported] = useState(false);
 
   const staticRec = getRecognizer(language);
   const dynSource = getDynamicSource(language);
-  const dynamicLabels = useMemo(() => getDynamicLabels(language), [language]);
-  const staticLabels = useMemo(() => Array.from(staticRec.labels).sort(), [staticRec]);
+  const dynamicLabels = useMemo(
+    () => (recMode === 'alphabet' ? [] : getDynamicLabels(language)),
+    [language, recMode],
+  );
+  const staticLabels = useMemo(
+    () => filterStaticLabelsForMode(recMode, staticRec.labels).sort(),
+    [recMode, staticRec],
+  );
 
-  const getSession = (lang: SignLanguage): SignTranslationSession => {
+  const getSession = (lang: SignLanguage, mode: TranslatorMode): SignTranslationSession => {
     if (!sessionRef.current) {
-      sessionRef.current = new SignTranslationSession(lang);
-    } else if (sessionRef.current.getLanguage() !== lang) {
-      sessionRef.current.setLanguage(lang);
+      sessionRef.current = new SignTranslationSession(lang, { mode });
+    } else {
+      if (sessionRef.current.getLanguage() !== lang) sessionRef.current.setLanguage(lang);
+      if (sessionRef.current.getMode() !== mode) sessionRef.current.setMode(mode);
     }
     return sessionRef.current;
   };
@@ -64,71 +88,94 @@ export function SignToEnglishView() {
   const handleLanguageSwitch = async (next: SignLanguage) => {
     if (next === language) return;
     await setLanguage(next);
-    const updated = getSession(next).clear();
-    setState(updated);
+    setState(getSession(next, recMode).clear());
   };
 
-  const handleStaticPrediction = (
-    label: string | null,
-    confidence: number,
-    source: 'model' | 'starter',
-  ) => {
-    const next = getSession(language).pushStatic(label, confidence, source);
-    if (next.committed) triggerHaptic();
-    setState(next);
+  const handleModeSwitch = (next: TranslatorMode) => {
+    if (next === recMode) return;
+    setRecMode(next);
+    setState(getSession(language, next).setMode(next));
   };
 
-  const handleDynamicResult = (result: DynamicResultPayload) => {
-    const next = getSession(language).pushDynamic(result);
+  const handleRecognitionEvent = (event: RecognitionEvent) => {
+    const next = getSession(language, recMode).pushEvent(event);
     if (next.committed) triggerHaptic();
     setState(next);
   };
 
   const handleUndo = () => {
-    setState(getSession(language).undo());
+    setState(getSession(language, recMode).undo());
   };
 
   const handleClear = () => {
-    setState(getSession(language).clear());
+    setState(getSession(language, recMode).clear());
   };
 
   const handleAppendManual = (label: string) => {
-    const next = getSession(language).appendManual(label);
-    setState(next);
+    setState(getSession(language, recMode).appendManual(label));
   };
+
+  const modeCfg = MODE_CONFIGS[recMode];
+  const isHolding = telemetry.state === 'HAND_DETECTED' && telemetry.holdProgress > 0 && telemetry.holdProgress < 1;
 
   const statusColor =
     state.status === 'uncertain'
       ? Palette.orangeDark
       : state.status === 'recognized'
         ? Palette.greenDark
-        : state.status === 'holding'
-          ? Palette.blueDark
-          : theme.textSecondary;
+        : telemetry.isMoving
+          ? Palette.orangeDark
+          : isHolding
+            ? Palette.blueDark
+            : theme.textSecondary;
+
+  const liveStatusText = telemetry.isMoving
+    ? 'Collecting sign movement… finish gesture to classify'
+    : telemetry.state === 'COOLDOWN'
+      ? 'Sign recorded — relax hand before next sign'
+      : isHolding && telemetry.liveLabel
+        ? `Hold "${telemetry.liveLabel}" steady…`
+        : state.statusMessage;
 
   const translationBadge =
     state.translation.kind === 'phrase'
       ? 'Phrase Translation'
-      : state.translation.kind === 'fingerspell'
-        ? 'Fingerspelling'
-        : state.translation.kind === 'single'
-          ? 'Recognized Sign'
-          : state.translation.kind === 'gloss-sequence'
-            ? 'Sign Sequence'
-            : 'Ready';
+      : state.translation.kind === 'phrase-in-progress'
+        ? 'Building Phrase'
+        : state.translation.kind === 'fingerspell'
+          ? 'Fingerspelling'
+          : state.translation.kind === 'single'
+            ? 'Recognized Sign'
+            : state.translation.kind === 'gloss-sequence'
+              ? 'Sign Sequence'
+              : `${modeCfg.label} Mode`;
 
   return (
     <View style={styles.container}>
-      {/* Header + ASL / FSL toggle */}
+      {/* Header */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: theme.text }]}>Sign to English</Text>
           <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            Perform a supported {LANGUAGES[language].short} sign on-device. No video leaves your device.
+            {modeCfg.description}
           </Text>
         </View>
       </View>
 
+      {/* Recognition Mode Selector: Words | Phrases | Alphabet */}
+      <View style={styles.modeRow}>
+        {MODE_ORDER.map((m) => (
+          <Chip
+            key={m}
+            label={MODE_CONFIGS[m].label}
+            active={recMode === m}
+            color={m === 'alphabet' ? Palette.blue : m === 'phrase' ? Palette.purple : Palette.green}
+            onPress={() => handleModeSwitch(m)}
+          />
+        ))}
+      </View>
+
+      {/* ASL / FSL selector + Pause */}
       <View style={styles.langRow}>
         {(['asl', 'fsl'] as SignLanguage[]).map((lang) => (
           <Chip
@@ -154,18 +201,18 @@ export function SignToEnglishView() {
         </Pressable>
       </View>
 
-      {/* Live 2-hand camera scanner */}
+      {/* Live 2-hand temporal camera scanner */}
       <HandScanner
         language={language}
+        mode={recMode}
         paused={paused}
-        enableDynamic
+        enableDynamic={recMode !== 'alphabet'}
         height={330}
-        onPrediction={handleStaticPrediction}
-        onDynamicResult={handleDynamicResult}
-        onHandState={setHandState}
+        onRecognitionEvent={handleRecognitionEvent}
+        onEngineState={setTelemetry}
       />
 
-      {/* Recognition status & hold stability bar */}
+      {/* Temporal engine status & hold stability bar */}
       <Card
         style={[
           styles.statusCard,
@@ -186,29 +233,27 @@ export function SignToEnglishView() {
                   ? 'alert-circle'
                   : state.status === 'recognized'
                     ? 'checkmark-circle'
-                    : handState.isMoving
+                    : telemetry.isMoving
                       ? 'pulse'
-                      : 'hand-left-outline'
+                      : telemetry.state === 'COOLDOWN'
+                        ? 'time-outline'
+                        : 'hand-left-outline'
               }
               size={18}
               color={statusColor}
             />
-            <Text style={[styles.statusText, { color: statusColor }]}>
-              {handState.isMoving && dynSource !== 'none'
-                ? 'Detecting sign movement…'
-                : state.statusMessage}
-            </Text>
+            <Text style={[styles.statusText, { color: statusColor }]}>{liveStatusText}</Text>
           </View>
           <Text style={[styles.handMeta, { color: theme.textSecondary }]}>
-            {handState.handCount === 0
+            {telemetry.handCount === 0
               ? 'No hand'
-              : handState.handCount === 1
+              : telemetry.handCount === 1
                 ? '1 hand'
                 : '2 hands'}
           </Text>
         </View>
-        {state.status === 'holding' && (
-          <ProgressBar progress={state.holdProgress} color={Palette.blue} height={8} />
+        {isHolding && (
+          <ProgressBar progress={telemetry.holdProgress} color={Palette.blue} height={8} />
         )}
       </Card>
 
@@ -235,7 +280,12 @@ export function SignToEnglishView() {
             styles.translationBig,
             { color: state.translation.english ? theme.text : theme.textSecondary },
           ]}>
-          {state.translation.english || 'Waiting for a supported sign…'}
+          {state.translation.english ||
+            (recMode === 'alphabet'
+              ? 'Hold a letter handshape to fingerspell…'
+              : recMode === 'phrase'
+                ? 'Perform a sign sequence (e.g. I + NEED + HELP)…'
+                : 'Perform a supported vocabulary sign…')}
         </Text>
 
         {state.translation.grammarNote && (
@@ -244,7 +294,18 @@ export function SignToEnglishView() {
           </Text>
         )}
 
-        {/* Recognized gloss sequence chips */}
+        {state.translation.nextExpected && state.translation.nextExpected.length > 0 && (
+          <View style={styles.nextRow}>
+            <Text style={[styles.nextLabel, { color: Palette.purpleDark }]}>Next sign:</Text>
+            {state.translation.nextExpected.map((g) => (
+              <View key={g} style={styles.nextBadge}>
+                <Text style={styles.nextBadgeText}>{g}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Recognized gloss chips */}
         {state.tokens.length > 0 && (
           <View style={styles.tokenRow}>
             {state.tokens.map((tok, i) => (
@@ -270,18 +331,23 @@ export function SignToEnglishView() {
         )}
       </Card>
 
-      {/* Supported vocabulary & model status */}
+      {/* Supported vocabulary & model status for active mode */}
       <Card style={styles.supportedCard}>
         <Pressable
           onPress={() => setShowSupported((s) => !s)}
           style={styles.supportedHeader}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Supported {LANGUAGES[language].short} Camera Signs
+              Active {LANGUAGES[language].short} {modeCfg.label} Signs
             </Text>
             <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
               {staticLabels.length} static ({staticRec.source}) · {dynamicLabels.length} dynamic (
-              {dynSource === 'none' ? 'train FSL model' : dynSource})
+              {recMode === 'alphabet'
+                ? 'disabled in Alphabet mode'
+                : dynSource === 'none'
+                  ? 'train FSL model'
+                  : dynSource}
+              )
             </Text>
           </View>
           <Ionicons
@@ -312,36 +378,37 @@ export function SignToEnglishView() {
               </View>
             )}
 
-            <View style={styles.groupBlock}>
-              <Text style={[styles.groupLabel, { color: Palette.greenDark }]}>
-                Static handshapes ({staticRec.source === 'model' ? 'trained model' : 'starter'})
-              </Text>
-              <View style={styles.chipWrap}>
-                {staticLabels.map((lbl) => (
-                  <Chip
-                    key={lbl}
-                    label={lbl}
-                    active={false}
-                    color={Palette.green}
-                    onPress={() => handleAppendManual(lbl)}
-                  />
-                ))}
+            {staticLabels.length > 0 && (
+              <View style={styles.groupBlock}>
+                <Text style={[styles.groupLabel, { color: Palette.greenDark }]}>
+                  Static {recMode === 'alphabet' ? 'letters' : 'word signs'} ({staticRec.source})
+                </Text>
+                <View style={styles.chipWrap}>
+                  {staticLabels.map((lbl) => (
+                    <Chip
+                      key={lbl}
+                      label={lbl}
+                      active={false}
+                      color={Palette.green}
+                      onPress={() => handleAppendManual(lbl)}
+                    />
+                  ))}
+                </View>
               </View>
-            </View>
+            )}
 
             <Text style={[styles.tapTip, { color: theme.textSecondary }]}>
-              Tip: tap any chip above to test controlled phrase mapping (e.g. yes + please), or hold
-              the sign in front of the camera.
+              Mode isolation ensures {recMode === 'alphabet' ? 'words/phrases never interrupt fingerspelling' : 'stray alphabet letters never override words or phrases'}. Tap any chip above to test decoding.
             </Text>
 
-            {language === 'fsl' && dynSource === 'none' && (
+            {language === 'fsl' && dynSource === 'none' && recMode !== 'alphabet' && (
               <View style={[styles.fslNotice, { backgroundColor: theme.muted }]}>
                 <Ionicons name="information-circle-outline" size={18} color={Palette.blue} />
                 <Text style={[styles.fslNoticeText, { color: theme.textSecondary }]}>
-                  ASL word motions are intentionally not reused for FSL. Train a dedicated FSL
-                  dynamic model from FSL-105 or webcam clips with{' '}
+                  ASL word motions are never reused for FSL. Train a dedicated FSL dynamic model
+                  from FSL-105 or webcam clips with{' '}
                   <Text style={{ fontWeight: '700', color: theme.text }}>
-                    ml/train_sequences.py --language fsl --install
+                    ml/train_sequences.py --language fsl --group-by-source --install
                   </Text>
                   .
                 </Text>
@@ -369,6 +436,7 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   title: { fontSize: 22, fontWeight: '900' },
   subtitle: { fontSize: 13, lineHeight: 19, marginTop: 2 },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
   langRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
   pauseBtn: {
     flexDirection: 'row',
@@ -393,6 +461,15 @@ const styles = StyleSheet.create({
   actionLinkText: { fontSize: 12, fontWeight: '800', color: Palette.blue },
   translationBig: { fontSize: 24, fontWeight: '900', lineHeight: 30 },
   grammarNote: { fontSize: 13, lineHeight: 19 },
+  nextRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  nextLabel: { fontSize: 12, fontWeight: '800' },
+  nextBadge: {
+    backgroundColor: 'rgba(206, 130, 255, 0.16)',
+    borderRadius: Radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  nextBadgeText: { fontSize: 11, fontWeight: '800', color: Palette.purpleDark },
   tokenRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginTop: Spacing.xs },
   tokenChip: {
     flexDirection: 'row',

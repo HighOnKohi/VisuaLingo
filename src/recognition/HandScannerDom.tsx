@@ -3,14 +3,14 @@
 import type { HandLandmarker as HandLandmarkerInstance } from '@mediapipe/tasks-vision';
 import React, { useEffect, useRef, useState } from 'react';
 
-import { evaluateDynamicSegment, getDynamicSource, getRecognizer } from './models';
-import { landmarksV1, PredictionSmoother } from './recognizer';
+import { getDynamicClassifier, getDynamicSource, getRecognizer } from './models';
+import { MODE_CONFIGS, type RecognitionMode } from './modes';
+import type { HandObservation } from './sequence';
 import {
-  frameVectorV1,
-  MotionSegmenter,
-  orderHands,
-  type HandObservation,
-} from './sequence';
+  TemporalRecognitionEngine,
+  type EngineState,
+  type RecognitionEvent,
+} from './temporal-engine';
 
 type VisionModule = typeof import('@mediapipe/tasks-vision');
 
@@ -24,7 +24,15 @@ const DEFAULT_MODEL_URL =
   process.env.EXPO_PUBLIC_HAND_LANDMARKER_MODEL_URL ||
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
+// ---------------------------------------------------------------------------
+// Module-level cached MediaPipe initialization (reused across flips & remounts)
+// ---------------------------------------------------------------------------
 let visionModulePromise: Promise<VisionModule> | null = null;
+let sharedLandmarkerPromise: Promise<{
+  landmarker: HandLandmarkerInstance;
+  connections: typeof import('@mediapipe/tasks-vision').HandLandmarker.HAND_CONNECTIONS;
+}> | null = null;
+
 function loadVisionModule(): Promise<VisionModule> {
   if (!visionModulePromise) {
     // Native browser dynamic import avoids Metro trying to parse MediaPipe's internal import(t.toString()).
@@ -34,8 +42,46 @@ function loadVisionModule(): Promise<VisionModule> {
   return visionModulePromise;
 }
 
-const HOLD_MS = 750;
-const DYNAMIC_FLASH_MS = 1400;
+function getSharedLandmarker() {
+  if (!sharedLandmarkerPromise) {
+    sharedLandmarkerPromise = (async () => {
+      const { FilesetResolver, HandLandmarker } = await loadVisionModule();
+      const vision = await FilesetResolver.forVisionTasks(DEFAULT_WASM_URL);
+      const createWith = (delegate: 'GPU' | 'CPU') =>
+        HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: DEFAULT_MODEL_URL, delegate },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.55,
+          minHandPresenceConfidence: 0.55,
+          minTrackingConfidence: 0.55,
+        });
+      let landmarker: HandLandmarkerInstance;
+      try {
+        landmarker = await createWith('GPU');
+      } catch {
+        landmarker = await createWith('CPU');
+      }
+      return { landmarker, connections: HandLandmarker.HAND_CONNECTIONS };
+    })().catch((err) => {
+      sharedLandmarkerPromise = null;
+      throw err;
+    });
+  }
+  return sharedLandmarkerPromise;
+}
+
+// Monotonic timestamp guard so reusing one VIDEO-mode HandLandmarker across flips/remounts
+// never violates MediaPipe's strictly-increasing timestamp requirement.
+let lastGlobalDetectTs = 0;
+function nextMonotonicTs(now: number): number {
+  const ts = Math.max(Math.floor(now), lastGlobalDetectTs + 1);
+  lastGlobalDetectTs = ts;
+  return ts;
+}
+
+const MIN_INFER_INTERVAL_MS = 33; // ~30 fps cap keeps CPU/GPU cool and avoids frame queuing
+const EVENT_FLASH_MS = 1350;
 
 export interface DynamicResultPayload {
   label: string | null;
@@ -50,8 +96,19 @@ export interface HandStatePayload {
   isMoving: boolean;
 }
 
+export interface EngineTelemetryPayload {
+  state: EngineState;
+  handCount: number;
+  isMoving: boolean;
+  holdProgress: number;
+  liveLabel: string | null;
+  fps: number;
+  inferMs: number;
+}
+
 export interface HandScannerDomProps {
   language: 'asl' | 'fsl';
+  mode?: RecognitionMode;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
   paused?: boolean;
@@ -61,6 +118,8 @@ export interface HandScannerDomProps {
   onReady?: (source: 'model' | 'starter', labels: string[]) => Promise<void>;
   onDynamicResult?: (result: DynamicResultPayload) => Promise<void>;
   onHandState?: (state: HandStatePayload) => Promise<void>;
+  onRecognitionEvent?: (event: RecognitionEvent) => Promise<void>;
+  onEngineState?: (telemetry: EngineTelemetryPayload) => Promise<void>;
   dom?: import('expo/dom').DOMProps;
 }
 
@@ -69,11 +128,24 @@ type Status = 'loading' | 'ready' | 'error';
 interface HudBanner {
   text: string;
   confidence: number | null;
-  tone: 'neutral' | 'match' | 'motion' | 'uncertain';
+  tone: 'neutral' | 'match' | 'motion' | 'uncertain' | 'cooldown';
+  stateLabel: string;
 }
+
+const STATE_LABELS: Record<EngineState, string> = {
+  IDLE: 'Idle',
+  HAND_DETECTED: 'Ready',
+  MOVEMENT_STARTED: 'Motion',
+  COLLECTING_SEQUENCE: 'Signing…',
+  MOVEMENT_ENDED: 'Finishing',
+  CLASSIFYING: 'Checking',
+  CONFIRMED: 'Confirmed',
+  COOLDOWN: 'Cooldown',
+};
 
 export default function HandScannerDom({
   language,
+  mode = 'practice',
   targetLabel = null,
   allowedLabels = null,
   paused = false,
@@ -83,27 +155,30 @@ export default function HandScannerDom({
   onReady,
   onDynamicResult,
   onHandState,
+  onRecognitionEvent,
+  onEngineState,
 }: HandScannerDomProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const holdFillRef = useRef<HTMLDivElement | null>(null);
+
   const [status, setStatus] = useState<Status>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [handCount, setHandCount] = useState(0);
+  const [perfBadge, setPerfBadge] = useState<string | null>(null);
   const [hud, setHud] = useState<HudBanner>({
     text: 'Show your hand…',
     confidence: null,
     tone: 'neutral',
+    stateLabel: 'Idle',
   });
-  const [holdState, setHoldState] = useState<{ key: string; pct: number }>({ key: '', pct: 0 });
   const [retryKey, setRetryKey] = useState(0);
-
-  const targetKey = `${language}:${targetLabel ?? ''}`;
-  const holdProgress = holdState.key === targetKey ? holdState.pct : 0;
 
   // Keep latest props in a ref via useEffect so the rAF loop sees fresh values without restarting.
   const propsRef = useRef({
     language,
+    mode,
     targetLabel,
     allowedLabels,
     paused,
@@ -112,10 +187,13 @@ export default function HandScannerDom({
     onMatch,
     onDynamicResult,
     onHandState,
+    onRecognitionEvent,
+    onEngineState,
   });
   useEffect(() => {
     propsRef.current = {
       language,
+      mode,
       targetLabel,
       allowedLabels,
       paused,
@@ -124,9 +202,12 @@ export default function HandScannerDom({
       onMatch,
       onDynamicResult,
       onHandState,
+      onRecognitionEvent,
+      onEngineState,
     };
   }, [
     language,
+    mode,
     targetLabel,
     allowedLabels,
     paused,
@@ -135,14 +216,20 @@ export default function HandScannerDom({
     onMatch,
     onDynamicResult,
     onHandState,
+    onRecognitionEvent,
+    onEngineState,
   ]);
 
   const matchedForTargetRef = useRef<string | null>(null);
-  const holdStartRef = useRef<number | null>(null);
-  const lastReportedRef = useRef<{ label: string | null; at: number }>({ label: null, at: 0 });
+  const lastReportedPredRef = useRef<{ label: string | null; at: number }>({ label: null, at: 0 });
   const lastHandStateRef = useRef<{ handCount: number; isMoving: boolean }>({
     handCount: 0,
     isMoving: false,
+  });
+  const lastTelemetryRef = useRef<{ state: EngineState; holdBucket: number; at: number }>({
+    state: 'IDLE',
+    holdBucket: -1,
+    at: 0,
   });
   const flashRef = useRef<{ until: number; banner: HudBanner } | null>(null);
 
@@ -151,8 +238,8 @@ export default function HandScannerDom({
 
   useEffect(() => {
     matchedForTargetRef.current = null;
-    holdStartRef.current = null;
-  }, [targetLabel, language]);
+    if (holdFillRef.current) holdFillRef.current.style.width = '0%';
+  }, [targetLabel, language, mode]);
 
   useEffect(() => {
     onReady?.(recognizer.source, Array.from(recognizer.labels)).catch(() => {});
@@ -161,10 +248,20 @@ export default function HandScannerDom({
   useEffect(() => {
     let cancelled = false;
     let stream: MediaStream | null = null;
-    let landmarker: HandLandmarkerInstance | null = null;
     let rafId = 0;
-    const smoother = new PredictionSmoother(6);
-    const segmenter = new MotionSegmenter();
+
+    const initProps = propsRef.current;
+    const effectiveMode: RecognitionMode =
+      !initProps.enableDynamic && initProps.mode !== 'alphabet' ? 'alphabet' : initProps.mode;
+
+    const engine = new TemporalRecognitionEngine({
+      language: initProps.language,
+      mode: effectiveMode,
+      staticRecognizer: getRecognizer(initProps.language),
+      dynamicClassifier: getDynamicClassifier(initProps.language),
+      allowedLabels: initProps.allowedLabels,
+      targetLabel: initProps.targetLabel,
+    });
 
     async function init() {
       setStatus('loading');
@@ -174,7 +271,12 @@ export default function HandScannerDom({
           throw new Error('Camera access is not available in this browser or context (HTTPS required).');
         }
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+          video: {
+            facingMode,
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            frameRate: { ideal: 30, max: 30 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -187,33 +289,24 @@ export default function HandScannerDom({
         video.srcObject = stream;
         await video.play();
 
-        const { FilesetResolver, HandLandmarker } = await loadVisionModule();
+        const { landmarker, connections } = await getSharedLandmarker();
         if (cancelled) return;
-        const vision = await FilesetResolver.forVisionTasks(DEFAULT_WASM_URL);
-        if (cancelled) return;
-
-        const createWith = (delegate: 'GPU' | 'CPU') =>
-          HandLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: DEFAULT_MODEL_URL, delegate },
-            runningMode: 'VIDEO',
-            numHands: 2,
-            minHandDetectionConfidence: 0.5,
-            minHandPresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
-          });
-
-        try {
-          landmarker = await createWith('GPU');
-        } catch {
-          landmarker = await createWith('CPU');
-        }
-        if (cancelled) {
-          landmarker.close();
-          return;
-        }
 
         setStatus('ready');
         let lastVideoTime = -1;
+        let lastInferAt = 0;
+        let lastPerfReportAt = performance.now();
+        let frameCounter = 0;
+        let inferMsSum = 0;
+        let lastFps = 0;
+        let lastAvgInferMs = 0;
+        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}`;
+        let prevHud: HudBanner = {
+          text: 'Show your hand…',
+          confidence: null,
+          tone: 'neutral',
+          stateLabel: 'Idle',
+        };
 
         const drawHand = (
           ctx: CanvasRenderingContext2D,
@@ -224,7 +317,7 @@ export default function HandScannerDom({
         ) => {
           ctx.lineWidth = 3;
           ctx.strokeStyle = stroke;
-          for (const conn of HandLandmarker.HAND_CONNECTIONS) {
+          for (const conn of connections) {
             const a = pts[conn.start];
             const b = pts[conn.end];
             if (!a || !b) continue;
@@ -236,8 +329,27 @@ export default function HandScannerDom({
           ctx.fillStyle = dot;
           for (const pt of pts) {
             ctx.beginPath();
-            ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4.5, 0, Math.PI * 2);
+            ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4.2, 0, Math.PI * 2);
             ctx.fill();
+          }
+        };
+
+        const setHudIfChanged = (next: HudBanner) => {
+          if (
+            prevHud.text === next.text &&
+            prevHud.tone === next.tone &&
+            prevHud.stateLabel === next.stateLabel &&
+            Math.abs((prevHud.confidence ?? -1) - (next.confidence ?? -1)) < 0.05
+          ) {
+            return;
+          }
+          prevHud = next;
+          setHud(next);
+        };
+
+        const setHoldWidthDirect = (pct: number) => {
+          if (holdFillRef.current) {
+            holdFillRef.current.style.width = `${Math.round(Math.max(0, Math.min(1, pct)) * 100)}%`;
           }
         };
 
@@ -252,23 +364,13 @@ export default function HandScannerDom({
           }
         };
 
-        const updateHud = (next: HudBanner) => {
-          setHud((prev) =>
-            prev.text === next.text &&
-            prev.tone === next.tone &&
-            Math.abs((prev.confidence ?? -1) - (next.confidence ?? -1)) < 0.05
-              ? prev
-              : next,
-          );
-        };
-
         const loop = () => {
           if (cancelled) return;
           rafId = requestAnimationFrame(loop);
 
           const v = videoRef.current;
           const canvas = canvasRef.current;
-          if (!v || !canvas || !landmarker || v.readyState < 2) return;
+          if (!v || !canvas || v.readyState < 2) return;
 
           if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
             canvas.width = v.videoWidth || 640;
@@ -278,27 +380,62 @@ export default function HandScannerDom({
           const ctx = canvas.getContext('2d');
           if (!ctx) return;
 
-          const {
-            language: lang,
-            targetLabel: target,
-            allowedLabels: allowed,
-            paused: isPaused,
-            enableDynamic: dynEnabled,
-          } = propsRef.current;
-          if (isPaused) {
+          const curProps = propsRef.current;
+          if (curProps.paused) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            segmenter.reset();
+            engine.reset();
+            setHoldWidthDirect(0);
             reportHandState(0, false);
+            setHudIfChanged({
+              text: 'Camera paused',
+              confidence: null,
+              tone: 'neutral',
+              stateLabel: 'Paused',
+            });
             return;
           }
 
-          if (v.currentTime === lastVideoTime) return;
-          lastVideoTime = v.currentTime;
+          // Reconfigure engine cleanly without recreating MediaPipe when props change
+          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}`;
+          if (configKey !== prevConfigKey) {
+            prevConfigKey = configKey;
+            const dynCls = curProps.enableDynamic
+              ? getDynamicClassifier(curProps.language)
+              : { source: 'none' as const, labels: [], classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }) };
+            engine.configure({
+              language: curProps.language,
+              mode: curProps.mode,
+              staticRecognizer: getRecognizer(curProps.language),
+              dynamicClassifier: dynCls,
+              allowedLabels: curProps.allowedLabels,
+              targetLabel: curProps.targetLabel,
+            });
+            setHoldWidthDirect(0);
+          }
 
           const now = performance.now();
-          const result = landmarker.detectForVideo(v, now);
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          if (v.currentTime === lastVideoTime) return;
+          if (now - lastInferAt < MIN_INFER_INTERVAL_MS) return;
+          lastVideoTime = v.currentTime;
+          lastInferAt = now;
 
+          // --- Inference (strictly monotonic timestamp) ---
+          const inferStart = performance.now();
+          const result = landmarker.detectForVideo(v, nextMonotonicTs(inferStart));
+          const inferMs = performance.now() - inferStart;
+
+          frameCounter += 1;
+          inferMsSum += inferMs;
+          if (now - lastPerfReportAt >= 1000) {
+            lastFps = Math.round((frameCounter * 1000) / (now - lastPerfReportAt));
+            lastAvgInferMs = Math.round(inferMsSum / Math.max(1, frameCounter));
+            setPerfBadge(`${lastFps} fps · ${lastAvgInferMs}ms`);
+            frameCounter = 0;
+            inferMsSum = 0;
+            lastPerfReportAt = now;
+          }
+
+          // Build unmirrored observations
           const rawHands = result.landmarks ?? [];
           const handednessAll = result.handedness ?? result.handednesses ?? [];
           const observations: HandObservation[] = [];
@@ -309,170 +446,174 @@ export default function HandScannerDom({
             observations.push({ landmarks: pts, handedness: handed });
           }
 
-          if (observations.length === 0) {
-            smoother.push(null);
-            holdStartRef.current = null;
-            setHoldState({ key: `${lang}:${target ?? ''}`, pct: 0 });
+          // Run 8-state temporal recognition engine
+          const tick = engine.tick(now, observations);
 
-            if (dynEnabled) {
-              const finished = segmenter.push(now, null);
-              if (finished) {
-                const evalRes = evaluateDynamicSegment(lang, finished);
-                if (evalRes.source !== 'none') {
-                  const lbl = evalRes.prediction.label;
-                  const uncertain = lbl === null;
-                  if (lbl) {
-                    flashRef.current = {
-                      until: now + DYNAMIC_FLASH_MS,
-                      banner: { text: lbl, confidence: evalRes.prediction.confidence, tone: 'match' },
-                    };
-                    if (target && lbl === target && matchedForTargetRef.current !== target) {
-                      matchedForTargetRef.current = target;
-                      propsRef.current.onMatch?.(target).catch(() => {});
-                    }
-                  } else {
-                    flashRef.current = {
-                      until: now + 1100,
-                      banner: { text: 'Sign not recognized', confidence: null, tone: 'uncertain' },
-                    };
-                  }
-                  propsRef.current
-                    .onDynamicResult?.({
-                      label: lbl,
-                      confidence: evalRes.prediction.confidence,
-                      source: evalRes.source,
-                      uncertain,
-                      handCount: 0,
-                    })
-                    .catch(() => {});
-                }
-              }
-            }
-
-            reportHandState(0, false);
-            if (flashRef.current && now < flashRef.current.until) {
-              updateHud(flashRef.current.banner);
-            } else {
-              updateHud({ text: 'Show your hand…', confidence: null, tone: 'neutral' });
-            }
-
-            if (lastReportedRef.current.label !== null && now - lastReportedRef.current.at > 250) {
-              lastReportedRef.current = { label: null, at: now };
-              propsRef.current.onPrediction?.(null, 0, getRecognizer(lang).source).catch(() => {});
-            }
-            return;
+          // --- Visualization pass (canvas only, zero React renders) ---
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          const isMatchHighlight =
+            tick.state === 'CONFIRMED' ||
+            Boolean(
+              curProps.targetLabel &&
+                (tick.liveStaticLabel === curProps.targetLabel ||
+                  tick.liveStaticMatches.includes(curProps.targetLabel)),
+            );
+          const primaryStroke = isMatchHighlight
+            ? '#58CC02'
+            : tick.isMoving
+              ? '#FF9600'
+              : tick.state === 'COOLDOWN'
+                ? '#8A9BA8'
+                : '#1CB0F6';
+          const primaryDot = isMatchHighlight ? '#A5ED6E' : '#FFFFFF';
+          if (observations[0]) {
+            drawHand(ctx, canvas, observations[0].landmarks, primaryStroke, primaryDot);
           }
-
-          const { a: primary, b: secondary } = orderHands(observations);
-          if (!primary) return;
-
-          // Static recognition on primary hand (preserves landmarks_v1 contract)
-          const rec = getRecognizer(lang);
-          const features = landmarksV1(primary.landmarks, primary.handedness);
-          const pred = rec.predict(features, allowed);
-          const smoothLabel = smoother.push(pred.label);
-
-          const isTargetHit = Boolean(
-            target && (pred.matches.includes(target) || smoothLabel === target),
-          );
-
-          // Dynamic motion segmentation over 1 or 2 hands
-          let isMoving = false;
-          if (dynEnabled) {
-            const vec = frameVectorV1(observations);
-            const finished = segmenter.push(now, vec);
-            isMoving = segmenter.isMoving;
-            if (finished) {
-              const evalRes = evaluateDynamicSegment(lang, finished);
-              if (evalRes.source !== 'none') {
-                const lbl = evalRes.prediction.label;
-                const uncertain = lbl === null;
-                if (lbl) {
-                  flashRef.current = {
-                    until: now + DYNAMIC_FLASH_MS,
-                    banner: { text: lbl, confidence: evalRes.prediction.confidence, tone: 'match' },
-                  };
-                  if (target && lbl === target && matchedForTargetRef.current !== target) {
-                    matchedForTargetRef.current = target;
-                    propsRef.current.onMatch?.(target).catch(() => {});
-                  }
-                } else {
-                  flashRef.current = {
-                    until: now + 1100,
-                    banner: { text: 'Sign not recognized', confidence: null, tone: 'uncertain' },
-                  };
-                }
-                propsRef.current
-                  .onDynamicResult?.({
-                    label: lbl,
-                    confidence: evalRes.prediction.confidence,
-                    source: evalRes.source,
-                    uncertain,
-                    handCount: observations.length,
-                  })
-                  .catch(() => {});
-              }
-            }
-          }
-
-          reportHandState(observations.length, isMoving);
-
-          // Draw primary & secondary skeletons (CSS mirrors canvas with video)
-          drawHand(
-            ctx,
-            canvas,
-            primary.landmarks,
-            isTargetHit ? '#58CC02' : '#1CB0F6',
-            isTargetHit ? '#A5ED6E' : '#FFFFFF',
-          );
-          if (secondary) {
+          if (observations[1]) {
             drawHand(
               ctx,
               canvas,
-              secondary.landmarks,
-              isTargetHit ? '#58CC02' : '#CE82FF',
-              isTargetHit ? '#A5ED6E' : '#F1E2FF',
+              observations[1].landmarks,
+              isMatchHighlight ? '#58CC02' : '#CE82FF',
+              isMatchHighlight ? '#A5ED6E' : '#F1E2FF',
             );
           }
 
-          const displayLabel = isTargetHit && target ? target : smoothLabel;
+          // Update hold progress bar directly on DOM node (0 React renders per frame!)
+          setHoldWidthDirect(tick.holdProgress);
+          reportHandState(tick.handCount, tick.isMoving);
 
+          // Dispatch committed / uncertain recognition events
+          if (tick.event) {
+            const ev = tick.event;
+            if (ev.kind === 'dynamic' || ev.kind === 'static') {
+              flashRef.current = {
+                until: now + EVENT_FLASH_MS,
+                banner: {
+                  text: ev.label ?? '',
+                  confidence: ev.confidence,
+                  tone: 'match',
+                  stateLabel: 'Confirmed',
+                },
+              };
+              if (
+                curProps.targetLabel &&
+                ev.label === curProps.targetLabel &&
+                matchedForTargetRef.current !== curProps.targetLabel
+              ) {
+                matchedForTargetRef.current = curProps.targetLabel;
+                curProps.onMatch?.(curProps.targetLabel).catch(() => {});
+              }
+            } else if (ev.kind === 'uncertain') {
+              flashRef.current = {
+                until: now + 1150,
+                banner: {
+                  text: 'Sign not recognized. Please try again.',
+                  confidence: null,
+                  tone: 'uncertain',
+                  stateLabel: 'Uncertain',
+                },
+              };
+            }
+
+            curProps.onRecognitionEvent?.(ev).catch(() => {});
+
+            // Legacy callback compatibility
+            if (ev.kind === 'dynamic' || ev.kind === 'uncertain') {
+              curProps
+                .onDynamicResult?.({
+                  label: ev.label,
+                  confidence: ev.confidence,
+                  source: ev.source,
+                  uncertain: ev.kind === 'uncertain',
+                  handCount: ev.handCount,
+                })
+                .catch(() => {});
+            }
+          }
+
+          // Legacy live prediction callback (throttled; never emits letters during movement/cooldown)
+          const liveForLegacy = tick.liveStaticLabel;
+          if (
+            liveForLegacy !== lastReportedPredRef.current.label ||
+            now - lastReportedPredRef.current.at > 300
+          ) {
+            lastReportedPredRef.current = { label: liveForLegacy, at: now };
+            curProps
+              .onPrediction?.(
+                liveForLegacy,
+                tick.liveStaticConfidence,
+                getRecognizer(curProps.language).source,
+              )
+              .catch(() => {});
+          }
+
+          // Throttled engine telemetry callback (state change or 10% hold step)
+          const holdBucket = Math.round(tick.holdProgress * 10);
+          if (
+            lastTelemetryRef.current.state !== tick.state ||
+            lastTelemetryRef.current.holdBucket !== holdBucket ||
+            now - lastTelemetryRef.current.at > 400
+          ) {
+            lastTelemetryRef.current = { state: tick.state, holdBucket, at: now };
+            curProps
+              .onEngineState?.({
+                state: tick.state,
+                handCount: tick.handCount,
+                isMoving: tick.isMoving,
+                holdProgress: tick.holdProgress,
+                liveLabel: tick.liveStaticLabel,
+                fps: lastFps,
+                inferMs: lastAvgInferMs,
+              })
+              .catch(() => {});
+          }
+
+          // Update bottom HUD only on meaningful changes
+          const stateLabel = STATE_LABELS[tick.state];
           if (flashRef.current && now < flashRef.current.until) {
-            updateHud(flashRef.current.banner);
-          } else if (isMoving && dynEnabled && getDynamicSource(lang) !== 'none') {
-            updateHud({ text: 'Tracking motion…', confidence: null, tone: 'motion' });
-          } else if (displayLabel) {
-            updateHud({
-              text: displayLabel,
-              confidence: pred.confidence,
-              tone: isTargetHit ? 'match' : 'neutral',
+            setHudIfChanged(flashRef.current.banner);
+          } else if (tick.state === 'MOVEMENT_STARTED' || tick.state === 'COLLECTING_SEQUENCE') {
+            setHudIfChanged({
+              text: 'Collecting sign movement…',
+              confidence: null,
+              tone: 'motion',
+              stateLabel,
+            });
+          } else if (tick.state === 'COOLDOWN') {
+            setHudIfChanged({
+              text: 'Reset hand for next sign…',
+              confidence: null,
+              tone: 'cooldown',
+              stateLabel,
+            });
+          } else if (tick.liveStaticLabel) {
+            setHudIfChanged({
+              text: tick.liveStaticLabel,
+              confidence: tick.liveStaticConfidence,
+              tone: isMatchHighlight ? 'match' : 'neutral',
+              stateLabel,
+            });
+          } else if (tick.handCount > 0) {
+            const prompt =
+              curProps.mode === 'alphabet'
+                ? 'Hold letter handshape steady…'
+                : curProps.mode === 'word' || curProps.mode === 'phrase'
+                  ? 'Perform sign clearly…'
+                  : 'Hold steady or sign…';
+            setHudIfChanged({
+              text: prompt,
+              confidence: null,
+              tone: 'neutral',
+              stateLabel,
             });
           } else {
-            updateHud({ text: 'Hand detected — hold steady or sign', confidence: null, tone: 'neutral' });
-          }
-
-          if (
-            displayLabel !== lastReportedRef.current.label ||
-            now - lastReportedRef.current.at > 300
-          ) {
-            lastReportedRef.current = { label: displayLabel, at: now };
-            propsRef.current.onPrediction?.(displayLabel, pred.confidence, rec.source).catch(() => {});
-          }
-
-          if (target) {
-            const key = `${lang}:${target}`;
-            if (isTargetHit) {
-              if (holdStartRef.current === null) holdStartRef.current = now;
-              const pct = Math.min(1, (now - holdStartRef.current) / HOLD_MS);
-              setHoldState({ key, pct });
-              if (pct >= 1 && matchedForTargetRef.current !== target) {
-                matchedForTargetRef.current = target;
-                propsRef.current.onMatch?.(target).catch(() => {});
-              }
-            } else {
-              holdStartRef.current = null;
-              setHoldState({ key, pct: 0 });
-            }
+            setHudIfChanged({
+              text: 'Show your hand…',
+              confidence: null,
+              tone: 'neutral',
+              stateLabel: 'Idle',
+            });
           }
         };
 
@@ -491,24 +632,29 @@ export default function HandScannerDom({
       cancelled = true;
       cancelAnimationFrame(rafId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (landmarker) landmarker.close();
+      // Keep shared MediaPipe landmarker warm for instant restarts/flips
     };
   }, [facingMode, retryKey]);
 
   const mirrored = facingMode === 'user';
+  const modeLabel = MODE_CONFIGS[mode].shortLabel;
   const modelBadge =
     recognizer.source === 'model' || dynSource === 'model'
-      ? `${language.toUpperCase()} Model`
-      : `${language.toUpperCase()} Starter`;
+      ? `${language.toUpperCase()} Model · ${modeLabel}`
+      : `${language.toUpperCase()} · ${modeLabel}`;
 
   const pillBorder =
     hud.tone === 'match'
-      ? '1px solid rgba(88, 204, 2, 0.7)'
+      ? '1px solid rgba(88, 204, 2, 0.78)'
       : hud.tone === 'motion'
-        ? '1px solid rgba(28, 176, 246, 0.7)'
+        ? '1px solid rgba(255, 150, 0, 0.78)'
         : hud.tone === 'uncertain'
-          ? '1px solid rgba(255, 150, 0, 0.75)'
-          : '1px solid rgba(255, 255, 255, 0.12)';
+          ? '1px solid rgba(255, 75, 75, 0.78)'
+          : hud.tone === 'cooldown'
+            ? '1px solid rgba(166, 180, 191, 0.45)'
+            : '1px solid rgba(255, 255, 255, 0.14)';
+
+  const showHoldTrack = Boolean(targetLabel || mode === 'alphabet' || mode === 'word' || mode === 'phrase');
 
   return (
     <div style={styles.root}>
@@ -536,8 +682,11 @@ export default function HandScannerDom({
           <span style={styles.badge}>{modelBadge}</span>
           {status === 'ready' && (
             <span style={styles.handBadge}>
-              {handCount === 0 ? 'No hand' : handCount === 1 ? '1 hand' : '2 hands'}
+              {handCount === 0 ? 'No hand' : handCount === 1 ? '1 hand' : '2 hands'} · {hud.stateLabel}
             </span>
+          )}
+          {status === 'ready' && perfBadge && (
+            <span style={styles.perfBadge}>{perfBadge}</span>
           )}
         </div>
         <button
@@ -549,7 +698,7 @@ export default function HandScannerDom({
         </button>
       </div>
 
-      {/* Bottom detection pill + hold progress */}
+      {/* Bottom detection pill + direct-DOM hold progress */}
       {status === 'ready' && (
         <div style={styles.bottomHud}>
           <div style={{ ...styles.pill, border: pillBorder }}>
@@ -560,8 +709,10 @@ export default function HandScannerDom({
                   hud.tone === 'uncertain'
                     ? '#FFC800'
                     : hud.tone === 'motion'
-                      ? '#8BE0FF'
-                      : '#FFFFFF',
+                      ? '#FFB84D'
+                      : hud.tone === 'cooldown'
+                        ? '#A6B4BF'
+                        : '#FFFFFF',
               }}>
               {hud.text}
             </span>
@@ -569,14 +720,9 @@ export default function HandScannerDom({
               <span style={styles.pillConf}>{Math.round(hud.confidence * 100)}%</span>
             )}
           </div>
-          {targetLabel && (
+          {showHoldTrack && (
             <div style={styles.holdTrack}>
-              <div
-                style={{
-                  ...styles.holdFill,
-                  width: `${Math.round(holdProgress * 100)}%`,
-                }}
-              />
+              <div ref={holdFillRef} style={{ ...styles.holdFill, width: '0%' }} />
             </div>
           )}
         </div>
@@ -631,15 +777,17 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     zIndex: 2,
   },
   badgeGroup: {
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   badge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.76)',
+    backgroundColor: 'rgba(19, 31, 36, 0.78)',
     color: '#F1F7FB',
     fontSize: 12,
     fontWeight: 700,
@@ -657,8 +805,16 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 999,
     backdropFilter: 'blur(6px)',
   },
+  perfBadge: {
+    backgroundColor: 'rgba(19, 31, 36, 0.65)',
+    color: '#A6B4BF',
+    fontSize: 10,
+    fontWeight: 700,
+    padding: '3px 7px',
+    borderRadius: 999,
+  },
   flipBtn: {
-    backgroundColor: 'rgba(19, 31, 36, 0.76)',
+    backgroundColor: 'rgba(19, 31, 36, 0.78)',
     color: '#FFFFFF',
     border: '1px solid rgba(255,255,255,0.2)',
     borderRadius: 999,
@@ -666,6 +822,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     fontWeight: 700,
     cursor: 'pointer',
+    flexShrink: 0,
   },
   bottomHud: {
     position: 'absolute',
@@ -682,14 +839,14 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(19, 31, 36, 0.84)',
+    backgroundColor: 'rgba(19, 31, 36, 0.86)',
     color: '#FFFFFF',
     padding: '8px 16px',
     borderRadius: 999,
     backdropFilter: 'blur(6px)',
   },
   pillLabel: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: 800,
     letterSpacing: 0.3,
   },
@@ -701,7 +858,7 @@ const styles: Record<string, React.CSSProperties> = {
   holdTrack: {
     width: '80%',
     maxWidth: 260,
-    height: 8,
+    height: 7,
     backgroundColor: 'rgba(255,255,255,0.22)',
     borderRadius: 999,
     overflow: 'hidden',
@@ -709,7 +866,7 @@ const styles: Record<string, React.CSSProperties> = {
   holdFill: {
     height: '100%',
     backgroundColor: '#58CC02',
-    transition: 'width 60ms linear',
+    transition: 'width 50ms linear',
   },
   overlay: {
     position: 'absolute',

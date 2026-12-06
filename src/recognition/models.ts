@@ -13,6 +13,7 @@ import {
   type SeqPrediction,
   type SequenceRecognizer,
 } from './sequence';
+import type { DynamicClassifierFn } from './temporal-engine';
 
 const RAW_MODELS: Record<SignLanguage, unknown> = {
   asl: aslModel,
@@ -58,7 +59,7 @@ export interface DynamicEvaluation {
 export function evaluateDynamicSegment(language: SignLanguage, segment: Segment): DynamicEvaluation {
   const seqRec = getSequenceRecognizer(language);
   if (seqRec.available) {
-    const vec = sequenceV1(segment.frames, segment.durationMs);
+    const vec = sequenceV1(segment.frames, segment.durationMs, seqRec.frames);
     if (!vec) {
       return {
         prediction: { label: null, confidence: 0, best: null, margin: 0 },
@@ -73,6 +74,17 @@ export function evaluateDynamicSegment(language: SignLanguage, segment: Segment)
   return {
     prediction: { label: null, confidence: 0, best: null, margin: 0 },
     source: 'none',
+  };
+}
+
+/** Build a ready-to-inject dynamic classifier adapter for TemporalRecognitionEngine. */
+export function getDynamicClassifier(language: SignLanguage): DynamicClassifierFn {
+  const source = getDynamicSource(language);
+  const labels = getDynamicLabels(language);
+  return {
+    source,
+    labels,
+    classify: (segment) => evaluateDynamicSegment(language, segment).prediction,
   };
 }
 
