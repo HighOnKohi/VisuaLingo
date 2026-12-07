@@ -8,16 +8,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
-import android.hardware.camera2.CaptureRequest
 import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.Surface
+import android.view.View
 import android.view.ViewGroup
-import androidx.annotation.OptIn
-import androidx.camera.camera2.interop.Camera2Interop
-import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -50,13 +48,15 @@ import java.util.concurrent.atomic.AtomicLong
  * Native Android high-FPS hand tracker powered by CameraX + MediaPipe Tasks Vision C++ (`LIVE_STREAM`).
  *
  * Key optimizations over WebView MediaPipe:
- *  1. Preview capped at <= 720p (4:3) and <= 30 fps via Camera2Interop.
+ *  1. Preview capped at <= 720p (4:3) and negotiated <= 30 fps target range.
  *  2. ImageAnalysis runs at 320x240 RGBA_8888 (12x fewer pixels than 720p) with
  *     STRATEGY_KEEP_ONLY_LATEST so frames never queue up.
  *  3. Reusable Bitmap + Matrix rotation buffer eliminates per-frame GC allocations.
  *  4. Frames remain UNMIRRORED upright before MediaPipe so landmarks + handedness match
  *     Python (`ml/collect.py`) and browser (`HandScannerDom.tsx`) bit-for-bit.
  *  5. Native GPU Canvas overlay (`HandOverlayView`) draws skeletons at 30 fps with zero JS lag.
+ *  6. Explicit child re-measure on PreviewView hierarchy changes prevents React Native Fabric
+ *     from leaving PreviewView's internal TextureView stuck at 0x0.
  */
 @SuppressLint("ViewConstructor")
 internal class HandTrackerView(
@@ -78,7 +78,7 @@ internal class HandTrackerView(
     // COMPATIBLE (TextureView) clips cleanly inside rounded React Native ScrollViews.
     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     scaleType = PreviewView.ScaleType.FILL_CENTER
-    setBackgroundColor(Color.parseColor("#131F24"))
+    elevation = 0f
   }
 
   private val overlayView = HandOverlayView(context)
@@ -97,8 +97,11 @@ internal class HandTrackerView(
   private var cameraDirty = true
   private var landmarkerDirty = true
   private var cameraBound = false
+  private var cameraStarting = false
   private var cameraProvider: ProcessCameraProvider? = null
-  private var imageAnalysis: ImageAnalysis? = null
+  private var boundCamera: Camera? = null
+  private var boundPreview: Preview? = null
+  private var boundAnalysis: ImageAnalysis? = null
 
   private val landmarkerLock = Any()
   private var handLandmarker: HandLandmarker? = null
@@ -128,16 +131,64 @@ internal class HandTrackerView(
   private val overlayPts0 = FloatArray(42)
   private val overlayPts1 = FloatArray(42)
 
-  private var lastWidth = 0
-  private var lastHeight = 0
+  // React Native Fabric ignores Android's requestLayout() from dynamically added children
+  // (like PreviewView's internal TextureView). Re-measuring/laying out our children explicitly
+  // guarantees TextureView receives non-zero bounds and creates its SurfaceTexture.
+  private val measureAndLayoutRunnable = Runnable {
+    if (destroyed) return@Runnable
+    val w = width
+    val h = height
+    if (w > 0 && h > 0) {
+      layoutChildrenExact(w, h)
+    }
+  }
 
   init {
     setBackgroundColor(Color.parseColor("#131F24"))
-    addView(previewView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    addView(overlayView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+    // Mirror ExpoCameraView's exact Fabric workaround when PreviewView adds its TextureView child.
+    previewView.setOnHierarchyChangeListener(object : OnHierarchyChangeListener {
+      override fun onChildViewRemoved(parent: View?, child: View?) = Unit
+      override fun onChildViewAdded(parent: View?, child: View?) {
+        val w = width.takeIf { it > 0 } ?: measuredWidth
+        val h = height.takeIf { it > 0 } ?: measuredHeight
+        if (w > 0 && h > 0) {
+          parent?.measure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+          )
+          parent?.layout(0, 0, w, h)
+        }
+        post(measureAndLayoutRunnable)
+      }
+    })
+
+    addView(
+      previewView,
+      ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    )
+    addView(
+      overlayView,
+      ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    )
   }
 
   // region Layout (required for CameraX PreviewView inside React Native Fabric)
+
+  private fun layoutChildrenExact(w: Int, h: Int) {
+    val wSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+    val hSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+    previewView.measure(wSpec, hSpec)
+    previewView.layout(0, 0, w, h)
+    overlayView.measure(wSpec, hSpec)
+    overlayView.layout(0, 0, w, h)
+  }
+
+  override fun requestLayout() {
+    super.requestLayout()
+    removeCallbacks(measureAndLayoutRunnable)
+    post(measureAndLayoutRunnable)
+  }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     measureChild(previewView, widthMeasureSpec, heightMeasureSpec)
@@ -151,11 +202,8 @@ internal class HandTrackerView(
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
     val w = right - left
     val h = bottom - top
-    if (w != lastWidth || h != lastHeight || changed) {
-      previewView.layout(0, 0, w, h)
-      overlayView.layout(0, 0, w, h)
-      lastWidth = w
-      lastHeight = h
+    if (w > 0 && h > 0) {
+      layoutChildrenExact(w, h)
     }
   }
 
@@ -163,12 +211,14 @@ internal class HandTrackerView(
     super.onAttachedToWindow()
     if (!destroyed && !isSuspended) {
       applyPendingConfig()
+      post(measureAndLayoutRunnable)
     }
   }
 
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
-    unbindCamera()
+    removeCallbacks(measureAndLayoutRunnable)
+    unbindOwnUseCases()
   }
 
   // endregion
@@ -225,7 +275,7 @@ internal class HandTrackerView(
 
     if (isSuspended) {
       if (cameraBound) {
-        unbindCamera()
+        unbindOwnUseCases()
       }
       cameraDirty = false
       return
@@ -236,7 +286,7 @@ internal class HandTrackerView(
       initLandmarkerAsync()
     }
 
-    if (cameraDirty || !cameraBound) {
+    if (isAttachedToWindow && (cameraDirty || (!cameraBound && !cameraStarting))) {
       cameraDirty = false
       startCamera()
     }
@@ -460,9 +510,8 @@ internal class HandTrackerView(
 
   // region CameraX pipeline
 
-  @OptIn(ExperimentalCamera2Interop::class)
   private fun startCamera() {
-    if (destroyed || isSuspended) return
+    if (destroyed || isSuspended || !isAttachedToWindow) return
 
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
       onTrackerError(mapOf("message" to "Camera permission not granted."))
@@ -471,13 +520,15 @@ internal class HandTrackerView(
 
     val lifecycleOwner = appContext.currentActivity as? LifecycleOwner
     if (lifecycleOwner == null) {
-      postDelayed({ if (!destroyed && !isSuspended) startCamera() }, 150L)
+      postDelayed({ if (!destroyed && !isSuspended && isAttachedToWindow) startCamera() }, 150L)
       return
     }
 
+    cameraStarting = true
     val future = ProcessCameraProvider.getInstance(context)
     future.addListener({
-      if (destroyed || isSuspended) return@addListener
+      cameraStarting = false
+      if (destroyed || isSuspended || !isAttachedToWindow) return@addListener
       try {
         val provider = future.get()
         cameraProvider = provider
@@ -489,8 +540,10 @@ internal class HandTrackerView(
     }, mainExecutor)
   }
 
-  @OptIn(ExperimentalCamera2Interop::class)
   private fun bindUseCases(provider: ProcessCameraProvider, lifecycleOwner: LifecycleOwner) {
+    // Unbind ONLY our own prior use cases so switching tabs/views cannot kill a sibling mount.
+    unbindOwnUseCases()
+
     // 4:3 on BOTH Preview (<= 720p) and ImageAnalysis (320x240) guarantees identical sensor FOV
     // so skeleton coordinates align pixel-accurately over the live video preview.
     val previewResSelector = ResolutionSelector.Builder()
@@ -503,20 +556,14 @@ internal class HandTrackerView(
       )
       .build()
 
-    val previewBuilder = Preview.Builder()
+    val preview = Preview.Builder()
       .setResolutionSelector(previewResSelector)
       .setTargetRotation(Surface.ROTATION_0)
-
-    try {
-      // Cap camera ISP sensor frame rate to <= 30 fps (prevents 60 fps power/bandwidth waste)
-      Camera2Interop.Extender(previewBuilder)
-        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(15, 30))
-    } catch (_: Throwable) {
-    }
-
-    val preview = previewBuilder.build().also {
-      it.surfaceProvider = previewView.surfaceProvider
-    }
+      .setTargetFrameRate(Range(15, 30))
+      .build()
+      .also {
+        it.surfaceProvider = previewView.surfaceProvider
+      }
 
     val analysisResSelector = ResolutionSelector.Builder()
       .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -528,24 +575,17 @@ internal class HandTrackerView(
       )
       .build()
 
-    val analysisBuilder = ImageAnalysis.Builder()
+    val analysis = ImageAnalysis.Builder()
       .setResolutionSelector(analysisResSelector)
       .setTargetRotation(Surface.ROTATION_0)
       .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
       .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-
-    try {
-      Camera2Interop.Extender(analysisBuilder)
-        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(15, 30))
-    } catch (_: Throwable) {
-    }
-
-    val analysis = analysisBuilder.build().also {
-      it.setAnalyzer(inferenceExecutor) { imageProxy ->
-        analyzeFrame(imageProxy)
+      .build()
+      .also {
+        it.setAnalyzer(inferenceExecutor) { imageProxy ->
+          analyzeFrame(imageProxy)
+        }
       }
-    }
-    imageAnalysis = analysis
 
     val selector = CameraSelector.Builder()
       .requireLensFacing(lensFacing)
@@ -553,19 +593,39 @@ internal class HandTrackerView(
 
     try {
       provider.unbindAll()
-      provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+      val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+      boundCamera = cam
+      boundPreview = preview
+      boundAnalysis = analysis
       cameraBound = true
+      observeCameraErrors(cam, lifecycleOwner)
+      post(measureAndLayoutRunnable)
     } catch (t: Throwable) {
       // Fallback to default camera if requested lens is missing
       try {
         provider.unbindAll()
-        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+        val cam = provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
         lensFacing = CameraSelector.LENS_FACING_BACK
+        boundCamera = cam
+        boundPreview = preview
+        boundAnalysis = analysis
         cameraBound = true
+        observeCameraErrors(cam, lifecycleOwner)
+        post(measureAndLayoutRunnable)
       } catch (fallbackErr: Throwable) {
         cameraBound = false
         Log.e(TAG, "CameraX bindToLifecycle failed: ${fallbackErr.message}", fallbackErr)
         onTrackerError(mapOf("message" to (fallbackErr.message ?: "Unable to bind camera.")))
+      }
+    }
+  }
+
+  private fun observeCameraErrors(cam: Camera, lifecycleOwner: LifecycleOwner) {
+    cam.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
+      val err = state.error ?: return@observe
+      Log.e(TAG, "CameraX state error code=${err.code}", err.cause)
+      if (!destroyed && !isSuspended) {
+        onTrackerError(mapOf("message" to "Camera error (code ${err.code})"))
       }
     }
   }
@@ -686,12 +746,24 @@ internal class HandTrackerView(
     return next
   }
 
-  private fun unbindCamera() {
+  private fun unbindOwnUseCases() {
     cameraBound = false
-    imageAnalysis?.clearAnalyzer()
-    imageAnalysis = null
+    cameraStarting = false
+    val p = boundPreview
+    val a = boundAnalysis
+    boundPreview = null
+    boundAnalysis = null
+    boundCamera = null
+    a?.clearAnalyzer()
     try {
-      cameraProvider?.unbindAll()
+      val provider = cameraProvider
+      if (provider != null) {
+        when {
+          p != null && a != null -> provider.unbind(p, a)
+          p != null -> provider.unbind(p)
+          a != null -> provider.unbind(a)
+        }
+      }
     } catch (_: Throwable) {
     }
     overlayView.clearHands()
@@ -701,7 +773,8 @@ internal class HandTrackerView(
   fun destroyTracker() {
     if (destroyed) return
     destroyed = true
-    unbindCamera()
+    removeCallbacks(measureAndLayoutRunnable)
+    unbindOwnUseCases()
     inferenceExecutor.execute {
       synchronized(landmarkerLock) {
         try {
