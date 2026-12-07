@@ -3,9 +3,11 @@ import * as Haptics from 'expo-haptics';
 import React, { useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SignGuideModal } from '@/components/SignGuideModal';
 import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
+import { getSupportedSignCatalog } from '@/content/sign-demos';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import type { SignLanguage } from '@/lib/types';
@@ -39,7 +41,11 @@ function makeEmptyUpdate(mode: TranslatorMode): SessionUpdate {
 
 const MODE_ORDER: TranslatorMode[] = ['word', 'phrase', 'alphabet'];
 
-export function SignToEnglishView() {
+export interface SignToEnglishViewProps {
+  onPracticeSign?: (label: string) => void;
+}
+
+export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
   const theme = useTheme();
   const { language, setLanguage } = useApp();
 
@@ -57,6 +63,8 @@ export function SignToEnglishView() {
   });
   const [paused, setPaused] = useState(false);
   const [showSupported, setShowSupported] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideInitialId, setGuideInitialId] = useState<string | null>(null);
 
   const staticRec = getRecognizer(language);
   const dynSource = getDynamicSource(language);
@@ -68,6 +76,14 @@ export function SignToEnglishView() {
     () => filterStaticLabelsForMode(recMode, staticRec.labels).sort(),
     [recMode, staticRec],
   );
+  const signCatalog = useMemo(
+    () => getSupportedSignCatalog(language, recMode),
+    [language, recMode],
+  );
+  const openGuide = (signId: string | null = null) => {
+    setGuideInitialId(signId);
+    setGuideOpen(true);
+  };
 
   const getSession = (lang: SignLanguage, mode: TranslatorMode): SignTranslationSession => {
     if (!sessionRef.current) {
@@ -152,7 +168,7 @@ export function SignToEnglishView() {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
+      {/* Header + Sign Guide shortcut */}
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: theme.text }]}>Sign to English</Text>
@@ -160,6 +176,14 @@ export function SignToEnglishView() {
             {modeCfg.description}
           </Text>
         </View>
+        <Pressable
+          onPress={() => openGuide(null)}
+          style={[styles.guideBtn, { borderColor: Palette.blue, backgroundColor: 'rgba(28, 176, 246, 0.1)' }]}>
+          <Ionicons name="book-outline" size={15} color={Palette.blueDark} />
+          <Text style={[styles.guideBtnText, { color: Palette.blueDark }]}>
+            Sign Guide ({signCatalog.length})
+          </Text>
+        </Pressable>
       </View>
 
       {/* Recognition Mode Selector: Words | Phrases | Alphabet */}
@@ -254,6 +278,14 @@ export function SignToEnglishView() {
         </View>
         {isHolding && (
           <ProgressBar progress={telemetry.holdProgress} color={Palette.blue} height={8} />
+        )}
+        {state.status === 'uncertain' && (
+          <Pressable onPress={() => openGuide(null)} style={styles.uncertainGuideLink}>
+            <Ionicons name="help-circle-outline" size={14} color={Palette.blueDark} />
+            <Text style={[styles.uncertainGuideText, { color: Palette.blueDark }]}>
+              Not sure how to sign it? Open Sign Guide ({signCatalog.length} demos) →
+            </Text>
+          </Pressable>
         )}
       </Card>
 
@@ -359,46 +391,50 @@ export function SignToEnglishView() {
 
         {showSupported && (
           <View style={styles.supportedBody}>
-            {dynamicLabels.length > 0 && (
+            {signCatalog.filter((s) => s.motion === 'dynamic').length > 0 && (
               <View style={styles.groupBlock}>
                 <Text style={[styles.groupLabel, { color: Palette.purpleDark }]}>
-                  Dynamic signs ({dynSource === 'model' ? 'trained model' : 'starter motion'})
+                  Dynamic signs ({dynSource === 'model' ? 'trained AI model' : 'starter motion'})
                 </Text>
                 <View style={styles.chipWrap}>
-                  {dynamicLabels.map((lbl) => (
-                    <Chip
-                      key={lbl}
-                      label={lbl}
-                      active={false}
-                      color={Palette.purple}
-                      onPress={() => handleAppendManual(lbl)}
-                    />
-                  ))}
+                  {signCatalog
+                    .filter((s) => s.motion === 'dynamic')
+                    .map((item) => (
+                      <Chip
+                        key={item.id}
+                        label={`${item.english}${item.hands === 2 ? ' (2H)' : ''}`}
+                        active={false}
+                        color={Palette.purple}
+                        onPress={() => openGuide(item.id)}
+                      />
+                    ))}
                 </View>
               </View>
             )}
 
-            {staticLabels.length > 0 && (
+            {signCatalog.filter((s) => s.motion === 'static').length > 0 && (
               <View style={styles.groupBlock}>
                 <Text style={[styles.groupLabel, { color: Palette.greenDark }]}>
                   Static {recMode === 'alphabet' ? 'letters' : 'word signs'} ({staticRec.source})
                 </Text>
                 <View style={styles.chipWrap}>
-                  {staticLabels.map((lbl) => (
-                    <Chip
-                      key={lbl}
-                      label={lbl}
-                      active={false}
-                      color={Palette.green}
-                      onPress={() => handleAppendManual(lbl)}
-                    />
-                  ))}
+                  {signCatalog
+                    .filter((s) => s.motion === 'static')
+                    .map((item) => (
+                      <Chip
+                        key={item.id}
+                        label={recMode === 'alphabet' ? item.id : item.english}
+                        active={false}
+                        color={Palette.green}
+                        onPress={() => openGuide(item.id)}
+                      />
+                    ))}
                 </View>
               </View>
             )}
 
             <Text style={[styles.tapTip, { color: theme.textSecondary }]}>
-              Mode isolation ensures {recMode === 'alphabet' ? 'words/phrases never interrupt fingerspelling' : 'stray alphabet letters never override words or phrases'}. Tap any chip above to test decoding.
+              Tap any sign above to see its animated hand demo, gloss, and instructions. Mode isolation ensures {recMode === 'alphabet' ? 'words/phrases never interrupt fingerspelling' : 'stray alphabet letters never override words or phrases'}.
             </Text>
 
             {language === 'fsl' && dynSource === 'none' && recMode !== 'alphabet' && (
@@ -427,13 +463,35 @@ export function SignToEnglishView() {
           </View>
         )}
       </Card>
+
+      <SignGuideModal
+        visible={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        language={language}
+        mode={recMode}
+        initialSignId={guideInitialId}
+        onPracticeSign={onPracticeSign}
+        onTestDecode={handleAppendManual}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: Spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  guideBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 2,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+  },
+  guideBtnText: { fontSize: 12, fontWeight: '800' },
+  uncertainGuideLink: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingTop: 2 },
+  uncertainGuideText: { fontSize: 12, fontWeight: '800' },
   title: { fontSize: 22, fontWeight: '900' },
   subtitle: { fontSize: 13, lineHeight: 19, marginTop: 2 },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },

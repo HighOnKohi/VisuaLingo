@@ -189,15 +189,15 @@ export interface SegmenterOptions {
 }
 
 export const DEFAULT_SEGMENTER: SegmenterOptions = {
-  startSpeed: 1.15,
-  stopSpeed: 0.45,
+  startSpeed: 0.85,
+  stopSpeed: 0.36,
   startFrames: 2,
-  stopMs: 340,
-  minMs: 320,
+  stopMs: 320,
+  minMs: 260,
   maxMs: 2800,
-  minFrames: 7,
+  minFrames: 6,
   maxDropoutMs: 220,
-  minPath: 0.75,
+  minPath: 0.55,
   preRoll: 4,
 };
 
@@ -211,48 +211,118 @@ interface Timed {
   v: number[];
 }
 
-/** Peak normalized wrist speed (primary hand or 2-hand relative motion), in hand-scales/sec. */
+// Fingertip indices inside the 10-point SEQ_POINTS shape block:
+// [1]=lm4(thumbTip), [3]=lm8(indexTip), [5]=lm12(middleTip), [7]=lm16(ringTip), [9]=lm20(pinkyTip)
+const TIP_SHAPE_OFFSETS = [3, 9, 15, 21, 27] as const;
+
+function meanTipShift(prev: number[], cur: number[], shapeBase: number): number {
+  let sum = 0;
+  for (const o of TIP_SHAPE_OFFSETS) {
+    const i = shapeBase + o;
+    sum += Math.hypot(cur[i] - prev[i], cur[i + 1] - prev[i + 1], cur[i + 2] - prev[i + 2]);
+  }
+  return sum / TIP_SHAPE_OFFSETS.length;
+}
+
+/**
+ * Peak normalized hand speed (hand-scales/sec), combining:
+ *  - 2D wrist translation (primary or secondary hand)
+ *  - Depth / scale change (e.g. hand moving forward toward camera in "thank-you")
+ *  - Fingertip articulation in normalized hand space (e.g. "no", "wait", "yes")
+ */
 export function frameSpeed(prev: Timed, cur: Timed): number {
   const dt = (cur.t - prev.t) / 1000;
   if (dt <= 0) return 0;
   const s = (prev.v[A_POS + 2] + cur.v[A_POS + 2]) / 2 || 1;
-  const speedA = Math.hypot(cur.v[A_POS] - prev.v[A_POS], cur.v[A_POS + 1] - prev.v[A_POS + 1]) / s / dt;
+  const wristA = Math.hypot(cur.v[A_POS] - prev.v[A_POS], cur.v[A_POS + 1] - prev.v[A_POS + 1]) / s / dt;
+  const scaleA = (Math.abs(cur.v[A_POS + 2] - prev.v[A_POS + 2]) / s / dt) * 1.4;
+  const shapeA = (meanTipShift(prev.v, cur.v, 0) / dt) * 0.75;
+  let best = Math.max(wristA, scaleA, wristA * 0.7 + shapeA);
+
   if (prev.v[B_PRESENT] > 0.5 && cur.v[B_PRESENT] > 0.5) {
-    const speedB = Math.hypot(cur.v[B_POS] - prev.v[B_POS], cur.v[B_POS + 1] - prev.v[B_POS + 1]) / s / dt;
-    return Math.max(speedA, speedB);
+    const wristB = Math.hypot(cur.v[B_POS] - prev.v[B_POS], cur.v[B_POS + 1] - prev.v[B_POS + 1]) / s / dt;
+    const scaleB = (Math.abs(cur.v[B_POS + 2] - prev.v[B_POS + 2]) / s / dt) * 1.4;
+    const shapeB = (meanTipShift(prev.v, cur.v, B_PRESENT + 1) / dt) * 0.75;
+    best = Math.max(best, wristB, scaleB, wristB * 0.7 + shapeB);
   }
-  return speedA;
+  return best;
 }
 
-/** Compute normalized total path length & bounding span for motion-amplitude validation. */
-export function segmentMotionStats(frames: number[][]): { path: number; span: number } {
-  if (frames.length < 2) return { path: 0, span: 0 };
+export interface MotionStats {
+  path: number;
+  span: number;
+  scaleRange: number;
+  shapePath: number;
+}
+
+/** Compute normalized wrist path, 2D span, depth scale excursion, and fingertip articulation path. */
+export function segmentMotionStats(frames: number[][]): MotionStats {
+  if (frames.length < 2) return { path: 0, span: 0, scaleRange: 0, shapePath: 0 };
   let meanScale = 0;
-  for (const f of frames) meanScale += f[A_POS + 2];
+  let minScale = Infinity;
+  let maxScale = -Infinity;
+  for (const f of frames) {
+    const sc = f[A_POS + 2];
+    meanScale += sc;
+    if (sc < minScale) minScale = sc;
+    if (sc > maxScale) maxScale = sc;
+  }
   meanScale = meanScale / frames.length || 1;
 
   let pathA = 0;
   let pathB = 0;
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
+  let shapeA = 0;
+  let shapeB = 0;
+  let minAx = Infinity;
+  let maxAx = -Infinity;
+  let minAy = Infinity;
+  let maxAy = -Infinity;
+  let minBx = Infinity;
+  let maxBx = -Infinity;
+  let minBy = Infinity;
+  let maxBy = -Infinity;
+  let bCount = 0;
+
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
-    if (f[A_POS] < minX) minX = f[A_POS];
-    if (f[A_POS] > maxX) maxX = f[A_POS];
-    if (f[A_POS + 1] < minY) minY = f[A_POS + 1];
-    if (f[A_POS + 1] > maxY) maxY = f[A_POS + 1];
+    if (f[A_POS] < minAx) minAx = f[A_POS];
+    if (f[A_POS] > maxAx) maxAx = f[A_POS];
+    if (f[A_POS + 1] < minAy) minAy = f[A_POS + 1];
+    if (f[A_POS + 1] > maxAy) maxAy = f[A_POS + 1];
+    if (f[B_PRESENT] > 0.5) {
+      bCount++;
+      if (f[B_POS] < minBx) minBx = f[B_POS];
+      if (f[B_POS] > maxBx) maxBx = f[B_POS];
+      if (f[B_POS + 1] < minBy) minBy = f[B_POS + 1];
+      if (f[B_POS + 1] > maxBy) maxBy = f[B_POS + 1];
+    }
     if (i > 0) {
       const p = frames[i - 1];
       pathA += Math.hypot(f[A_POS] - p[A_POS], f[A_POS + 1] - p[A_POS + 1]) / meanScale;
+      shapeA += meanTipShift(p, f, 0);
       if (f[B_PRESENT] > 0.5 && p[B_PRESENT] > 0.5) {
         pathB += Math.hypot(f[B_POS] - p[B_POS], f[B_POS + 1] - p[B_POS + 1]) / meanScale;
+        shapeB += meanTipShift(p, f, B_PRESENT + 1);
       }
     }
   }
-  const span = Math.hypot(maxX - minX, maxY - minY) / meanScale;
-  return { path: Math.max(pathA, pathB), span };
+  const spanA = Math.hypot(maxAx - minAx, maxAy - minAy) / meanScale;
+  const spanB = bCount >= 2 ? Math.hypot(maxBx - minBx, maxBy - minBy) / meanScale : 0;
+  return {
+    path: Math.max(pathA, pathB),
+    span: Math.max(spanA, spanB),
+    scaleRange: (maxScale - minScale) / meanScale,
+    shapePath: Math.max(shapeA, shapeB),
+  };
+}
+
+/** True when a segment contains genuine sign movement (2D sweep, Z-depth push, or finger articulation). */
+export function hasDeliberateMotion(stats: MotionStats, minPath: number): boolean {
+  return (
+    (stats.path >= minPath && stats.span >= 0.25) ||
+    (stats.scaleRange >= 0.24 && stats.path >= 0.25) ||
+    stats.shapePath >= 0.9
+  );
 }
 
 export class MotionSegmenter {
@@ -356,7 +426,7 @@ export class MotionSegmenter {
     if (durationMs < minReqMs) return null;
     const rawFrames = this.active.map((f) => f.v);
     const stats = segmentMotionStats(rawFrames);
-    if (stats.path < this.opts.minPath) return null;
+    if (!hasDeliberateMotion(stats, this.opts.minPath)) return null;
     return { frames: rawFrames, durationMs };
   }
 

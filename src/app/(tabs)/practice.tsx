@@ -1,20 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EnglishToSignView } from '@/components/EnglishToSignView';
+import { SignDemoPlayer } from '@/components/SignDemoPlayer';
+import { SignGuideModal } from '@/components/SignGuideModal';
 import { SignToEnglishView } from '@/components/SignToEnglishView';
 import { Card, Centered, Chip, TopStatsBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
+import { getSignDemo, getSupportedSignCatalog } from '@/content/sign-demos';
 import { findVocabById } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { HandScanner } from '@/recognition/HandScanner';
-import { getDynamicLabels, getRecognizer } from '@/recognition/models';
+import { getRecognizer } from '@/recognition/models';
 
 type CameraMode = 'sign-to-en' | 'en-to-sign' | 'practice';
 
@@ -48,9 +51,16 @@ export default function PracticeScreen() {
     confidence: 0,
   });
   const [lastMatched, setLastMatched] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  // Hold recent dynamic recognition readouts briefly so static `null` frames don't wipe them immediately.
+  const dynamicHoldUntilRef = useRef(0);
 
   const recognizer = getRecognizer(language);
-  const dynamicLabels = useMemo(() => getDynamicLabels(language), [language]);
+  const practiceCatalog = useMemo(
+    () => getSupportedSignCatalog(language, 'practice'),
+    [language],
+  );
+  const targetDemo = target ? getSignDemo(language, target) : null;
 
   // Map sign_label -> lesson item for showing meaning + instructions.
   const itemMap = useMemo(() => {
@@ -64,11 +74,6 @@ export default function PracticeScreen() {
     }
     return map;
   }, [lessons]);
-
-  const supportedLabels = useMemo(() => {
-    const all = new Set<string>([...Array.from(recognizer.labels), ...dynamicLabels]);
-    return Array.from(all).sort();
-  }, [recognizer, dynamicLabels]);
 
   const lookupInfo = (label: string | null) => {
     if (!label) return null;
@@ -138,7 +143,9 @@ export default function PracticeScreen() {
             })}
           </View>
 
-          {mode === 'sign-to-en' && <SignToEnglishView />}
+          {mode === 'sign-to-en' && (
+            <SignToEnglishView onPracticeSign={handlePracticeFromTranslator} />
+          )}
 
           {mode === 'en-to-sign' && (
             <EnglishToSignView onPracticeSign={handlePracticeFromTranslator} />
@@ -146,11 +153,21 @@ export default function PracticeScreen() {
 
           {mode === 'practice' && (
             <>
-              <View style={styles.header}>
-                <Text style={[styles.title, { color: theme.text }]}>Live Sign Practice</Text>
-                <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                  Show your hand in frame to practice {LANGUAGES[language].short} static and dynamic signs on-device.
-                </Text>
+              <View style={styles.headerRow}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={[styles.title, { color: theme.text }]}>Live Sign Practice</Text>
+                  <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+                    Show your hand in frame to practice {LANGUAGES[language].short} static and dynamic signs on-device.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setGuideOpen(true)}
+                  style={[styles.guideBtn, { borderColor: Palette.blue, backgroundColor: 'rgba(28, 176, 246, 0.1)' }]}>
+                  <Ionicons name="book-outline" size={15} color={Palette.blueDark} />
+                  <Text style={[styles.guideBtnText, { color: Palette.blueDark }]}>
+                    Guide ({practiceCatalog.length})
+                  </Text>
+                </Pressable>
               </View>
 
               <HandScanner
@@ -158,9 +175,15 @@ export default function PracticeScreen() {
                 targetLabel={target}
                 enableDynamic
                 height={360}
-                onPrediction={(label, confidence) => setDetected({ label, confidence })}
+                onPrediction={(label, confidence) => {
+                  if (!label && Date.now() < dynamicHoldUntilRef.current) return;
+                  setDetected({ label, confidence });
+                }}
                 onDynamicResult={(res) => {
-                  if (res.label) setDetected({ label: res.label, confidence: res.confidence });
+                  if (res.label) {
+                    dynamicHoldUntilRef.current = Date.now() + 2200;
+                    setDetected({ label: res.label, confidence: res.confidence });
+                  }
                 }}
                 onMatch={handleMatch}
               />
@@ -197,6 +220,14 @@ export default function PracticeScreen() {
                         ? lookupInfo(detected.label)?.meaning ?? detected.label
                         : 'Waiting for hand…'}
                   </Text>
+                  {targetDemo && (
+                    <SignDemoPlayer
+                      demo={targetDemo}
+                      title={lookupInfo(target)?.meaning ?? target ?? undefined}
+                      size={180}
+                      compact
+                    />
+                  )}
                   {activeInfo?.instructions && (
                     <Text style={[styles.readoutHint, { color: theme.textSecondary }]}>
                       {activeInfo.instructions}
@@ -211,7 +242,7 @@ export default function PracticeScreen() {
                   Practice a specific sign
                 </Text>
                 <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                  Tap any supported sign and hold steady (or perform the movement) to match.
+                  Tap any sign below to see how to perform it and match it on camera.
                 </Text>
                 <View style={styles.chipGrid}>
                   <Chip
@@ -223,14 +254,18 @@ export default function PracticeScreen() {
                       setLastMatched(null);
                     }}
                   />
-                  {supportedLabels.map((lbl) => (
+                  {practiceCatalog.map((item) => (
                     <Chip
-                      key={lbl}
-                      label={lbl}
-                      active={target === lbl}
-                      color={dynamicLabels.includes(lbl) ? Palette.purple : Palette.green}
+                      key={item.id}
+                      label={
+                        item.id.length <= 2
+                          ? item.id
+                          : `${item.english}${item.hands === 2 ? ' (2H)' : ''}`
+                      }
+                      active={target === item.id}
+                      color={item.motion === 'dynamic' ? Palette.purple : Palette.green}
                       onPress={() => {
-                        setTarget(lbl);
+                        setTarget(item.id);
                         setLastMatched(null);
                       }}
                     />
@@ -238,12 +273,24 @@ export default function PracticeScreen() {
                 </View>
               </Card>
 
+              <SignGuideModal
+                visible={guideOpen}
+                onClose={() => setGuideOpen(false)}
+                language={language}
+                mode="practice"
+                initialSignId={target}
+                onPracticeSign={(lbl) => {
+                  setTarget(lbl);
+                  setLastMatched(null);
+                }}
+              />
+
               {/* Model status note */}
               {recognizer.source === 'starter' && (
                 <Card style={[styles.infoCard, { backgroundColor: theme.muted }]}>
                   <Ionicons name="sparkles-outline" size={20} color={Palette.purple} />
                   <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-                    Using the built-in starter recognizer ({supportedLabels.length} signs).
+                    Using the built-in static starter recognizer ({practiceCatalog.length} total signs).
                     Train custom {LANGUAGES[language].short} models with{' '}
                     <Text style={{ fontWeight: '700', color: theme.text }}>
                       ml/train.py
@@ -286,7 +333,17 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   modeTabText: { fontSize: 13, fontWeight: '800' },
-  header: { gap: 4 },
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  guideBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 2,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+  },
+  guideBtnText: { fontSize: 12, fontWeight: '800' },
   title: { fontSize: 24, fontWeight: '900' },
   subtitle: { fontSize: 14, lineHeight: 20 },
   readout: { gap: 6 },

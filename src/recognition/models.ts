@@ -5,9 +5,11 @@ import fslModel from '@/assets/models/fsl.json';
 import type { SignLanguage } from '@/lib/types';
 
 import { ASL_STARTER_DYNAMIC_LABELS, classifyStarterDynamicAsl } from './dynamic-starter';
-import { createRecognizer, type Recognizer } from './recognizer';
+import { createRecognizer, isUsableModel, type Recognizer } from './recognizer';
 import {
   createSequenceRecognizer,
+  isUsableGruModel,
+  isUsableSeqModel,
   sequenceV1,
   type Segment,
   type SeqPrediction,
@@ -97,6 +99,22 @@ export function getDynamicLabels(language: SignLanguage): string[] {
   const seqRec = getSequenceRecognizer(language);
   if (seqRec.available) return Array.from(seqRec.labels).filter((l) => !l.startsWith('_'));
   return language === 'asl' ? [...ASL_STARTER_DYNAMIC_LABELS] : [];
+}
+
+export function getTrainedStaticLabels(language: SignLanguage): Set<string> {
+  const raw = RAW_MODELS[language];
+  if (isUsableModel(raw)) {
+    return new Set(raw.labels.filter((l) => !l.startsWith('_')));
+  }
+  return new Set();
+}
+
+export function getTrainedDynamicLabels(language: SignLanguage): Set<string> {
+  const raw = RAW_SEQ_MODELS[language];
+  if (isUsableGruModel(raw) || isUsableSeqModel(raw)) {
+    return new Set(raw.labels.filter((l) => !l.startsWith('_')));
+  }
+  return new Set();
 }
 
 export function isSignRecognizable(language: SignLanguage, label: string): boolean {

@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ResourceEmbed } from '@/components/ResourceEmbed';
+import { SignDemoPlayer } from '@/components/SignDemoPlayer';
 import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
+import { getSignDemo } from '@/content/sign-demos';
 import { getSuggestedPhrases } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -56,6 +58,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const safeStepIndex =
     result.steps.length > 0 ? Math.min(stepIndex, result.steps.length - 1) : 0;
   const activeStep = result.steps[safeStepIndex] ?? null;
+  const activeDemo = activeStep ? getSignDemo(language, activeStep.id) : null;
 
   // Step-by-step auto-play timer for multi-sign sequences.
   useEffect(() => {
@@ -300,6 +303,12 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                   />
                 )}
               </View>
+            ) : activeDemo ? (
+              <SignDemoPlayer
+                demo={activeDemo}
+                title={`${activeStep.gloss} → ${activeStep.english}`}
+                size={215}
+              />
             ) : null}
 
             <Text style={[styles.instructions, { color: theme.text }]}>
@@ -312,8 +321,9 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                 <Ionicons name="film-outline" size={16} color={Palette.orangeDark} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={[styles.fslNoteText, { color: theme.textSecondary }]}>
-                    No FSL video clip is attached to this sign yet. Add an authentic FSL video in{' '}
-                    {isAdmin ? 'Admin Studio → Lesson Media' : 'Resources'}.
+                    {activeDemo
+                      ? `Showing offline FSL landmark animation. Admins can also attach a human FSL video in ${isAdmin ? 'Admin Studio → Lesson Media' : 'Resources'}.`
+                      : `No FSL video clip is attached to this sign yet. Add an authentic FSL video in ${isAdmin ? 'Admin Studio → Lesson Media' : 'Resources'}.`}
                   </Text>
                   <Pressable
                     onPress={() =>

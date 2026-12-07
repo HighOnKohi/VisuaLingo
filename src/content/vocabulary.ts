@@ -674,6 +674,9 @@ const ASL_WORDS: VocabEntry[] = [
 const FSL_VIDEO_NOTE =
   'Authentic FSL sign: attach a verified FSL video clip in Admin Studio → Lesson Media (or view FSL Resources). VisuaLingo does not substitute ASL word forms for FSL.';
 
+const FSL_TRAINED_DEMO_NOTE =
+  'Trained on authentic FSL landmark data (FSL-105 / Transactional FSL). Follow the animated hand skeleton preview for exact handshape, hand count, and movement path.';
+
 const fslWord = (
   id: string,
   gloss: string,
@@ -690,18 +693,34 @@ const fslWord = (
   hands: opts.hands ?? 1,
   instructions: opts.instructions ?? FSL_VIDEO_NOTE,
   aliases,
-  needsVideoDemo: opts.needsVideoDemo ?? !opts.instructions,
+  needsVideoDemo: opts.needsVideoDemo ?? true,
 });
 
 const FSL_WORDS: VocabEntry[] = [
-  fslWord('hello', 'KUMUSTA', 'Hello / How are you?', 'greetings', ['hello', 'hi', 'kumusta']),
+  fslWord('hello', 'KUMUSTA', 'Hello / How are you?', 'greetings', ['hello', 'hi', 'kumusta'], {
+    hands: 1,
+    instructions: `${FSL_TRAINED_DEMO_NOTE} Perform clearly in front of the camera, then pause briefly.`,
+  }),
   fslWord('goodbye', 'PAALAM', 'Goodbye', 'greetings', ['goodbye', 'bye', 'paalam']),
   fslWord('morning', 'UMAGA', 'Morning', 'greetings', ['morning', 'umaga']),
-  fslWord('please', 'PAKI', 'Please', 'courtesy', ['please', 'paki', 'pakiusap']),
-  fslWord('thank-you', 'SALAMAT', 'Thank you', 'courtesy', ['thank you', 'thanks', 'salamat']),
+  fslWord('please', 'PAKI', 'Please', 'courtesy', ['please', 'paki', 'pakiusap'], {
+    hands: 1,
+    instructions: `${FSL_TRAINED_DEMO_NOTE} Use a clear circular motion in front of your chest, then pause briefly.`,
+  }),
+  fslWord('thank-you', 'SALAMAT', 'Thank you', 'courtesy', ['thank you', 'thanks', 'salamat'], {
+    hands: 2,
+    instructions:
+      'Authentic FSL SALAMAT (trained for both 2-hand emphatic and 1-hand versions): bring flat open hand(s) from near your chin smoothly forward and downward, then pause briefly.',
+  }),
   fslWord('sorry', 'PATAWAD', 'Sorry', 'courtesy', ['sorry', 'patawad']),
-  fslWord('yes', 'OO', 'Yes', 'responses', ['yes', 'oo']),
-  fslWord('no', 'HINDI', 'No', 'responses', ['no', 'hindi']),
+  fslWord('yes', 'OO', 'Yes', 'responses', ['yes', 'oo'], {
+    hands: 1,
+    instructions: `${FSL_TRAINED_DEMO_NOTE} Nod the closed hand clearly, then pause briefly.`,
+  }),
+  fslWord('no', 'HINDI', 'No', 'responses', ['no', 'hindi'], {
+    hands: 1,
+    instructions: `${FSL_TRAINED_DEMO_NOTE} Perform the finger-snap / closure cleanly facing the camera.`,
+  }),
   fslWord('i', 'AKO', 'I / Me', 'people', ['i', 'me', 'ako'], {
     motion: 'static',
     instructions: 'Point your index finger toward your own chest to indicate yourself (AKO).',
@@ -714,9 +733,18 @@ const FSL_WORDS: VocabEntry[] = [
   }),
   fslWord('my', 'AKIN', 'My', 'people', ['my', 'akin']),
   fslWord('friend', 'KAIBIGAN', 'Friend', 'people', ['friend', 'kaibigan'], { hands: 2 }),
-  fslWord('family', 'PAMILYA', 'Family', 'people', ['family', 'pamilya'], { hands: 2 }),
-  fslWord('mother', 'NANAY', 'Mother', 'people', ['mother', 'mom', 'nanay']),
-  fslWord('father', 'TATAY', 'Father', 'people', ['father', 'dad', 'tatay']),
+  fslWord('family', 'PAMILYA', 'Family', 'people', ['family', 'pamilya'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('mother', 'NANAY', 'Mother', 'people', ['mother', 'mom', 'nanay'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('father', 'TATAY', 'Father', 'people', ['father', 'dad', 'tatay'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
   fslWord('need', 'KAILANGAN', 'Need', 'needs', ['need', 'kailangan']),
   fslWord('help', 'TULONG', 'Help', 'needs', ['help', 'tulong'], { hands: 2 }),
   fslWord('water', 'TUBIG', 'Water', 'needs', ['water', 'tubig']),
@@ -732,7 +760,10 @@ const FSL_WORDS: VocabEntry[] = [
     instructions: 'Extend your thumb, index finger, and pinky while folding your middle and ring fingers down (widely used in FSL for "Mahal kita").',
     needsVideoDemo: false,
   }),
-  fslWord('good', 'MABUTI / MAGANDA', 'Good', 'general', ['good', 'mabuti']),
+  fslWord('good', 'MABUTI / MAGANDA', 'Good', 'general', ['good', 'mabuti'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
   fslWord('bad', 'MASAMA', 'Bad', 'general', ['bad', 'masama']),
   fslWord('name', 'PANGALAN', 'Name', 'general', ['name', 'pangalan'], { hands: 2 }),
   fslWord('what', 'ANO', 'What', 'general', ['what', 'ano']),
@@ -742,16 +773,46 @@ const FSL_WORDS: VocabEntry[] = [
   fslWord('meet', 'MAKILALA', 'Meet', 'general', ['meet', 'makilala'], { hands: 2 }),
   fslWord('learn', 'ARAL', 'Learn', 'general', ['learn', 'learning', 'aral']),
   fslWord('sign', 'SENYAS (FSL)', 'Sign language (FSL)', 'general', ['sign', 'sign language', 'fsl'], { hands: 2 }),
-  fslWord('welcome', 'WALANG ANUMAN', "You're welcome", 'courtesy', ['welcome', 'you are welcome', 'walang anuman']),
-  fslWord('understand', 'NAIINTINDIHAN', 'Understand', 'general', ['understand', 'naiintindihan']),
-  fslWord('dont-understand', 'HINDI NAIINTINDIHAN', "Don't understand", 'general', ['do not understand', 'i do not understand', 'hindi naiintindihan']),
-  fslWord('good-morning', 'MAGANDANG UMAGA', 'Good morning', 'greetings', ['good morning', 'magandang umaga'], { hands: 2 }),
-  fslWord('how-are-you', 'KUMUSTA KA', 'How are you?', 'greetings', ['how are you', 'kumusta ka']),
-  fslWord('nice-to-meet-you', 'IKINAGAGALAK KITANG MAKILALA', 'Nice to meet you', 'greetings', ['nice to meet you'], { hands: 2 }),
-  fslWord('wait', 'SANDALI', 'Wait', 'general', ['wait', 'hold on', 'sandali', 'teka']),
-  fslWord('again', 'ULIT', 'Again', 'general', ['again', 'repeat', 'ulit']),
-  fslWord('how-much', 'MAGKANO', 'How much?', 'needs', ['how much', 'magkano']),
-  fslWord('how-many', 'ILAN', 'How many?', 'needs', ['how many', 'ilan']),
+  fslWord('welcome', 'WALANG ANUMAN', "You're welcome", 'courtesy', ['welcome', 'you are welcome', 'walang anuman'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('understand', 'NAIINTINDIHAN', 'Understand', 'general', ['understand', 'naiintindihan'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('dont-understand', 'HINDI NAIINTINDIHAN', "Don't understand", 'general', ['do not understand', 'i do not understand', 'hindi naiintindihan'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('good-morning', 'MAGANDANG UMAGA', 'Good morning', 'greetings', ['good morning', 'magandang umaga'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('how-are-you', 'KUMUSTA KA', 'How are you?', 'greetings', ['how are you', 'kumusta ka'], {
+    hands: 2,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('nice-to-meet-you', 'IKINAGAGALAK KITANG MAKILALA', 'Nice to meet you', 'greetings', ['nice to meet you'], {
+    hands: 2,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('wait', 'SANDALI', 'Wait', 'general', ['wait', 'hold on', 'sandali', 'teka'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('again', 'ULIT', 'Again', 'general', ['again', 'repeat', 'ulit'], {
+    hands: 2,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('how-much', 'MAGKANO', 'How much?', 'needs', ['how much', 'magkano'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
+  fslWord('how-many', 'ILAN', 'How many?', 'needs', ['how many', 'ilan'], {
+    hands: 1,
+    instructions: FSL_TRAINED_DEMO_NOTE,
+  }),
 ];
 
 export const VOCABULARY: Record<SignLanguage, VocabEntry[]> = {

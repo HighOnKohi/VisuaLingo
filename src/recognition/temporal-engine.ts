@@ -28,6 +28,7 @@ import {
   DEFAULT_SEGMENTER,
   frameSpeed,
   frameVectorV1,
+  hasDeliberateMotion,
   orderHands,
   segmentMotionStats,
   type HandObservation,
@@ -335,7 +336,7 @@ export class TemporalRecognitionEngine {
     }
 
     const stats = segmentMotionStats(frames);
-    if (stats.path < this.segOpts.minPath || stats.span < 0.35) {
+    if (!hasDeliberateMotion(stats, this.segOpts.minPath)) {
       // Micro-jitter / non-sign repositioning -> ignore silently
       return null;
     }
@@ -372,7 +373,7 @@ export class TemporalRecognitionEngine {
     // (skip uncertain noise on unexpected dropout of an incomplete gesture).
     if (dueToDropout) return null;
 
-    this.cooldownUntil = t + Math.min(550, this.cooldownMs);
+    this.cooldownUntil = t + Math.min(320, this.cooldownMs);
     this.clearStaticHold(true);
     return {
       kind: 'uncertain',

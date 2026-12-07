@@ -5,19 +5,28 @@
  * installed yet. NEVER applied to FSL — ASL and FSL are separate sign languages.
  *
  * Operates on raw `frameVectorV1` frames from a completed `MotionSegmenter` segment and
- * recognizes 6 mutually exclusive, high-contrast ASL motion signatures:
- *   - hello   : 1-hand open palm, horizontal wave/outward motion
- *   - yes     : 1-hand closed fist, vertical nodding oscillation
- *   - please  : 1-hand open palm, circular motion
- *   - sorry   : 1-hand closed fist, circular motion
- *   - help    : 2 hands (1 fist + 1 open palm), lifting upward together
- *   - more    : 2 hands oscillating horizontally together/apart
+ * recognizes 7 mutually exclusive, high-contrast ASL motion signatures:
+ *   - hello     : 1-hand open palm, horizontal wave/outward motion
+ *   - thank-you : 1-hand open palm, single smooth forward/downward arc from chin
+ *   - yes       : 1-hand closed fist, vertical nodding oscillation
+ *   - please    : 1-hand open palm, circular motion
+ *   - sorry     : 1-hand closed fist, circular motion
+ *   - help      : 2 hands (1 fist + 1 open palm), lifting upward together
+ *   - more      : 2 hands oscillating horizontally together/apart
  *
  * Strict thresholds ensure casual movement returns `null` rather than guessing.
  */
 import { FRAME_DIM, SHAPE_DIM, type Segment, type SeqPrediction } from './sequence';
 
-export const ASL_STARTER_DYNAMIC_LABELS = ['hello', 'yes', 'please', 'sorry', 'help', 'more'] as const;
+export const ASL_STARTER_DYNAMIC_LABELS = [
+  'hello',
+  'thank-you',
+  'yes',
+  'please',
+  'sorry',
+  'help',
+  'more',
+] as const;
 
 const A_POS = SHAPE_DIM; // 30
 const B_PRESENT = SHAPE_DIM + 3; // 33
@@ -184,10 +193,14 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
 
   const xs = frames.map((f) => f[A_POS] / meanScale);
   const ys = frames.map((f) => f[A_POS + 1] / meanScale);
+  const scales = frames.map((f) => f[A_POS + 2] / meanScale);
   const xRange = Math.max(...xs) - Math.min(...xs);
   const yRange = Math.max(...ys) - Math.min(...ys);
+  const dyNet = ys[n - 1] - ys[0];
+  const scaleGain = Math.max(...scales.slice(Math.floor(n * 0.3))) - scales[0];
   const winding = angularWinding(xs, ys);
   const yReversals = countReversals(ys, 0.16);
+  const xReversals = countReversals(xs, 0.18);
 
   const isOpen = openA / n >= 0.65;
   const isFist = fistA / n >= 0.65;
@@ -210,6 +223,13 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
   }
   if (isOpen && xRange >= 0.75 && xRange > yRange * 1.45 && winding < 3.0) {
     return { label: 'hello', confidence: 0.76, best: 'hello', margin: 0.26 };
+  }
+  // THANK-YOU: flat open hand moving smoothly downward and/or forward toward camera (scale grows)
+  const isForwardDownArc =
+    (dyNet >= 0.38 && dyNet > xRange * 1.15) ||
+    (scaleGain >= 0.22 && dyNet >= 0.1 && xRange < 0.85);
+  if (isOpen && !isCircular && isForwardDownArc && yReversals <= 1 && xReversals <= 1) {
+    return { label: 'thank-you', confidence: 0.76, best: 'thank-you', margin: 0.26 };
   }
 
   return { label: null, confidence: 0, best: null, margin: 0 };

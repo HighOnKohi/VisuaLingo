@@ -1,0 +1,325 @@
+#!/usr/bin/env python
+"""Export compact 21-landmark hand-skeleton demos for every trained ASL & FSL sign.
+
+Extracts ONE canonical (medoid) landmark pose/trajectory per trained sign directly
+from the verified MIT / CC BY 4.0 datasets already downloaded under `ml/data/raw/`:
+  - ASL static (24 letters A-Y excl. J,Z): `sid220/asl-now-fingerspelling` (MIT)
+  - FSL dynamic (19 signs): `FSL-105` (CC BY 4.0) + `Transactional FSL` (CC BY 4.0)
+
+Output: `<repo>/assets/demos/sign-demos.json` (~70-90 KiB), used offline by
+`SignDemoPlayer.tsx` so users can visually see exact handshapes, hand count (1 vs 2),
+and movement paths directly inside VisuaLingo without external video hosting.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import sys
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+ML_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(ML_ROOT)
+sys.path.insert(0, ML_ROOT)
+
+from visualingo_ml.features import landmarks_v1
+from visualingo_ml.landmarker import HandLandmarker
+from visualingo_ml.sequence import frame_vector_v1, segment_clip, sequence_v1
+
+# Reuse mappings from our preprocessors
+from datasets.prepare_fsl105 import FSL105_BEGINNER_MAP, normalize_zip_path, read_split_csv
+from datasets.prepare_transactional_fsl import TRANSACTIONAL_WORD_MAP, find_recorded_data_dir, npy_to_timed_vectors
+
+# Prefer Transactional FSL for signs present in Transactional FSL (cleaner studio framing & 21-pt Holistic),
+# and FSL-105 for the remaining 9 FSL-105 beginner signs.
+PREFER_TRANSACTIONAL = {
+    "hello",
+    "thank-you",
+    "please",
+    "yes",
+    "no",
+    "welcome",
+    "wait",
+    "again",
+    "how-much",
+    "how-many",
+}
+
+
+def normalize_frames_to_viewport(
+    frames: List[Dict[str, Optional[np.ndarray]]], pad: float = 0.12
+) -> List[Dict[str, Any]]:
+    """Center and aspect-preserve-scale all 2D (x, y) landmarks across frames into [pad .. 1-pad]."""
+    pts_all = []
+    for fr in frames:
+        if fr["a"] is not None:
+            pts_all.append(fr["a"][:, :2])
+        if fr.get("b") is not None:
+            pts_all.append(fr["b"][:, :2])
+    if not pts_all:
+        return []
+    cat = np.vstack(pts_all)
+    min_xy = cat.min(axis=0)
+    max_xy = cat.max(axis=0)
+    span = float(max(max_xy[0] - min_xy[0], max_xy[1] - min_xy[1], 1e-4))
+    cx = float((min_xy[0] + max_xy[0]) * 0.5)
+    cy = float((min_xy[1] + max_xy[1]) * 0.5)
+    scale = (1.0 - 2.0 * pad) / span
+
+    def _norm(arr: np.ndarray) -> List[List[float]]:
+        nx = (arr[:, 0] - cx) * scale + 0.5
+        ny = (arr[:, 1] - cy) * scale + 0.5
+        return [[round(float(x), 3), round(float(y), 3)] for x, y in zip(nx, ny)]
+
+    out: List[Dict[str, Any]] = []
+    for fr in frames:
+        item: Dict[str, Any] = {"a": _norm(fr["a"])}
+        if fr.get("b") is not None:
+            item["b"] = _norm(fr["b"])
+        out.append(item)
+    return out
+
+
+def resample_skeleton_frames(
+    frames: List[Dict[str, Optional[np.ndarray]]], target: int = 12
+) -> List[Dict[str, Optional[np.ndarray]]]:
+    n = len(frames)
+    if n == 0:
+        return []
+    if n == 1:
+        return [frames[0]]
+    idxs = np.linspace(0, n - 1, target)
+    out: List[Dict[str, Optional[np.ndarray]]] = []
+    for pos in idxs:
+        i0 = int(np.floor(pos))
+        i1 = min(n - 1, i0 + 1)
+        w = float(pos - i0)
+        a0, a1 = frames[i0]["a"], frames[i1]["a"]
+        a = a0 * (1.0 - w) + a1 * w
+        b0, b1 = frames[i0].get("b"), frames[i1].get("b")
+        if b0 is not None and b1 is not None:
+            b = b0 * (1.0 - w) + b1 * w
+        else:
+            b = b0 if w < 0.5 else b1
+        out.append({"a": a, "b": b})
+    return out
+
+
+def export_asl_static_demos() -> Dict[str, Any]:
+    root = os.path.join(ML_ROOT, "data", "raw", "asl_now")
+    demos: Dict[str, Any] = {}
+    for letter in sorted("ABCDEFGHIKLMNOPQRSTUVWXY"):
+        files = sorted(glob.glob(os.path.join(root, letter, "*.json")))
+        vecs = []
+        raw_pts = []
+        for fp in files:
+            try:
+                raw = json.load(open(fp, "r", encoding="utf-8"))
+                if not isinstance(raw, list) or len(raw) != 21:
+                    continue
+                pts = np.array([[float(p["x"]), float(p["y"]), float(p["z"])] for p in raw], dtype=np.float64)
+                if not np.isfinite(pts).all():
+                    continue
+                # Prefer upright right-hand-like framing (wrist lower than middle finger MCP, or canonical medoid)
+                vecs.append(landmarks_v1(pts, "Right"))
+                raw_pts.append(pts)
+            except Exception:
+                continue
+        if not vecs:
+            continue
+        mat = np.vstack(vecs)
+        med = np.median(mat, axis=0)
+        best_i = int(np.argmin(np.linalg.norm(mat - med, axis=1)))
+        norm_frames = normalize_frames_to_viewport([{"a": raw_pts[best_i], "b": None}], pad=0.14)
+        demos[letter] = {
+            "kind": "static",
+            "hands": 1,
+            "durationMs": 0,
+            "frames": norm_frames,
+            "source": "ASL-Now (MIT)",
+        }
+    return demos
+
+
+def extract_transactional_demo(label: str, data_dir: str) -> Optional[Dict[str, Any]]:
+    inv = {v: k for k, v in TRANSACTIONAL_WORD_MAP.items()}
+    folder = inv.get(label)
+    if not folder:
+        return None
+    files = sorted(glob.glob(os.path.join(data_dir, folder, "*.npy")))
+    candidates = []
+    for fp in files:
+        arr = np.load(fp, allow_pickle=True)
+        if arr.ndim != 2 or arr.shape[1] != 225:
+            continue
+        timed = npy_to_timed_vectors(arr, fps=25.0)
+        seg = segment_clip(timed)
+        if seg is None:
+            continue
+        seq_vec = sequence_v1(seg[0], seg[1], target_frames=12)
+        if seq_vec is None:
+            continue
+        candidates.append((fp, seq_vec, seg[1]))
+    if not candidates:
+        return None
+    mat = np.vstack([c[1] for c in candidates])
+    med = np.median(mat, axis=0)
+    best_i = int(np.argmin(np.linalg.norm(mat - med, axis=1)))
+    best_fp, _, best_dur = candidates[best_i]
+
+    arr = np.load(best_fp, allow_pickle=True)
+    skel_frames: List[Dict[str, Optional[np.ndarray]]] = []
+    for i in range(arr.shape[0]):
+        lh = arr[i, 99:162].reshape(21, 3)
+        rh = arr[i, 162:225].reshape(21, 3)
+        has_l = np.abs(lh).sum() > 1e-6 and np.isfinite(lh).all()
+        has_r = np.abs(rh).sum() > 1e-6 and np.isfinite(rh).all()
+        if has_r and has_l:
+            skel_frames.append({"a": rh, "b": lh})
+        elif has_r:
+            skel_frames.append({"a": rh, "b": None})
+        elif has_l:
+            skel_frames.append({"a": lh, "b": None})
+    if len(skel_frames) < 2:
+        return None
+
+    # Trim leading/trailing static idle padding slightly so animation loops smoothly on active gesture
+    n = len(skel_frames)
+    trim = max(0, int(n * 0.08))
+    active = skel_frames[trim : n - trim] if n - 2 * trim >= 6 else skel_frames
+    sampled = resample_skeleton_frames(active, target=12)
+    two_hand_ratio = sum(1 for f in sampled if f.get("b") is not None) / len(sampled)
+    if two_hand_ratio < 0.35:
+        for f in sampled:
+            f["b"] = None
+    hands = 2 if two_hand_ratio >= 0.35 else 1
+    return {
+        "kind": "dynamic",
+        "hands": hands,
+        "durationMs": int(round(max(900, min(2200, best_dur)))),
+        "frames": normalize_frames_to_viewport(sampled, pad=0.11),
+        "source": "Transactional FSL (CC BY 4.0)",
+    }
+
+
+def extract_fsl105_demos(needed_labels: List[str]) -> Dict[str, Any]:
+    npz_path = os.path.join(ML_ROOT, "data", "fsl", "fsl105_raw_sequences.npz")
+    clips_dir = os.path.join(ML_ROOT, "data", "raw", "fsl105", "selected_clips")
+    train_csv = os.path.join(ML_ROOT, "data", "raw", "fsl105", "train.csv")
+
+    d105 = np.load(npz_path, allow_pickle=True)
+    train_recs = list(d105["train"])
+
+    # Map source filename -> full local clip path
+    clip_lookup: Dict[str, str] = {}
+    for member, mapped, orig in read_split_csv(train_csv, include_negatives=False):
+        parts = member.split("/")
+        tail2 = "/".join(parts[-2:]) if len(parts) >= 2 else member
+        local_path = os.path.join(clips_dir, tail2.replace("/", os.sep))
+        src_key = f"fsl105:{orig}:{os.path.basename(local_path)}"
+        if os.path.exists(local_path):
+            clip_lookup[src_key] = local_path
+
+    demos: Dict[str, Any] = {}
+    with HandLandmarker(mode="image", num_hands=2) as lm:
+        for lbl in needed_labels:
+            recs = [r for r in train_recs if str(r["label"]) == lbl and str(r["source"]) in clip_lookup]
+            if not recs:
+                continue
+            vecs = [sequence_v1(r["frames"], float(r["duration_ms"]), target_frames=12) for r in recs]
+            valid = [(r, v) for r, v in zip(recs, vecs) if v is not None]
+            if not valid:
+                continue
+            mat = np.vstack([v for _, v in valid])
+            med = np.median(mat, axis=0)
+            best_rec = valid[int(np.argmin(np.linalg.norm(mat - med, axis=1)))][0]
+            vid_path = clip_lookup[str(best_rec["source"])]
+
+            cap = cv2.VideoCapture(vid_path)
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+            stride = max(1, int(round(fps / 15.0)))
+            skel_frames: List[Dict[str, Optional[np.ndarray]]] = []
+            idx = 0
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                if idx % stride == 0:
+                    h, w = frame.shape[:2]
+                    if w > 480:
+                        frame = cv2.resize(frame, (480, int(round(h * 480.0 / w))), interpolation=cv2.INTER_AREA)
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    hands_det = lm.detect(rgb)
+                    if hands_det:
+                        # Primary = Right (or first)
+                        right = [hd.landmarks for hd in hands_det if hd.handedness == "Right"]
+                        left = [hd.landmarks for hd in hands_det if hd.handedness == "Left"]
+                        if right and left:
+                            skel_frames.append({"a": right[0], "b": left[0]})
+                        elif len(hands_det) >= 2:
+                            skel_frames.append({"a": hands_det[0].landmarks, "b": hands_det[1].landmarks})
+                        else:
+                            skel_frames.append({"a": hands_det[0].landmarks, "b": None})
+                idx += 1
+            cap.release()
+            if len(skel_frames) < 2:
+                continue
+
+            sampled = resample_skeleton_frames(skel_frames, target=12)
+            two_hand_ratio = sum(1 for f in sampled if f.get("b") is not None) / len(sampled)
+            if two_hand_ratio < 0.35:
+                for f in sampled:
+                    f["b"] = None
+            hands = 2 if two_hand_ratio >= 0.35 else 1
+            demos[lbl] = {
+                "kind": "dynamic",
+                "hands": hands,
+                "durationMs": int(round(max(1000, min(2000, float(best_rec["duration_ms"]))))),
+                "frames": normalize_frames_to_viewport(sampled, pad=0.11),
+                "source": "FSL-105 (CC BY 4.0)",
+            }
+    return demos
+
+
+def main() -> int:
+    asl_demos = export_asl_static_demos()
+
+    # Determine exact active labels from assets/models/fsl-seq.json
+    fsl_model = json.load(open(os.path.join(REPO_ROOT, "assets", "models", "fsl-seq.json"), "r", encoding="utf-8"))
+    fsl_labels = [l for l in fsl_model.get("labels", []) if not l.startswith("_")]
+
+    tx_dir = find_recorded_data_dir(os.path.join(ML_ROOT, "data", "raw", "transactional_fsl", "extracted"))
+    fsl_demos: Dict[str, Any] = {}
+    need_105: List[str] = []
+    for lbl in fsl_labels:
+        if lbl in PREFER_TRANSACTIONAL and tx_dir:
+            demo = extract_transactional_demo(lbl, tx_dir)
+            if demo is not None:
+                fsl_demos[lbl] = demo
+                continue
+        need_105.append(lbl)
+
+    if need_105:
+        fsl_demos.update(extract_fsl105_demos(need_105))
+
+    payload = {
+        "version": 1,
+        "asl": asl_demos,
+        "fsl": fsl_demos,
+    }
+    out_path = os.path.join(REPO_ROOT, "assets", "demos", "sign-demos.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, separators=(",", ":"))
+
+    size_kib = os.path.getsize(out_path) / 1024.0
+    print(f"Exported {len(asl_demos)} ASL static + {len(fsl_demos)} FSL dynamic demos -> {out_path} ({size_kib:.1f} KiB)")
+    print("FSL demo hands:", {k: v["hands"] for k, v in sorted(fsl_demos.items())})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

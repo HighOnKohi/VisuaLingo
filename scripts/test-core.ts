@@ -256,6 +256,19 @@ assert.equal(
 );
 assert.equal(
   classifyStarterDynamicAsl(
+    makeSeq((u) => [{ landmarks: synthHand(0.5, 0.42 + 0.12 * u, 0.12 + 0.045 * u, true), handedness: 'Right' }]),
+  ).label,
+  'thank-you',
+);
+// Pure upward hand raise must NOT falsely trigger thank-you
+assert.equal(
+  classifyStarterDynamicAsl(
+    makeSeq((u) => [{ landmarks: synthHand(0.5, 0.65 - 0.14 * u, 0.12, true), handedness: 'Right' }]),
+  ).label,
+  null,
+);
+assert.equal(
+  classifyStarterDynamicAsl(
     makeSeq((u) => [{ landmarks: synthHand(0.5, 0.5 + 0.08 * Math.sin(u * Math.PI * 4), 0.12, false), handedness: 'Right' }]),
   ).label,
   'yes',

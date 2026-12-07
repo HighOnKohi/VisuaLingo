@@ -35,7 +35,32 @@ from visualingo_ml.evaluation import evaluate_predictions, format_evaluation_rep
 from visualingo_ml.gru_model import gru_forward, train_seq_gru
 from visualingo_ml.model_io import export_seq_mlp, forward, install, save_model
 from visualingo_ml.seq_training import augment_sequences
-from visualingo_ml.sequence import FRAME_DIM, SEQ_FRAMES, sequence_v1
+from visualingo_ml.sequence import B_PRESENT, FRAME_DIM, SEQ_FRAMES, sequence_v1
+
+# FSL signs legitimately performed either 1-handed or 2-handed (e.g. SALAMAT / MARAMING SALAMAT).
+# Adding 1-hand views on the training split ONLY enables live 1-hand webcam signing without
+# hurting 2-hand accuracy or leaking into validation/test splits.
+ONE_HAND_VARIANT_LABELS = {"thank-you"}
+
+
+def add_one_hand_train_variants(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out = list(records)
+    for rec in records:
+        if str(rec["label"]) not in ONE_HAND_VARIANT_LABELS:
+            continue
+        fr = np.asarray(rec["frames"], dtype=np.float32)
+        if np.mean(fr[:, B_PRESENT] > 0.5) < 0.25:
+            continue
+        fr1 = fr.copy()
+        fr1[:, B_PRESENT:] = 0.0
+        out.append(
+            {
+                **rec,
+                "source": f"{rec['source']}#1h",
+                "frames": fr1,
+            }
+        )
+    return out
 
 # Core Transactional FSL classes included in the unified VisuaLingo FSL dynamic vocabulary
 # (5 overlap with FSL-105 + 5 high-value everyday signs including curriculum 'please')
@@ -308,7 +333,7 @@ def main(argv=None) -> int:
         tx_va = [r for r in tx_splits[1] if r["label"] in COMBINED_TRANSACTIONAL_KEEP]
         tx_te = [r for r in tx_splits[2] if r["label"] in COMBINED_TRANSACTIONAL_KEEP]
 
-        comb_tr = fsl105_splits[0] + tx_tr
+        comb_tr = add_one_hand_train_variants(fsl105_splits[0] + tx_tr)
         comb_va = fsl105_splits[1] + tx_va
         comb_te = fsl105_splits[2] + tx_te
 
