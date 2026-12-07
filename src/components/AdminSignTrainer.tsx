@@ -3,6 +3,7 @@ import { useCameraPermissions } from 'expo-camera';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -517,13 +518,21 @@ export function AdminSignTrainer() {
             <Ionicons name="camera-outline" size={32} color={Palette.blue} />
             <Text style={styles.camGateTitle}>Camera permission required</Text>
             <Text style={styles.camGateSub}>
-              Grant camera access to record hand landmarks on-device. No video leaves your device.
+              {camPerm && !camPerm.canAskAgain
+                ? 'Camera access was denied in device settings. Open App Settings to enable Camera for VisuaLingo.'
+                : 'Grant camera access to record hand landmarks on-device. No video leaves your device.'}
             </Text>
             <ChunkyButton
-              title="Allow Camera"
+              title={camPerm && !camPerm.canAskAgain ? 'Open App Settings' : 'Allow Camera'}
               variant="green"
               compact
-              onPress={requestCamPerm}
+              onPress={() => {
+                if (camPerm && !camPerm.canAskAgain) {
+                  Linking.openSettings().catch(() => {});
+                } else {
+                  requestCamPerm().catch(() => {});
+                }
+              }}
             />
           </View>
         ) : (

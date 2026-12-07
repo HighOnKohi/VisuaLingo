@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCameraPermissions } from 'expo-camera';
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useApp } from '@/context/AppContext';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -79,15 +79,26 @@ export function HandScanner({
 
   // On native, ask for OS camera permission before mounting the DOM WebView.
   if (Platform.OS !== 'web' && !permission?.granted) {
+    const blocked = Boolean(permission && !permission.canAskAgain);
     return (
       <View style={[styles.gate, { height }]}>
         <Ionicons name="camera-outline" size={36} color={Palette.blue} />
         <Text style={styles.gateTitle}>Camera permission needed</Text>
         <Text style={styles.gateBody}>
-          VisuaLingo uses your camera on-device to detect hand landmarks and recognize signs. No video leaves your device.
+          {blocked
+            ? 'Camera access was denied in Android/iOS settings. Open App Settings to enable Camera for VisuaLingo.'
+            : 'VisuaLingo uses your camera on-device to detect hand landmarks and recognize signs. No video leaves your device.'}
         </Text>
-        <Pressable style={styles.gateBtn} onPress={requestPermission}>
-          <Text style={styles.gateBtnText}>Allow camera</Text>
+        <Pressable
+          style={styles.gateBtn}
+          onPress={() => {
+            if (blocked) {
+              Linking.openSettings().catch(() => {});
+            } else {
+              requestPermission().catch(() => {});
+            }
+          }}>
+          <Text style={styles.gateBtnText}>{blocked ? 'Open App Settings' : 'Allow camera'}</Text>
         </Pressable>
       </View>
     );

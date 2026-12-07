@@ -207,6 +207,43 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 
 type CapturePhase = 'idle' | 'countdown' | 'recording' | 'testing';
 
+async function openTrainerCameraStream(facingMode: 'user' | 'environment'): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    const originInfo =
+      typeof window !== 'undefined'
+        ? ` (origin: ${window.location?.origin || 'unknown'}, secure: ${String(window.isSecureContext)})`
+        : '';
+    throw new Error(
+      `Camera access is not available in this browser or context (HTTPS required)${originInfo}.`,
+    );
+  }
+  const attempts: MediaStreamConstraints[] = [
+    {
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      },
+      audio: false,
+    },
+    { video: { facingMode }, audio: false },
+    { video: true, audio: false },
+  ];
+  let lastErr: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastErr = err;
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotFoundError') {
+        throw err;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Unable to open camera stream.');
+}
+
 export default function AdminSignTrainerDom({
   captureMode,
   motion,
@@ -229,6 +266,27 @@ export default function AdminSignTrainerDom({
   const [recBanner, setRecBanner] = useState<string | null>(null);
   const [recTone, setRecTone] = useState<'neutral' | 'ok' | 'warn' | 'rec'>('neutral');
   const [retryKey, setRetryKey] = useState(0);
+
+  // Ensure the native Expo DOM WebView root fills 100% height instead of collapsing to 0px
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !(window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView
+    ) {
+      return;
+    }
+    document.documentElement.style.height = '100%';
+    document.documentElement.style.width = '100%';
+    document.body.style.height = '100%';
+    document.body.style.width = '100%';
+    document.body.style.margin = '0';
+    document.body.style.padding = '0';
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      rootEl.style.height = '100%';
+      rootEl.style.width = '100%';
+    }
+  }, []);
 
   // ---------------- Video-clip extractor state ----------------
   const clipVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -437,18 +495,7 @@ export default function AdminSignTrainerDom({
       setCamStatus('loading');
       setCamError(null);
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera access is not available in this browser (HTTPS required).');
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode,
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-            frameRate: { ideal: 30, max: 30 },
-          },
-          audio: false,
-        });
+        stream = await openTrainerCameraStream(facingMode);
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -456,7 +503,7 @@ export default function AdminSignTrainerDom({
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
-        await video.play();
+        await video.play().catch(() => {});
 
         const { landmarker, connections } = await getTrainerVideoLandmarker();
         if (cancelled) return;
@@ -685,7 +732,13 @@ export default function AdminSignTrainerDom({
       } catch (err) {
         if (!cancelled) {
           setCamStatus('error');
-          setCamError(err instanceof Error ? err.message : 'Unable to start camera.');
+          const detail =
+            err instanceof Error
+              ? err.name && err.name !== 'Error' && !err.message.includes(err.name)
+                ? `${err.name}: ${err.message || 'Camera initialization failed.'}`
+                : err.message || err.name
+              : String(err || 'Unable to start camera.');
+          setCamError(detail);
         }
       }
     }
@@ -1010,6 +1063,7 @@ export default function AdminSignTrainerDom({
       <div style={styles.stageWrap}>
         <video
           ref={videoRef}
+          autoPlay
           playsInline
           muted
           style={{

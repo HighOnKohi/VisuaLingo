@@ -146,6 +146,43 @@ const STATE_LABELS: Record<EngineState, string> = {
   COOLDOWN: 'Cooldown',
 };
 
+async function openCameraStream(facingMode: 'user' | 'environment'): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    const originInfo =
+      typeof window !== 'undefined'
+        ? ` (origin: ${window.location?.origin || 'unknown'}, secure: ${String(window.isSecureContext)})`
+        : '';
+    throw new Error(
+      `Camera access is not available in this browser or context (HTTPS required)${originInfo}.`,
+    );
+  }
+  const attempts: MediaStreamConstraints[] = [
+    {
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      },
+      audio: false,
+    },
+    { video: { facingMode }, audio: false },
+    { video: true, audio: false },
+  ];
+  let lastErr: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastErr = err;
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotFoundError') {
+        throw err;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Unable to open camera stream.');
+}
+
 export default function HandScannerDom({
   language,
   mode = 'practice',
@@ -178,6 +215,28 @@ export default function HandScannerDom({
     stateLabel: 'Idle',
   });
   const [retryKey, setRetryKey] = useState(0);
+
+  // Ensure the native Expo DOM WebView root fills 100% height instead of collapsing to 0px
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !(window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView
+    ) {
+      return;
+    }
+    document.documentElement.style.height = '100%';
+    document.documentElement.style.width = '100%';
+    document.body.style.height = '100%';
+    document.body.style.width = '100%';
+    document.body.style.margin = '0';
+    document.body.style.padding = '0';
+    document.body.style.overflow = 'hidden';
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      rootEl.style.height = '100%';
+      rootEl.style.width = '100%';
+    }
+  }, []);
 
   // Keep latest props in a ref via useEffect so the rAF loop sees fresh values without restarting.
   const propsRef = useRef({
@@ -274,18 +333,7 @@ export default function HandScannerDom({
       setStatus('loading');
       setErrorMsg(null);
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera access is not available in this browser or context (HTTPS required).');
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode,
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-            frameRate: { ideal: 30, max: 30 },
-          },
-          audio: false,
-        });
+        stream = await openCameraStream(facingMode);
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -294,7 +342,7 @@ export default function HandScannerDom({
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
-        await video.play();
+        await video.play().catch(() => {});
 
         const { landmarker, connections } = await getSharedLandmarker();
         if (cancelled) return;
@@ -628,7 +676,13 @@ export default function HandScannerDom({
       } catch (err) {
         if (!cancelled) {
           setStatus('error');
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to start camera.');
+          const detail =
+            err instanceof Error
+              ? err.name && err.name !== 'Error' && !err.message.includes(err.name)
+                ? `${err.name}: ${err.message || 'Camera initialization failed.'}`
+                : err.message || err.name
+              : String(err || 'Unable to start camera.');
+          setErrorMsg(detail);
         }
       }
     }
@@ -667,6 +721,7 @@ export default function HandScannerDom({
     <div style={styles.root}>
       <video
         ref={videoRef}
+        autoPlay
         playsInline
         muted
         style={{
