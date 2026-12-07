@@ -17,8 +17,9 @@ This guide covers deploying all three pieces of VisuaLingo: **Supabase** (databa
 4. Go to **Project Settings → API** and copy:
    - **Project URL** → `EXPO_PUBLIC_SUPABASE_URL`
    - **Anon / Publishable Key** → `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-5. Configure Auth redirect URLs (**Authentication → URL Configuration**):
-   - Add your Vercel production URL (e.g. `https://visualingo.vercel.app`) and `http://localhost:8081` for local dev.
+5. Configure Auth redirect URLs (**Authentication → URL Configuration**) and branded email templates (**Authentication → Email Templates**):
+   - Add your Vercel production URL (e.g. `https://visualingo.vercel.app/**`), `visualingo://auth-callback`, `visualingo://reset-password`, and `http://localhost:8081/**`.
+   - Paste the VisuaLingo branded HTML email templates from [`docs/EMAIL_TEMPLATES.md`](EMAIL_TEMPLATES.md) (standalone files also in [`supabase/email-templates/`](../supabase/email-templates/)).
 6. Promote your first admin account (after signing up in the app):
    ```sql
    update public.profiles

@@ -6,11 +6,12 @@ import { BrandLogo, Card, Centered, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import { supabase } from '@/lib/supabase';
 
 export default function AuthScreen() {
   const theme = useTheme();
   const { signIn, signUp } = useApp();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,6 +30,35 @@ export default function AuthScreen() {
   const submit = async () => {
     setError(null);
     setNotice(null);
+    if (mode === 'forgot') {
+      if (!email.trim()) {
+        setError('Enter the email address for your account.');
+        return;
+      }
+      if (!supabase) {
+        setError('Supabase is not configured.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const redirectTo =
+          Platform.OS === 'web' && typeof window !== 'undefined'
+            ? `${window.location.origin}/reset-password`
+            : 'visualingo://reset-password';
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo,
+        });
+        if (resetErr) throw resetErr;
+        setNotice('Password reset link sent! Check your inbox to choose a new password.');
+        setMode('signin');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not send password reset email.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (!email.trim() || !password) {
       setError('Enter your email and password.');
       return;
@@ -65,10 +95,16 @@ export default function AuthScreen() {
               <BrandLogo size={68} />
             </View>
             <Text style={[styles.title, { color: theme.text }]}>
-              {mode === 'signin' ? 'Welcome back' : 'Create your account'}
+              {mode === 'signin'
+                ? 'Welcome back'
+                : mode === 'signup'
+                  ? 'Create your account'
+                  : 'Reset your password'}
             </Text>
             <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-              Sync your sign-language streaks and progress across mobile and web.
+              {mode === 'forgot'
+                ? 'Enter your email and we will send you a VisuaLingo password reset link.'
+                : 'Sync your sign-language streaks and progress across mobile and web.'}
             </Text>
 
             {mode === 'signup' && (
@@ -97,32 +133,57 @@ export default function AuthScreen() {
               />
             </View>
 
-            <View style={styles.field}>
-              <Text style={[styles.label, { color: theme.textSecondary }]}>Password</Text>
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                placeholder="At least 6 characters"
-                placeholderTextColor={theme.textSecondary}
-                style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted }]}
-              />
-            </View>
+            {mode !== 'forgot' && (
+              <View style={styles.field}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Password</Text>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry
+                  placeholder="At least 6 characters"
+                  placeholderTextColor={theme.textSecondary}
+                  style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted }]}
+                />
+              </View>
+            )}
 
             {error && <Text style={styles.error}>{error}</Text>}
             {notice && <Text style={styles.notice}>{notice}</Text>}
 
             <ChunkyButton
-              title={busy ? 'Please wait…' : mode === 'signin' ? 'Sign In' : 'Create Account'}
+              title={
+                busy
+                  ? 'Please wait…'
+                  : mode === 'signin'
+                    ? 'Sign In'
+                    : mode === 'signup'
+                      ? 'Create Account'
+                      : 'Send Reset Link'
+              }
               variant="green"
               disabled={busy}
               onPress={submit}
             />
 
+            {mode === 'signin' && (
+              <Pressable
+                onPress={() => {
+                  setMode('forgot');
+                  setError(null);
+                  setNotice(null);
+                }}
+                style={styles.switchBtn}>
+                <Text style={[styles.switchText, { color: theme.textSecondary }]}>
+                  Forgot your password?
+                </Text>
+              </Pressable>
+            )}
+
             <Pressable
               onPress={() => {
                 setMode(mode === 'signin' ? 'signup' : 'signin');
                 setError(null);
+                setNotice(null);
               }}
               style={styles.switchBtn}>
               <Text style={styles.switchText}>
