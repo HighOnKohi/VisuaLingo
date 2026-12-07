@@ -122,6 +122,13 @@ export interface CapturedSignTake {
   source: 'webcam' | 'video';
 }
 
+function isNativeMobileWebView(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView)
+  );
+}
+
 export interface AdminSignTrainerDomProps {
   captureMode: 'webcam' | 'video';
   motion: 'static' | 'dynamic';
@@ -131,6 +138,7 @@ export interface AdminSignTrainerDomProps {
   /** Existing takes so the admin can live-test recognition before publishing. */
   testPrototypes: number[][];
   initialVideoUrl?: string;
+  suspended?: boolean;
   onCaptureTake: (take: CapturedSignTake) => Promise<void>;
   dom?: import('expo/dom').DOMProps;
 }
@@ -207,7 +215,10 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 
 type CapturePhase = 'idle' | 'countdown' | 'recording' | 'testing';
 
-async function openTrainerCameraStream(facingMode: 'user' | 'environment'): Promise<MediaStream> {
+async function openTrainerCameraStream(
+  facingMode: 'user' | 'environment',
+  mobile: boolean,
+): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     const originInfo =
       typeof window !== 'undefined'
@@ -221,8 +232,8 @@ async function openTrainerCameraStream(facingMode: 'user' | 'environment'): Prom
     {
       video: {
         facingMode: { ideal: facingMode },
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: mobile ? 320 : 640 },
+        height: { ideal: mobile ? 240 : 480 },
       },
       audio: false,
     },
@@ -252,6 +263,7 @@ export default function AdminSignTrainerDom({
   targetTakes,
   testPrototypes,
   initialVideoUrl = '',
+  suspended = false,
   onCaptureTake,
 }: AdminSignTrainerDomProps) {
   // ---------------- Webcam state ----------------
@@ -395,7 +407,7 @@ export default function AdminSignTrainerDom({
       durationMs,
       demo,
       source: 'webcam',
-    }).catch(() => {});
+    }).catch(() => { });
   }, [resetRecBuffers]);
 
   const finalizeStaticRecording = useCallback(() => {
@@ -430,7 +442,7 @@ export default function AdminSignTrainerDom({
       durationMs: 1000,
       demo,
       source: 'webcam',
-    }).catch(() => {});
+    }).catch(() => { });
   }, [resetRecBuffers]);
 
   const startCaptureWithCountdown = () => {
@@ -484,18 +496,33 @@ export default function AdminSignTrainerDom({
     setRecTone('neutral');
   };
 
-  // ---------------- Webcam MediaPipe loop (active only in 'webcam' mode) ----------------
+  // ---------------- Webcam MediaPipe loop (active only in 'webcam' mode & when focused) ----------------
   useEffect(() => {
-    if (captureMode !== 'webcam') return;
+    if (captureMode !== 'webcam' || suspended) {
+      const v = videoRef.current;
+      if (v) {
+        v.pause();
+        v.srcObject = null;
+      }
+      return;
+    }
     let cancelled = false;
     let stream: MediaStream | null = null;
     let rafId = 0;
 
+    const mobile = isNativeMobileWebView();
+    const baseInferIntervalMs = mobile ? 66 : 33;
+    const maxOverlayWidth = mobile ? 384 : 640;
+    let inferCanvas: HTMLCanvasElement | null = null;
+    let inferCtx: CanvasRenderingContext2D | null = null;
+
     async function initCamera() {
-      setCamStatus('loading');
+      if (!videoLandmarkerPromise) {
+        setCamStatus('loading');
+      }
       setCamError(null);
       try {
-        stream = await openTrainerCameraStream(facingMode);
+        stream = await openTrainerCameraStream(facingMode, mobile);
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -503,65 +530,105 @@ export default function AdminSignTrainerDom({
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
-        await video.play().catch(() => {});
+        await video.play().catch(() => { });
 
         const { landmarker, connections } = await getTrainerVideoLandmarker();
         if (cancelled) return;
 
         setCamStatus('ready');
+        const cachedCtx = canvasRef.current?.getContext('2d') ?? null;
         let lastVideoTime = -1;
         let lastInferAt = 0;
+        let emaInferMs = 0;
         let lastHandsReported = -1;
         let lastCountdownReported = -1;
 
+        // Batched skeleton renderer: 2 canvas draw calls per hand instead of 42.
         const drawHand = (
           ctx: CanvasRenderingContext2D,
-          canvas: HTMLCanvasElement,
+          w: number,
+          h: number,
           pts: { x: number; y: number; z: number }[],
           stroke: string,
           dot: string,
         ) => {
-          ctx.lineWidth = 3;
+          const lineW = w <= 400 ? 2.5 : 3;
+          const dotR = w <= 400 ? 3.2 : 4;
+          ctx.lineWidth = lineW;
           ctx.strokeStyle = stroke;
-          for (const conn of connections) {
+          ctx.beginPath();
+          for (let i = 0; i < connections.length; i++) {
+            const conn = connections[i];
             const a = pts[conn.start];
             const b = pts[conn.end];
             if (!a || !b) continue;
-            ctx.beginPath();
-            ctx.moveTo(a.x * canvas.width, a.y * canvas.height);
-            ctx.lineTo(b.x * canvas.width, b.y * canvas.height);
-            ctx.stroke();
+            ctx.moveTo(a.x * w, a.y * h);
+            ctx.lineTo(b.x * w, b.y * h);
           }
+          ctx.stroke();
+
           ctx.fillStyle = dot;
-          for (const pt of pts) {
-            ctx.beginPath();
-            ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 4, 0, Math.PI * 2);
-            ctx.fill();
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const px = pts[i].x * w;
+            const py = pts[i].y * h;
+            ctx.moveTo(px + dotR, py);
+            ctx.arc(px, py, dotR, 0, Math.PI * 2);
           }
+          ctx.fill();
         };
 
         const loop = () => {
           if (cancelled) return;
           rafId = requestAnimationFrame(loop);
+          if (typeof document !== 'undefined' && document.hidden) return;
+
           const v = videoRef.current;
           const canvas = canvasRef.current;
-          if (!v || !canvas || v.readyState < 2) return;
-
-          if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
-            canvas.width = v.videoWidth || 640;
-            canvas.height = v.videoHeight || 480;
+          if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
+            return;
           }
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return;
 
           const now = performance.now();
           if (v.currentTime === lastVideoTime) return;
-          if (now - lastInferAt < 33) return;
+          const adaptiveInterval = Math.max(baseInferIntervalMs, emaInferMs * 1.4);
+          if (now - lastInferAt < adaptiveInterval) return;
+
+          const targetW = Math.min(v.videoWidth, maxOverlayWidth);
+          const targetH = Math.max(1, Math.round((targetW * v.videoHeight) / v.videoWidth));
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          const ctx = cachedCtx ?? canvas.getContext('2d');
+          if (!ctx) return;
+
           lastVideoTime = v.currentTime;
           lastInferAt = now;
 
-          // Detect on UNMIRRORED video element
-          const result = landmarker.detectForVideo(v, nextMonotonicTs(now));
+          let detectInput: HTMLVideoElement | HTMLCanvasElement = v;
+          if (mobile && v.videoWidth > 480) {
+            const iw = 320;
+            const ih = Math.max(1, Math.round((iw * v.videoHeight) / v.videoWidth));
+            if (!inferCanvas) {
+              inferCanvas = document.createElement('canvas');
+              inferCtx = inferCanvas.getContext('2d');
+            }
+            if (inferCanvas.width !== iw || inferCanvas.height !== ih) {
+              inferCanvas.width = iw;
+              inferCanvas.height = ih;
+            }
+            if (inferCtx) {
+              inferCtx.drawImage(v, 0, 0, iw, ih);
+              detectInput = inferCanvas;
+            }
+          }
+
+          // Detect on UNMIRRORED frame
+          const inferStart = performance.now();
+          const result = landmarker.detectForVideo(detectInput, nextMonotonicTs(inferStart));
+          const inferMs = performance.now() - inferStart;
+          emaInferMs = emaInferMs === 0 ? inferMs : emaInferMs * 0.75 + inferMs * 0.25;
           const obs = extractObservations(result);
 
           if (obs.length !== lastHandsReported) {
@@ -579,8 +646,8 @@ export default function AdminSignTrainerDom({
                 : s.phase === 'countdown'
                   ? '#FF9600'
                   : '#1CB0F6';
-          if (obs[0]) drawHand(ctx, canvas, obs[0].landmarks, primaryStroke, '#FFFFFF');
-          if (obs[1]) drawHand(ctx, canvas, obs[1].landmarks, '#CE82FF', '#F1E2FF');
+          if (obs[0]) drawHand(ctx, canvas.width, canvas.height, obs[0].landmarks, primaryStroke, '#FFFFFF');
+          if (obs[1]) drawHand(ctx, canvas.width, canvas.height, obs[1].landmarks, '#CE82FF', '#F1E2FF');
 
           // --- Countdown phase ---
           if (s.phase === 'countdown') {
@@ -750,7 +817,7 @@ export default function AdminSignTrainerDom({
       cancelAnimationFrame(rafId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-  }, [captureMode, facingMode, retryKey, finalizeDynamicRecording, finalizeStaticRecording]);
+  }, [captureMode, facingMode, retryKey, suspended, finalizeDynamicRecording, finalizeStaticRecording]);
 
   // ---------------- Video-clip file & URL handlers ----------------
   const handleSelectLocalFile = (e: React.ChangeEvent<HTMLInputElement>) => {

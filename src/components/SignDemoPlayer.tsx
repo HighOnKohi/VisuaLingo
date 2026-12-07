@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import type { SignDemoData, SignDemoFrame } from '@/content/sign-demos';
@@ -121,6 +122,58 @@ function HandSkeletonLayer({ points, size, boneColor, tipColor, jointColor }: Bo
   );
 }
 
+const MotionTrails = React.memo(function MotionTrails({
+  trailA,
+  trailB,
+  size,
+}: {
+  trailA: [number, number][];
+  trailB: [number, number][];
+  size: number;
+}) {
+  return (
+    <>
+      {trailA.map((pt, idx) => {
+        const isStart = idx === 0;
+        const isEnd = idx === trailA.length - 1;
+        const r = isStart || isEnd ? 4 : 2;
+        return (
+          <View
+            key={`ta-${idx}`}
+            style={{
+              position: 'absolute',
+              left: pt[0] * size - r,
+              top: pt[1] * size - r,
+              width: r * 2,
+              height: r * 2,
+              borderRadius: r,
+              backgroundColor: isStart
+                ? '#58CC02'
+                : isEnd
+                  ? '#FF9600'
+                  : 'rgba(28, 176, 246, 0.35)',
+            }}
+          />
+        );
+      })}
+      {trailB.map((pt, idx) => (
+        <View
+          key={`tb-${idx}`}
+          style={{
+            position: 'absolute',
+            left: pt[0] * size - 2,
+            top: pt[1] * size - 2,
+            width: 4,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: 'rgba(206, 130, 255, 0.35)',
+          }}
+        />
+      ))}
+    </>
+  );
+});
+
 export interface SignDemoPlayerProps {
   demo: SignDemoData;
   title?: string;
@@ -132,36 +185,54 @@ export interface SignDemoPlayerProps {
  * Pure React Native offline 21-point animated hand-skeleton sign demonstration player.
  * Works identically on Web, Android, and iOS with zero native SVG/video dependencies.
  */
-export function SignDemoPlayer({ demo, title, size = 210, compact = false }: SignDemoPlayerProps) {
+function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignDemoPlayerProps) {
   const theme = useTheme();
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
   const [playing, setPlaying] = useState(true);
   const [slowMo, setSlowMo] = useState(false);
   const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
 
   const isDynamic = demo.kind === 'dynamic' && demo.frames.length > 1;
   const cycleMs = Math.max(900, demo.durationMs || 1400) * (slowMo ? 2 : 1);
   // Pause briefly at the end of each loop so the start/end handshape is easy to read
   const pauseMs = 450;
+  const shouldAnimate = isDynamic && playing && isFocused && appActive;
 
   useEffect(() => {
-    if (!isDynamic || !playing) return;
+    if (!shouldAnimate) return;
     let last = Date.now();
     let elapsed = 0;
     const total = cycleMs + pauseMs;
+    // 15 fps on native halves Fabric view-diff work while keeping 12-frame demos smooth
+    const tickMs = Platform.OS === 'web' ? 40 : 66;
     const id = setInterval(() => {
       const now = Date.now();
       elapsed = (elapsed + (now - last)) % total;
       last = now;
-      setPhase(Math.min(1, elapsed / cycleMs));
-    }, 33);
+      const next = Math.min(1, elapsed / cycleMs);
+      setPhase((prev) => (prev === next ? prev : next));
+    }, tickMs);
     return () => clearInterval(id);
-  }, [isDynamic, playing, cycleMs, pauseMs, demo]);
+  }, [shouldAnimate, cycleMs, pauseMs, demo]);
 
   const activeFrame = isDynamic ? interpolateFrame(demo.frames, phase) : demo.frames[0];
 
-  // Wrist trajectory dots for dynamic signs
-  const trailA = isDynamic ? demo.frames.map((f) => f.a[0]) : [];
-  const trailB = isDynamic ? demo.frames.filter((f) => f.b).map((f) => f.b![0]) : [];
+  // Wrist trajectory dots for dynamic signs (memoized so trail views never churn per frame)
+  const { trailA, trailB } = useMemo(() => {
+    if (!isDynamic) return { trailA: [] as [number, number][], trailB: [] as [number, number][] };
+    return {
+      trailA: demo.frames.map((f) => f.a[0]),
+      trailB: demo.frames.filter((f) => f.b).map((f) => f.b![0]),
+    };
+  }, [isDynamic, demo]);
 
   return (
     <View
@@ -202,43 +273,7 @@ export function SignDemoPlayer({ demo, title, size = 210, compact = false }: Sig
         <View style={styles.crosshairV} />
 
         {/* Motion trail dots (green = start, orange = end) */}
-        {trailA.map((pt, idx) => {
-          const isStart = idx === 0;
-          const isEnd = idx === trailA.length - 1;
-          const r = isStart || isEnd ? 4 : 2;
-          return (
-            <View
-              key={`ta-${idx}`}
-              style={{
-                position: 'absolute',
-                left: pt[0] * size - r,
-                top: pt[1] * size - r,
-                width: r * 2,
-                height: r * 2,
-                borderRadius: r,
-                backgroundColor: isStart
-                  ? '#58CC02'
-                  : isEnd
-                    ? '#FF9600'
-                    : 'rgba(28, 176, 246, 0.35)',
-              }}
-            />
-          );
-        })}
-        {trailB.map((pt, idx) => (
-          <View
-            key={`tb-${idx}`}
-            style={{
-              position: 'absolute',
-              left: pt[0] * size - 2,
-              top: pt[1] * size - 2,
-              width: 4,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: 'rgba(206, 130, 255, 0.35)',
-            }}
-          />
-        ))}
+        {isDynamic && <MotionTrails trailA={trailA} trailB={trailB} size={size} />}
 
         {/* Secondary hand first (behind primary if overlapping) */}
         {activeFrame?.b && (
@@ -296,6 +331,8 @@ export function SignDemoPlayer({ demo, title, size = 210, compact = false }: Sig
     </View>
   );
 }
+
+export const SignDemoPlayer = React.memo(SignDemoPlayerInner);
 
 const styles = StyleSheet.create({
   wrapper: {

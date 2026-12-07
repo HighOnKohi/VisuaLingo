@@ -31,6 +31,7 @@ function patchDomWebViewKotlin(source) {
         'import android.webkit.WebChromeClient',
         'import android.webkit.WebResourceRequest',
         'import android.webkit.WebResourceResponse',
+        'import android.webkit.WebSettings',
         'import android.webkit.WebViewClient',
         'import androidx.core.content.ContextCompat',
         'import androidx.webkit.WebViewAssetLoader',
@@ -69,11 +70,57 @@ function patchDomWebViewKotlin(source) {
     'resolveSourceUri(source?.uri)?.let { webView.loadUrl(it) }',
   );
 
+  // Guard against spurious WebView reloads when React Native re-applies identical injected scripts.
+  if (out.includes('fun setInjectedJS(script: String?) {')) {
+    out = out.replace(
+      `  fun setInjectedJS(script: String?) {
+    injectedJS = if (!script.isNullOrEmpty()) {
+      "(function() { $script; })();true;"
+    } else {
+      null
+    }
+    needsResetupScripts = true
+  }`,
+      `  fun setInjectedJS(script: String?) {
+    val next = if (!script.isNullOrEmpty()) {
+      "(function() { $script; })();true;"
+    } else {
+      null
+    }
+    if (next == injectedJS) return
+    injectedJS = next
+    needsResetupScripts = true
+  }`,
+    );
+    out = out.replace(
+      `  fun setInjectedJSBeforeContentLoaded(script: String?) {
+    injectedJSBeforeContentLoaded = if (!script.isNullOrEmpty()) {
+      "(function() { $script; })();true;"
+    } else {
+      null
+    }
+    needsResetupScripts = true
+  }`,
+      `  fun setInjectedJSBeforeContentLoaded(script: String?) {
+    val next = if (!script.isNullOrEmpty()) {
+      "(function() { $script; })();true;"
+    } else {
+      null
+    }
+    if (next == injectedJSBeforeContentLoaded) return
+    injectedJSBeforeContentLoaded = next
+    needsResetupScripts = true
+  }`,
+    );
+  }
+
   if (!out.includes('webChromeClient = createWebChromeClient()')) {
     out = out.replace(
       '      webViewClient = createWebViewClient()',
       [
+        '      setLayerType(View.LAYER_TYPE_HARDWARE, null)',
         '      settings.domStorageEnabled = true',
+        '      settings.cacheMode = WebSettings.LOAD_DEFAULT',
         '      settings.mediaPlaybackRequiresUserGesture = false',
         '      webViewClient = createWebViewClient()',
         '      webChromeClient = createWebChromeClient()',

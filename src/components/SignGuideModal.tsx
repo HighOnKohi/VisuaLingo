@@ -40,8 +40,16 @@ export interface SignGuideModalProps {
  * User-facing "What Can I Sign?" guide showing every recognizable sign for the active
  * language & mode with English translation, gloss, Trained AI vs. Starter badge,
  * offline animated 21-point hand-skeleton demo, ASL Lifeprint video, and instructions.
+ *
+ * Short-circuits to `null` when closed so parent camera screens pay zero render,
+ * catalog-building, or demo-animation cost while the modal is hidden.
  */
-export function SignGuideModal({
+export function SignGuideModal(props: SignGuideModalProps) {
+  if (!props.visible) return null;
+  return <SignGuideModalContent {...props} />;
+}
+
+function SignGuideModalContent({
   visible,
   onClose,
   language,

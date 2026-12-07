@@ -119,6 +119,21 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
     setState(getSession(language, next).setMode(next));
   };
 
+  const handleEngineState = (next: EngineTelemetryPayload) => {
+    setTelemetry((prev) => {
+      if (
+        prev.state === next.state &&
+        prev.handCount === next.handCount &&
+        prev.isMoving === next.isMoving &&
+        prev.liveLabel === next.liveLabel &&
+        Math.round(prev.holdProgress * 5) === Math.round(next.holdProgress * 5)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  };
+
   const handleRecognitionEvent = (event: RecognitionEvent) => {
     const next = getSession(language, recMode).pushEvent(event);
     if (next.committed) triggerHaptic();
@@ -235,11 +250,11 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
       <HandScanner
         language={language}
         mode={recMode}
-        paused={paused}
+        paused={paused || guideOpen}
         enableDynamic={recMode !== 'alphabet'}
         height={330}
         onRecognitionEvent={handleRecognitionEvent}
-        onEngineState={setTelemetry}
+        onEngineState={handleEngineState}
       />
 
       {/* Temporal engine status & hold stability bar */}

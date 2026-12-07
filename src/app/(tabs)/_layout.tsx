@@ -11,8 +11,10 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      detachInactiveScreens
       screenOptions={{
         headerShown: false,
+        lazy: true,
         tabBarActiveTintColor: Palette.green,
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: {

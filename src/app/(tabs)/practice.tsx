@@ -183,11 +183,16 @@ export default function PracticeScreen() {
               <HandScanner
                 language={language}
                 targetLabel={target}
+                paused={guideOpen}
                 enableDynamic
                 height={360}
                 onPrediction={(label, confidence) => {
                   if (!label && Date.now() < dynamicHoldUntilRef.current) return;
-                  setDetected({ label, confidence });
+                  setDetected((prev) =>
+                    prev.label === label && Math.abs(prev.confidence - confidence) < 0.05
+                      ? prev
+                      : { label, confidence },
+                  );
                 }}
                 onDynamicResult={(res) => {
                   if (res.label) {

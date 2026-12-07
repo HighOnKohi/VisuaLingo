@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import {
   fetchCustomSigns,
@@ -261,35 +261,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await loadData(language, null, settings.daily_goal_xp, false);
   }, [language, loadData, settings.daily_goal_xp]);
 
-  return (
-    <AppContext.Provider
-      value={{
-        ready,
-        supabaseEnabled: isSupabaseConfigured,
-        session,
-        profile,
-        isAdmin,
-        language,
-        settings,
-        lessons,
-        progress,
-        categories,
-        resources,
-        customSigns,
-        setLanguage,
-        updateSettings,
-        refreshAll,
-        refreshResources,
-        refreshCustomSigns,
-        completeQuiz,
-        signIn,
-        signUp,
-        signOut,
-        resetGuestProgress,
-      }}>
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextValue>(
+    () => ({
+      ready,
+      supabaseEnabled: isSupabaseConfigured,
+      session,
+      profile,
+      isAdmin,
+      language,
+      settings,
+      lessons,
+      progress,
+      categories,
+      resources,
+      customSigns,
+      setLanguage,
+      updateSettings,
+      refreshAll,
+      refreshResources,
+      refreshCustomSigns,
+      completeQuiz,
+      signIn,
+      signUp,
+      signOut,
+      resetGuestProgress,
+    }),
+    [
+      ready,
+      session,
+      profile,
+      isAdmin,
+      language,
+      settings,
+      lessons,
+      progress,
+      categories,
+      resources,
+      customSigns,
+      setLanguage,
+      updateSettings,
+      refreshAll,
+      refreshResources,
+      refreshCustomSigns,
+      completeQuiz,
+      signIn,
+      signUp,
+      signOut,
+      resetGuestProgress,
+    ],
   );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 }
 
 export function useApp(): AppContextValue {

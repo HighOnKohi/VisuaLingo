@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCameraPermissions } from 'expo-camera';
-import React from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useApp } from '@/context/AppContext';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -42,7 +43,19 @@ export interface HandScannerProps {
   onEngineState?: (telemetry: EngineTelemetryPayload) => void;
 }
 
-export function HandScanner({
+// Keep DOM WebView config & component memoized so parent UI updates never re-serialize
+// all props back across the native JNI bridge (`$$props` injection storm).
+const MemoHandScannerDom = React.memo(HandScannerDom);
+
+const SCANNER_DOM_PROPS: import('expo/dom').DOMProps = {
+  scrollEnabled: false,
+  nestedScrollEnabled: false,
+  allowsInlineMediaPlayback: true,
+  mediaPlaybackRequiresUserAction: false,
+  style: { flex: 1, backgroundColor: '#131F24' },
+};
+
+function HandScannerInner({
   language,
   mode = 'practice',
   targetLabel = null,
@@ -61,10 +74,87 @@ export function HandScanner({
 }: HandScannerProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const { customSigns: contextCustomSigns } = useApp();
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Keep latest callback closures in a ref so the DOM WebView always receives stable
+  // function references and only subscribes to callbacks the caller actually passed.
+  const callbacksRef = useRef({
+    onPrediction,
+    onMatch,
+    onReady,
+    onDynamicResult,
+    onHandState,
+    onRecognitionEvent,
+    onEngineState,
+  });
+  useEffect(() => {
+    callbacksRef.current = {
+      onPrediction,
+      onMatch,
+      onReady,
+      onDynamicResult,
+      onHandState,
+      onRecognitionEvent,
+      onEngineState,
+    };
+  }, [
+    onPrediction,
+    onMatch,
+    onReady,
+    onDynamicResult,
+    onHandState,
+    onRecognitionEvent,
+    onEngineState,
+  ]);
+
+  const handlePrediction = useCallback(
+    async (label: string | null, confidence: number, source: 'model' | 'starter') => {
+      callbacksRef.current.onPrediction?.(label, confidence, source);
+    },
+    [],
+  );
+  const handleMatch = useCallback(async (label: string) => {
+    callbacksRef.current.onMatch?.(label);
+  }, []);
+  const handleReady = useCallback(async (source: 'model' | 'starter', labels: string[]) => {
+    callbacksRef.current.onReady?.(source, labels);
+  }, []);
+  const handleDynamicResult = useCallback(async (res: DynamicResultPayload) => {
+    callbacksRef.current.onDynamicResult?.(res);
+  }, []);
+  const handleHandState = useCallback(async (state: HandStatePayload) => {
+    callbacksRef.current.onHandState?.(state);
+  }, []);
+  const handleRecognitionEvent = useCallback(async (ev: RecognitionEvent) => {
+    callbacksRef.current.onRecognitionEvent?.(ev);
+  }, []);
+  const handleEngineState = useCallback(async (telemetry: EngineTelemetryPayload) => {
+    callbacksRef.current.onEngineState?.(telemetry);
+  }, []);
+
+  // Stabilize inline `allowedLabels` arrays passed by lesson/quiz screens.
+  const allowedLabelsKey = allowedLabels ? allowedLabels.join('\u0001') : null;
+  const stableAllowedLabels = useMemo<string[] | null>(
+    () =>
+      allowedLabelsKey === null
+        ? null
+        : allowedLabelsKey.length === 0
+          ? []
+          : allowedLabelsKey.split('\u0001'),
+    [allowedLabelsKey],
+  );
 
   // Pass compact, published custom signs for the active language across the `'use dom'` boundary
   // (omitting visual `demo` frames so native WebView prop serialization stays tiny).
-  const activeCustomSigns = React.useMemo<CustomSign[]>(() => {
+  const activeCustomSigns = useMemo<CustomSign[]>(() => {
     const src = customSignsProp ?? contextCustomSigns;
     return src
       .filter(
@@ -76,6 +166,9 @@ export function HandScanner({
       )
       .map((s) => ({ ...s, demo: null }));
   }, [customSignsProp, contextCustomSigns, language]);
+
+  // Release camera tracks completely when the screen loses focus or the app goes to background.
+  const suspended = !isFocused || !appActive;
 
   // On native, ask for OS camera permission before mounting the DOM WebView.
   if (Platform.OS !== 'web' && !permission?.granted) {
@@ -106,45 +199,29 @@ export function HandScanner({
 
   return (
     <View style={[styles.wrap, { height }]}>
-      <HandScannerDom
+      <MemoHandScannerDom
         language={language}
         mode={mode}
         targetLabel={targetLabel}
-        allowedLabels={allowedLabels}
+        allowedLabels={stableAllowedLabels}
         customSigns={activeCustomSigns}
         paused={paused}
+        suspended={suspended}
         enableDynamic={enableDynamic}
-        onPrediction={async (label, confidence, source) => {
-          onPrediction?.(label, confidence, source);
-        }}
-        onMatch={async (label) => {
-          onMatch?.(label);
-        }}
-        onReady={async (source, labels) => {
-          onReady?.(source, labels);
-        }}
-        onDynamicResult={async (res) => {
-          onDynamicResult?.(res);
-        }}
-        onHandState={async (state) => {
-          onHandState?.(state);
-        }}
-        onRecognitionEvent={async (ev) => {
-          onRecognitionEvent?.(ev);
-        }}
-        onEngineState={async (telemetry) => {
-          onEngineState?.(telemetry);
-        }}
-        dom={{
-          scrollEnabled: false,
-          allowsInlineMediaPlayback: true,
-          mediaPlaybackRequiresUserAction: false,
-          style: { flex: 1, backgroundColor: '#131F24' },
-        }}
+        onPrediction={onPrediction ? handlePrediction : undefined}
+        onMatch={onMatch ? handleMatch : undefined}
+        onReady={onReady ? handleReady : undefined}
+        onDynamicResult={onDynamicResult ? handleDynamicResult : undefined}
+        onHandState={onHandState ? handleHandState : undefined}
+        onRecognitionEvent={onRecognitionEvent ? handleRecognitionEvent : undefined}
+        onEngineState={onEngineState ? handleEngineState : undefined}
+        dom={SCANNER_DOM_PROPS}
       />
     </View>
   );
 }
+
+export const HandScanner = React.memo(HandScannerInner);
 
 const styles = StyleSheet.create({
   wrap: {

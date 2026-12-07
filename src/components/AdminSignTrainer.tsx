@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCameraPermissions } from 'expo-camera';
-import React, { useMemo, useState } from 'react';
+import { useIsFocused } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Linking,
   Platform,
   Pressable,
@@ -36,6 +38,24 @@ import {
   RECOMMENDED_TAKES,
   slugifySign,
 } from '@/recognition/custom-signs';
+
+const MemoAdminSignTrainerDom = React.memo(AdminSignTrainerDom);
+
+const TRAINER_WEBCAM_DOM_PROPS: import('expo/dom').DOMProps = {
+  scrollEnabled: false,
+  nestedScrollEnabled: false,
+  allowsInlineMediaPlayback: true,
+  mediaPlaybackRequiresUserAction: false,
+  style: { flex: 1, backgroundColor: '#131F24' },
+};
+
+const TRAINER_VIDEO_DOM_PROPS: import('expo/dom').DOMProps = {
+  scrollEnabled: true,
+  nestedScrollEnabled: true,
+  allowsInlineMediaPlayback: true,
+  mediaPlaybackRequiresUserAction: false,
+  style: { flex: 1, backgroundColor: '#131F24' },
+};
 
 const CATEGORIES: { id: CustomSignCategory; label: string }[] = [
   { id: 'general', label: 'General' },
@@ -75,6 +95,15 @@ export function AdminSignTrainer() {
   const theme = useTheme();
   const { language: appLanguage, customSigns, refreshCustomSigns } = useApp();
   const [camPerm, requestCamPerm] = useCameraPermissions();
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
 
   // Sign metadata state
   const [editId, setEditId] = useState<string | undefined>(undefined);
@@ -163,7 +192,7 @@ export function AdminSignTrainer() {
     setMotion(next);
   };
 
-  const handleCaptureTake = async (take: CapturedSignTake) => {
+  const handleCaptureTakeLatest = (take: CapturedSignTake) => {
     const expectedDim = motion === 'static' ? CUSTOM_STATIC_DIM : CUSTOM_SEQ_DIM;
     if (take.vector.length !== expectedDim) return;
     setTakes((prev) => [
@@ -180,6 +209,15 @@ export function AdminSignTrainer() {
     setTakeSeq((n) => n + 1);
     setStatusMsg(null);
   };
+
+  const captureHandlerRef = useRef(handleCaptureTakeLatest);
+  useEffect(() => {
+    captureHandlerRef.current = handleCaptureTakeLatest;
+  });
+
+  const handleCaptureTake = useCallback(async (take: CapturedSignTake) => {
+    captureHandlerRef.current(take);
+  }, []);
 
   const removeTake = (id: string) => {
     setTakes((prev) => prev.filter((t) => t.id !== id));
@@ -528,16 +566,16 @@ export function AdminSignTrainer() {
               compact
               onPress={() => {
                 if (camPerm && !camPerm.canAskAgain) {
-                  Linking.openSettings().catch(() => {});
+                  Linking.openSettings().catch(() => { });
                 } else {
-                  requestCamPerm().catch(() => {});
+                  requestCamPerm().catch(() => { });
                 }
               }}
             />
           </View>
         ) : (
           <View style={[styles.trainerWrap, { height: captureMode === 'webcam' ? 420 : 450 }]}>
-            <AdminSignTrainerDom
+            <MemoAdminSignTrainerDom
               captureMode={captureMode}
               motion={motion}
               signLabel={english.trim() || slug || 'New Sign'}
@@ -545,13 +583,9 @@ export function AdminSignTrainer() {
               targetTakes={RECOMMENDED_TAKES}
               testPrototypes={vectors}
               initialVideoUrl={previewUrl.trim()}
+              suspended={!isFocused || !appActive}
               onCaptureTake={handleCaptureTake}
-              dom={{
-                scrollEnabled: captureMode === 'video',
-                allowsInlineMediaPlayback: true,
-                mediaPlaybackRequiresUserAction: false,
-                style: { flex: 1, backgroundColor: '#131F24' },
-              }}
+              dom={captureMode === 'video' ? TRAINER_VIDEO_DOM_PROPS : TRAINER_WEBCAM_DOM_PROPS}
             />
           </View>
         )}
