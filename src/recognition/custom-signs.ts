@@ -46,9 +46,7 @@ let activeCustomSigns: CustomSign[] = [];
 
 export function setActiveCustomSigns(signs: CustomSign[]): void {
   activeCustomSigns = signs.filter(
-    (s) =>
-      Boolean(s && s.slug && (s.language === 'asl' || s.language === 'fsl')) &&
-      Array.isArray(s.prototypes),
+    (s) => Boolean(s && s.slug && s.language === 'fsl') && Array.isArray(s.prototypes),
   );
 }
 

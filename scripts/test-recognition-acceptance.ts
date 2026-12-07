@@ -1,14 +1,17 @@
 /**
- * Repeatable Recognition Acceptance & Benchmark Suite (Phase 7).
+ * Repeatable FSL Recognition Acceptance & Benchmark Suite.
  *
  * Tests all 10 required acceptance scenarios against TemporalRecognitionEngine +
- * SignTranslationSession and measures recognition latency, false-positive rate,
- * stability, and mode isolation.
+ * SignTranslationSession (FSL-only) and verifies bundled FSL static alphabet +
+ * FSL dynamic GRU models, recognition latency, false-positive rate, stability,
+ * and mode isolation.
  *
  * Run: npm run test:recognition
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
+import { join } from 'node:path';
 
 register(
   `data:text/javascript,${encodeURIComponent(`
@@ -30,14 +33,16 @@ register(
   `)}`,
 );
 
+import type { CustomSign } from '../src/lib/types.ts';
 import type { Landmark } from '../src/recognition/recognizer.ts';
 import type { HandObservation } from '../src/recognition/sequence.ts';
 import type { TranslatorMode } from '../src/translation/sign-to-english.ts';
 
-const { ASL_STARTER_DYNAMIC_LABELS, classifyStarterDynamicAsl } = await import(
-  '../src/recognition/dynamic-starter.ts'
-);
+const { CUSTOM_SEQ_FRAMES, matchCustomDynamic } = await import('../src/recognition/custom-signs.ts');
 const { createRecognizer } = await import('../src/recognition/recognizer.ts');
+const { createSequenceRecognizer, frameVectorV1, sequenceV1 } = await import(
+  '../src/recognition/sequence.ts'
+);
 const { TemporalRecognitionEngine } = await import('../src/recognition/temporal-engine.ts');
 const { SignTranslationSession } = await import('../src/translation/sign-to-english.ts');
 
@@ -66,10 +71,8 @@ function makeHand(
     for (let j = 0; j < 4; j++) {
       if (isThumb) {
         if (pose === 'fist-A') {
-          // Thumb resting at side of index (thumbReach > 1.0 palmWidth -> 'A')
           pts[base + j] = { x: wx - (0.38 + j * 0.14) * scale, y: wy - (0.28 + j * 0.08) * scale, z: 0 };
         } else if (ext[0]) {
-          // Thumb extended out wide (thumbReach > 1.35 palmWidth)
           pts[base + j] = { x: wx - (0.45 + j * 0.25) * scale, y: wy - (0.25 + j * 0.15) * scale, z: 0 };
         } else {
           pts[base + j] = { x: wx - 0.1 * scale, y: wy - 0.35 * scale, z: 0 };
@@ -88,25 +91,103 @@ interface SimFrame {
   hands: HandObservation[];
 }
 
-function runScenario(mode: TranslatorMode, frames: SimFrame[], language: 'asl' | 'fsl' = 'asl') {
+function buildDynamicPrototype(frames: SimFrame[]): number[] {
+  const vecs = frames
+    .map((f) => frameVectorV1(f.hands))
+    .filter((v): v is number[] => v !== null);
+  const dur = Math.max(250, frames[frames.length - 1].t - frames[0].t);
+  return sequenceV1(vecs, dur, CUSTOM_SEQ_FRAMES)!;
+}
+
+function makeCustomDynSign(slug: string, english: string, hands: 1 | 2, frames: SimFrame[]): CustomSign {
+  return {
+    id: `test-${slug}`,
+    language: 'fsl',
+    slug,
+    gloss: slug.toUpperCase(),
+    english,
+    category: 'general',
+    motion: 'dynamic',
+    hands,
+    instructions: null,
+    preview_url: null,
+    demo: null,
+    prototypes: [buildDynamicPrototype(frames)],
+    sample_count: 1,
+    consistency_score: 0.99,
+    is_published: true,
+  };
+}
+
+// Reference FSL motion clips for deterministic DTW classification tests
+const REF_HELLO: SimFrame[] = Array.from({ length: 30 }, (_, k) => ({
+  t: k * 33,
+  hands: [
+    {
+      landmarks: makeHand(0.5 + 0.18 * Math.sin((k / 30) * Math.PI * 2), 0.5, 0.12, 'open'),
+      handedness: 'Right',
+    },
+  ],
+}));
+
+const REF_HELP: SimFrame[] = Array.from({ length: 24 }, (_, k) => {
+  const u = k / 24;
+  return {
+    t: k * 33,
+    hands: [
+      { landmarks: makeHand(0.5, 0.65 - 0.22 * u, 0.12, 'fist-A'), handedness: 'Right' },
+      { landmarks: makeHand(0.52, 0.72 - 0.22 * u, 0.12, 'open'), handedness: 'Left' },
+    ],
+  };
+});
+
+const REF_YES: SimFrame[] = Array.from({ length: 28 }, (_, k) => ({
+  t: k * 33,
+  hands: [
+    {
+      landmarks: makeHand(0.5, 0.5 + 0.09 * Math.sin((k / 27) * Math.PI * 4), 0.12, 'fist-A'),
+      handedness: 'Right',
+    },
+  ],
+}));
+
+const REF_PLEASE: SimFrame[] = Array.from({ length: 30 }, (_, k) => {
+  const u = k / 29;
+  return {
+    t: k * 33,
+    hands: [
+      {
+        landmarks: makeHand(
+          0.5 + 0.09 * (1 - Math.cos(u * Math.PI * 2)),
+          0.5 + 0.09 * Math.sin(u * Math.PI * 2),
+          0.12,
+          'open',
+        ),
+        handedness: 'Right',
+      },
+    ],
+  };
+});
+
+const TEST_FSL_DYNAMIC_SIGNS: CustomSign[] = [
+  makeCustomDynSign('hello', 'Hello', 1, REF_HELLO),
+  makeCustomDynSign('help', 'Help', 2, REF_HELP),
+  makeCustomDynSign('yes', 'Yes', 1, REF_YES),
+  makeCustomDynSign('please', 'Please', 1, REF_PLEASE),
+];
+
+function runScenario(mode: TranslatorMode, frames: SimFrame[]) {
   const engine = new TemporalRecognitionEngine({
-    language,
+    language: 'fsl',
     mode,
     staticRecognizer: createRecognizer(null),
-    dynamicClassifier:
-      language === 'asl'
-        ? {
-            source: 'starter',
-            labels: [...ASL_STARTER_DYNAMIC_LABELS],
-            classify: classifyStarterDynamicAsl,
-          }
-        : {
-            source: 'none',
-            labels: [],
-            classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }),
-          },
+    dynamicClassifier: {
+      source: 'model',
+      labels: TEST_FSL_DYNAMIC_SIGNS.map((s) => s.slug),
+      classify: (segment) => matchCustomDynamic(segment, TEST_FSL_DYNAMIC_SIGNS),
+    },
   });
-  const session = new SignTranslationSession(language, { mode });
+  const session = new SignTranslationSession('fsl', { mode });
   let uncertainEvents = 0;
   let totalEvents = 0;
   let firstConfirmMs: number | null = null;
@@ -144,8 +225,8 @@ function check(name: string, fn: () => string) {
   report.push(`  [PASS] ${name}: ${detail}`);
 }
 
-// 1. Static letter in Alphabet Mode
-check('1. Static letter (Alphabet Mode)', () => {
+// 1. Static letter in FSL Alphabet Mode
+check('1. Static letter (FSL Alphabet Mode)', () => {
   const frames: SimFrame[] = Array.from({ length: 40 }, (_, k) => ({
     t: k * 33,
     hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }],
@@ -157,8 +238,8 @@ check('1. Static letter (Alphabet Mode)', () => {
   return `tokens=${JSON.stringify(res.tokens)} confirmAt=${res.firstConfirmMs}ms (${res.msPerFrame.toFixed(3)}ms/f)`;
 });
 
-// 2. Static vocabulary sign in Word Mode (I-LOVE-YOU) — no alphabet leakage
-check('2. Static vocabulary sign (Word Mode)', () => {
+// 2. Static vocabulary sign in FSL Word Mode (I-LOVE-YOU) — no alphabet leakage
+check('2. Static vocabulary sign (FSL Word Mode)', () => {
   const frames: SimFrame[] = Array.from({ length: 45 }, (_, k) => ({
     t: k * 33,
     hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'ily'), handedness: 'Right' }],
@@ -169,8 +250,8 @@ check('2. Static vocabulary sign (Word Mode)', () => {
   return `tokens=${JSON.stringify(res.tokens)} -> "${res.translation.english}"`;
 });
 
-// 3. Dynamic vocabulary signs (1-hand HELLO + 2-hand HELP) — ZERO stray letters!
-check('3. Dynamic vocabulary sign (1-hand HELLO + 2-hand HELP, Word Mode)', () => {
+// 3. Dynamic FSL vocabulary signs (1-hand HELLO + 2-hand HELP) — ZERO stray letters!
+check('3. Dynamic vocabulary sign (1-hand HELLO + 2-hand HELP, FSL Word Mode)', () => {
   const helloFrames: SimFrame[] = Array.from({ length: 95 }, (_, k) => {
     let wx = 0.5;
     if (k >= 25 && k < 55) wx = 0.5 + 0.18 * Math.sin(((k - 25) / 30) * Math.PI * 2);
@@ -178,7 +259,7 @@ check('3. Dynamic vocabulary sign (1-hand HELLO + 2-hand HELP, Word Mode)', () =
   });
   const rHello = runScenario('word', helloFrames);
   assert.deepEqual(rHello.tokens, ['hello']);
-  assert.equal(rHello.translation.english, 'Hello');
+  assert.equal(rHello.translation.english, 'Hello / How are you?');
 
   const helpFrames: SimFrame[] = Array.from({ length: 90 }, (_, k) => {
     const u = k < 24 ? 0 : k < 48 ? (k - 24) / 24 : 1;
@@ -196,11 +277,10 @@ check('3. Dynamic vocabulary sign (1-hand HELLO + 2-hand HELP, Word Mode)', () =
   return `hello=${JSON.stringify(rHello.tokens)} help=${JSON.stringify(rHelp.tokens)} (0 stray letters!)`;
 });
 
-// 4. Multi-sign phrase in Phrase Mode: YES + PLEASE -> "Yes, please." (zero alphabet leakage)
-check('4. Multi-sign phrase (Phrase Mode: YES + PLEASE)', () => {
+// 4. Multi-sign FSL phrase in Phrase Mode: YES + PLEASE -> "Yes, please." (zero alphabet leakage)
+check('4. Multi-sign phrase (FSL Phrase Mode: YES + PLEASE)', () => {
   const frames: SimFrame[] = [];
   let t = 0;
-  // Idle fist -> nod YES (2 cycles) -> rest + cooldown -> circle PLEASE -> rest
   for (let k = 0; k < 180; k++) {
     t = k * 33;
     if (k < 10) {
@@ -210,15 +290,14 @@ check('4. Multi-sign phrase (Phrase Mode: YES + PLEASE)', () => {
       const wy = 0.5 + 0.09 * Math.sin(u * Math.PI * 4);
       frames.push({ t, hands: [{ landmarks: makeHand(0.5, wy, 0.12, 'fist-A'), handedness: 'Right' }] });
     } else if (k < 88) {
-      // Rest + full cooldown between signs
       frames.push({ t, hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'open'), handedness: 'Right' }] });
     } else if (k < 118) {
       const u = (k - 88) / 29;
-      const wx = 0.5 + 0.09 * Math.cos(u * Math.PI * 2.2);
-      const wy = 0.5 + 0.09 * Math.sin(u * Math.PI * 2.2);
+      const wx = 0.5 + 0.09 * (1 - Math.cos(u * Math.PI * 2));
+      const wy = 0.5 + 0.09 * Math.sin(u * Math.PI * 2);
       frames.push({ t, hands: [{ landmarks: makeHand(wx, wy, 0.12, 'open'), handedness: 'Right' }] });
     } else {
-      frames.push({ t, hands: [{ landmarks: makeHand(0.59, 0.5, 0.12, 'open'), handedness: 'Right' }] });
+      frames.push({ t, hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'open'), handedness: 'Right' }] });
     }
   }
   const res = runScenario('phrase', frames);
@@ -253,10 +332,10 @@ check('6. Incomplete gesture (no premature classification)', () => {
   return `tokens=[] uncertainEvents=0`;
 });
 
-// 7. Temporary tracking loss (2-frame & 4-frame dropout mid-wave and mid-hold)
+// 7. Temporary tracking loss (2-frame & 3-frame dropout mid-wave and mid-hold)
 check('7. Temporary tracking loss (bridges dropouts seamlessly)', () => {
   const wave: SimFrame[] = Array.from({ length: 95 }, (_, k) => {
-    if (k === 36 || k === 37 || k === 38) return { t: k * 33, hands: [] }; // 3-frame (99ms) dropout mid-wave
+    if (k === 36 || k === 37 || k === 38) return { t: k * 33, hands: [] };
     let wx = 0.5;
     if (k >= 25 && k < 55) wx = 0.5 + 0.18 * Math.sin(((k - 25) / 30) * Math.PI * 2);
     return { t: k * 33, hands: [{ landmarks: makeHand(wx, 0.5, 0.12, 'open'), handedness: 'Right' }] };
@@ -266,7 +345,7 @@ check('7. Temporary tracking loss (bridges dropouts seamlessly)', () => {
   assert.equal(rDyn.uncertainEvents, 0);
 
   const staticHold: SimFrame[] = Array.from({ length: 42 }, (_, k) => {
-    if (k === 14 || k === 15) return { t: k * 33, hands: [] }; // 2-frame dropout mid-hold
+    if (k === 14 || k === 15) return { t: k * 33, hands: [] };
     return { t: k * 33, hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }] };
   });
   const rStatic = runScenario('alphabet', staticHold);
@@ -274,7 +353,7 @@ check('7. Temporary tracking loss (bridges dropouts seamlessly)', () => {
   return `dynamicWith3FrameDrop=${JSON.stringify(rDyn.tokens)} staticWith2FrameDrop=${JSON.stringify(rStatic.tokens)}`;
 });
 
-// 8. Phrase in Phrase Mode -> ZERO alphabet output even when holding letters A/L
+// 8. Phrase Mode strict isolation -> ZERO alphabet output even when holding letters A/L
 check('8. Phrase Mode strict isolation (no alphabet leakage)', () => {
   const frames: SimFrame[] = Array.from({ length: 60 }, (_, k) => ({
     t: k * 33,
@@ -285,7 +364,7 @@ check('8. Phrase Mode strict isolation (no alphabet leakage)', () => {
   return `held A & L in Phrase Mode -> tokens=[]`;
 });
 
-// 9. Alphabet in Alphabet Mode -> ZERO word/phrase output even when waving HELLO
+// 9. Alphabet Mode strict isolation -> ZERO word/phrase output even when waving HELLO
 check('9. Alphabet Mode strict isolation (no word/phrase leakage)', () => {
   const wave: SimFrame[] = Array.from({ length: 90 }, (_, k) => {
     const wx = k >= 20 && k < 55 ? 0.5 + 0.18 * Math.sin(((k - 20) / 35) * Math.PI * 2) : 0.5;
@@ -297,9 +376,8 @@ check('9. Alphabet Mode strict isolation (no word/phrase leakage)', () => {
   return `waved open hand in Alphabet Mode -> tokens=${JSON.stringify(res.tokens)}`;
 });
 
-// 10. Repeated / sustained sign -> no excessive duplicate output
-check('10. Repeated / held sign (duplicate prevention)', () => {
-  // Hold letter L continuously for 2.6 seconds (80 frames)
+// 10. Repeated / sustained sign + installed FSL trained models health check
+check('10. Repeated sign duplicate prevention & bundled FSL models', () => {
   const held: SimFrame[] = Array.from({ length: 80 }, (_, k) => ({
     t: k * 33,
     hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }],
@@ -308,14 +386,15 @@ check('10. Repeated / held sign (duplicate prevention)', () => {
   assert.deepEqual(rHeld.tokens, ['L']);
   assert.equal(rHeld.totalEvents, 1);
 
-  // FSL separation check: ASL wave in FSL Word Mode must NOT falsely emit ASL 'hello'
-  const fslWave: SimFrame[] = Array.from({ length: 90 }, (_, k) => {
-    const wx = k >= 20 && k < 55 ? 0.5 + 0.18 * Math.sin(((k - 20) / 35) * Math.PI * 2) : 0.5;
-    return { t: k * 33, hands: [{ landmarks: makeHand(wx, 0.5, 0.12, 'open'), handedness: 'Right' }] };
-  });
-  const rFsl = runScenario('word', fslWave, 'fsl');
-  assert.deepEqual(rFsl.tokens, []);
-  return `held 2.6s -> 1 emission; FSL wave isolation -> tokens=[]`;
+  const fslStaticRaw = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'models', 'fsl.json'), 'utf8'));
+  const fslSeqRaw = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'models', 'fsl-seq.json'), 'utf8'));
+  const staticRec = createRecognizer(fslStaticRaw);
+  const seqRec = createSequenceRecognizer(fslSeqRaw);
+  assert.equal(staticRec.source, 'model');
+  assert.equal(seqRec.available, true);
+  assert.equal(seqRec.kind, 'gru');
+
+  return `held 2.6s -> 1 emission; fsl.json=${staticRec.labels.size} labels, fsl-seq.json=${seqRec.labels.size} labels`;
 });
 
 // Performance benchmark: 1000 frames through full TemporalRecognitionEngine
@@ -329,7 +408,7 @@ const perfFrames: SimFrame[] = Array.from({ length: 1000 }, (_, k) => ({
 const perf = runScenario('word', perfFrames);
 const maxEngineFps = Math.round(1000 / Math.max(0.001, perf.msPerFrame));
 
-console.log(`\nRecognition Acceptance Suite: ${passed}/10 passed!`);
+console.log(`\nFSL Recognition Acceptance Suite: ${passed}/10 passed!`);
 for (const line of report) console.log(line);
 console.log(
   `Engine throughput (1000 dual-hand frames): ${perf.msPerFrame.toFixed(3)} ms/frame (~${maxEngineFps} fps ceiling)\n`,

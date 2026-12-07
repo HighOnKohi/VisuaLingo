@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -110,11 +110,7 @@ export default function PracticeScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
-      <TopStatsBar
-        language={language}
-        stats={progress.stats}
-        onLanguagePress={() => router.push('/(tabs)/settings')}
-      />
+      <TopStatsBar language={language} stats={progress.stats} />
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>

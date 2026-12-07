@@ -18,7 +18,6 @@ export type { SignDemoData, SignDemoFrame };
 
 interface SignDemoBundle {
   version: number;
-  asl: Record<string, SignDemoData>;
   fsl: Record<string, SignDemoData>;
 }
 

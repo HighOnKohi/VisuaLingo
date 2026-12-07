@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo, Card, Centered, Chip, ChunkyButton } from '@/components/ui';
@@ -9,7 +9,6 @@ import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import type { SignLanguage } from '@/lib/types';
 
 const GOALS = [10, 20, 30, 50];
 
@@ -22,13 +21,13 @@ export default function SettingsScreen() {
     isAdmin,
     language,
     settings,
-    setLanguage,
     updateSettings,
     signOut,
     resetGuestProgress,
   } = useApp();
 
   const activeGoal = profile?.daily_goal_xp ?? settings.daily_goal_xp;
+  const langInfo = LANGUAGES[language];
 
   const confirmReset = () => {
     Alert.alert(
@@ -55,42 +54,25 @@ export default function SettingsScreen() {
             </View>
           </View>
 
-          {/* Sign Language Selector (ASL / FSL) */}
+          {/* Active Sign Language (FSL) */}
           <Card style={styles.card}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Sign Language</Text>
-            <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-              Choose which sign language curriculum and camera model to learn.
-            </Text>
-            <View style={styles.langList}>
-              {(['asl', 'fsl'] as SignLanguage[]).map((code) => {
-                const info = LANGUAGES[code];
-                const selected = language === code;
-                return (
-                  <Pressable
-                    key={code}
-                    onPress={() => setLanguage(code)}
-                    style={[
-                      styles.langOption,
-                      {
-                        borderColor: selected ? Palette.green : theme.border,
-                        backgroundColor: selected ? 'rgba(88, 204, 2, 0.08)' : theme.card,
-                      },
-                    ]}>
-                    <Text style={styles.langFlag}>{info.flag}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.langName, { color: theme.text }]}>{info.name}</Text>
-                      <Text style={[styles.langShort, { color: theme.textSecondary }]}>
-                        {info.short} lessons &amp; recognizer
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={24}
-                      color={selected ? Palette.green : theme.border}
-                    />
-                  </Pressable>
-                );
-              })}
+            <View
+              style={[
+                styles.langOption,
+                {
+                  borderColor: Palette.green,
+                  backgroundColor: 'rgba(88, 204, 2, 0.08)',
+                },
+              ]}>
+              <Text style={styles.langFlag}>{langInfo.flag}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.langName, { color: theme.text }]}>{langInfo.name}</Text>
+                <Text style={[styles.langShort, { color: theme.textSecondary }]}>
+                  {langInfo.short} lessons, alphabet &amp; on-device recognizer
+                </Text>
+              </View>
+              <Ionicons name="checkmark-circle" size={24} color={Palette.green} />
             </View>
           </Card>
 
@@ -222,7 +204,6 @@ const styles = StyleSheet.create({
   card: { gap: Spacing.md },
   sectionTitle: { fontSize: 16, fontWeight: '800' },
   sectionSub: { fontSize: 13, lineHeight: 19 },
-  langList: { gap: Spacing.sm },
   langOption: {
     flexDirection: 'row',
     alignItems: 'center',

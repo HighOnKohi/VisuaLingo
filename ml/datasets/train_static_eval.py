@@ -74,7 +74,7 @@ def augment_static(X: np.ndarray, y: np.ndarray, copies: int, seed: int = 42) ->
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--csv", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--report-json", help="optional path to write full benchmark JSON")

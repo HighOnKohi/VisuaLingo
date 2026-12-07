@@ -21,7 +21,7 @@ from visualingo_ml.sequence import FRAME_DIM
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--csv", help="training (or full) seq_v1 CSV")
     ap.add_argument("--test-csv", help="optional held-out test seq_v1 CSV (never seen during training)")
     ap.add_argument("--out", help="output JSON path (default models/<language>-seq.json)")

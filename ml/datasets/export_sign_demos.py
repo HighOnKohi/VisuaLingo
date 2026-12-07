@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-"""Export compact 21-landmark hand-skeleton demos for every trained ASL & FSL sign.
+"""Export compact 21-landmark hand-skeleton demos for every trained FSL sign.
 
-Extracts ONE canonical (medoid) landmark pose/trajectory per trained sign directly
-from the verified MIT / CC BY 4.0 datasets already downloaded under `ml/data/raw/`:
-  - ASL static (24 letters A-Y excl. J,Z): `sid220/asl-now-fingerspelling` (MIT)
+Extracts ONE canonical (medoid) landmark pose/trajectory per trained sign from
+the datasets under `ml/data/raw/`:
+  - FSL manual alphabet (24 static letters A-Y excl. J,Z + J/Z motion guides)
   - FSL dynamic (19 signs): `FSL-105` (CC BY 4.0) + `Transactional FSL` (CC BY 4.0)
 
 Output: `<repo>/assets/demos/sign-demos.json` (~70-90 KiB), used offline by
@@ -108,8 +108,8 @@ def resample_skeleton_frames(
     return out
 
 
-def export_asl_static_demos() -> Tuple[Dict[str, Any], Dict[str, np.ndarray]]:
-    root = os.path.join(ML_ROOT, "data", "raw", "asl_now")
+def export_alphabet_static_demos() -> Tuple[Dict[str, Any], Dict[str, np.ndarray]]:
+    root = os.path.join(ML_ROOT, "data", "raw", "alphabet")
     demos: Dict[str, Any] = {}
     raw_medoids: Dict[str, np.ndarray] = {}
     for letter in sorted("ABCDEFGHIKLMNOPQRSTUVWXY"):
@@ -140,7 +140,7 @@ def export_asl_static_demos() -> Tuple[Dict[str, Any], Dict[str, np.ndarray]]:
             "hands": 1,
             "durationMs": 0,
             "frames": norm_frames,
-            "source": "ASL-Now (MIT)",
+            "source": "FSL Manual Alphabet",
         }
     return demos, raw_medoids
 
@@ -162,47 +162,41 @@ def _transform_hand(unit_pts: np.ndarray, wx: float, wy: float, scale: float, fl
     return out
 
 
-def build_shared_extra_demos(
+def build_fsl_extra_demos(
     raw_medoids: Dict[str, np.ndarray],
     number_demos: Dict[str, Any],
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """
-    Build consistent 21-point hand-skeleton demos for:
-      - Shared manual alphabet dynamic letters (J, Z) + numbers (0, 1..9, 10) + I-LOVE-YOU
-      - ASL-only 7 dynamic starter signs (hello, thank-you, please, sorry, yes, help, more)
-    Derived strictly from MIT ASL-Now & CC BY 4.0 Transactional FSL base handshapes.
-    """
-    shared: Dict[str, Any] = {}
-    asl_only: Dict[str, Any] = {}
+) -> Dict[str, Any]:
+    """Build 21-point hand-skeleton demos for FSL dynamic letters (J, Z), numbers (0..10), and I-LOVE-YOU."""
+    extra: Dict[str, Any] = {}
 
-    # Shared numbers 0..9 (1..9 from Transactional FSL CC BY 4.0; 0 = O handshape)
+    # Numbers 0..9 (1..9 from Transactional FSL CC BY 4.0; 0 = O handshape)
     for num, demo in number_demos.items():
-        shared[num] = dict(demo)
+        extra[num] = dict(demo)
     if "O" in raw_medoids:
-        shared["0"] = {
+        extra["0"] = {
             "kind": "static",
             "hands": 1,
             "durationMs": 0,
             "frames": normalize_frames_to_viewport([{"a": raw_medoids["O"], "b": None}], pad=0.14),
-            "source": "Manual Alphabet (ASL-Now MIT)",
+            "source": "FSL Manual Alphabet",
         }
 
-    # Shared 10: thumbs-up (A) with small side-to-side shake
+    # 10: thumbs-up (A) with small side-to-side shake
     if "A" in raw_medoids:
         uA = _center_unit_hand(raw_medoids["A"])
         frames_10 = [
             {"a": _transform_hand(uA, 0.5 + 0.06 * np.sin(t * 2 * np.pi), 0.62, 0.24), "b": None}
             for t in np.linspace(0, 1, 12)
         ]
-        shared["10"] = {
+        extra["10"] = {
             "kind": "dynamic",
             "hands": 1,
             "durationMs": 1000,
             "frames": normalize_frames_to_viewport(frames_10, pad=0.13),
-            "source": "ASL-Now (MIT) + Motion Guide",
+            "source": "FSL Manual Alphabet (Motion Guide)",
         }
 
-    # Shared J (I handshape tracing J curve) and Z (D handshape tracing Z path)
+    # J (I handshape tracing J curve) and Z (D handshape tracing Z path)
     if "I" in raw_medoids:
         uI = _center_unit_hand(raw_medoids["I"])
         j_frames = []
@@ -216,12 +210,12 @@ def build_shared_extra_demos(
                 wx = 0.46 + 0.10 * np.cos(ang)
                 wy = 0.68 + 0.09 * np.sin(ang)
             j_frames.append({"a": _transform_hand(uI, wx, wy, 0.20), "b": None})
-        shared["J"] = {
+        extra["J"] = {
             "kind": "dynamic",
             "hands": 1,
             "durationMs": 1150,
             "frames": normalize_frames_to_viewport(j_frames, pad=0.12),
-            "source": "Manual Alphabet (ASL-Now MIT)",
+            "source": "FSL Manual Alphabet",
         }
 
     if "D" in raw_medoids:
@@ -235,147 +229,29 @@ def build_shared_extra_demos(
             x0, y0 = z_waypoints[si]
             x1, y1 = z_waypoints[si + 1]
             z_frames.append({"a": _transform_hand(uD, x0 + (x1 - x0) * w, y0 + (y1 - y0) * w, 0.19), "b": None})
-        shared["Z"] = {
+        extra["Z"] = {
             "kind": "dynamic",
             "hands": 1,
             "durationMs": 1250,
             "frames": normalize_frames_to_viewport(z_frames, pad=0.12),
-            "source": "Manual Alphabet (ASL-Now MIT)",
+            "source": "FSL Manual Alphabet",
         }
 
-    # Shared I-LOVE-YOU (composite of ASL-Now MIT 'Y' thumb+pinky + 'L' extended index finger)
+    # I-LOVE-YOU (composite of 'Y' thumb+pinky + 'L' extended index finger)
     if "Y" in raw_medoids and "L" in raw_medoids:
         uY = _center_unit_hand(raw_medoids["Y"])
         uL = _center_unit_hand(raw_medoids["L"])
         ily = uY.copy()
-        # Graft index finger segments (5..8) anchored at Y's index MCP (5) so proportions match cleanly
         ily[5:9] = uY[5] + (uL[5:9] - uL[5])
-        shared["i-love-you"] = {
+        extra["i-love-you"] = {
             "kind": "static",
             "hands": 1,
             "durationMs": 0,
             "frames": normalize_frames_to_viewport([{"a": ily, "b": None}], pad=0.14),
-            "source": "ASL-Now (MIT)",
+            "source": "FSL Handshape Guide",
         }
 
-    # --- ASL-only 7 dynamic starter signs (NEVER reused for FSL word signs!) ---
-    if all(k in raw_medoids for k in ("B", "A", "S", "O")):
-        uB = _center_unit_hand(raw_medoids["B"])
-        uA = _center_unit_hand(raw_medoids["A"])
-        uS = _center_unit_hand(raw_medoids["S"])
-        uO = _center_unit_hand(raw_medoids["O"])
-
-        # 1. HELLO: flat open palm moving outward in a smooth salute arc
-        hello_frames = []
-        for t in np.linspace(0, 1, 12):
-            ease = t * t * (3.0 - 2.0 * t)
-            wx = 0.34 + 0.36 * ease
-            wy = 0.56 - 0.06 * np.sin(ease * np.pi)
-            hello_frames.append({"a": _transform_hand(uB, wx, wy, 0.21 + 0.02 * ease), "b": None})
-        asl_only["hello"] = {
-            "kind": "dynamic",
-            "hands": 1,
-            "durationMs": 1100,
-            "frames": normalize_frames_to_viewport(hello_frames, pad=0.12),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 2. THANK-YOU: flat open palm moving forward & slightly downward from chin
-        ty_frames = []
-        for t in np.linspace(0, 1, 12):
-            ease = t * t * (3.0 - 2.0 * t)
-            wx = 0.48 + 0.04 * ease
-            wy = 0.44 + 0.26 * ease
-            ty_frames.append({"a": _transform_hand(uB, wx, wy, 0.18 + 0.07 * ease), "b": None})
-        asl_only["thank-you"] = {
-            "kind": "dynamic",
-            "hands": 1,
-            "durationMs": 1100,
-            "frames": normalize_frames_to_viewport(ty_frames, pad=0.12),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 3. PLEASE: flat open palm circling gently on chest
-        please_frames = []
-        for t in np.linspace(0, 1, 12):
-            ang = t * 2.0 * np.pi
-            wx = 0.50 + 0.14 * np.cos(ang)
-            wy = 0.58 + 0.14 * np.sin(ang)
-            please_frames.append({"a": _transform_hand(uB, wx, wy, 0.20), "b": None})
-        asl_only["please"] = {
-            "kind": "dynamic",
-            "hands": 1,
-            "durationMs": 1300,
-            "frames": normalize_frames_to_viewport(please_frames, pad=0.12),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 4. SORRY: closed A fist circling gently on chest
-        sorry_frames = []
-        for t in np.linspace(0, 1, 12):
-            ang = t * 2.0 * np.pi
-            wx = 0.50 + 0.13 * np.cos(ang)
-            wy = 0.58 + 0.13 * np.sin(ang)
-            sorry_frames.append({"a": _transform_hand(uA, wx, wy, 0.20), "b": None})
-        asl_only["sorry"] = {
-            "kind": "dynamic",
-            "hands": 1,
-            "durationMs": 1300,
-            "frames": normalize_frames_to_viewport(sorry_frames, pad=0.12),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 5. YES: closed S fist nodding up and down twice
-        yes_frames = []
-        for t in np.linspace(0, 1, 12):
-            wy = 0.58 + 0.13 * np.sin(t * 4.0 * np.pi)
-            yes_frames.append({"a": _transform_hand(uS, 0.50, wy, 0.21), "b": None})
-        asl_only["yes"] = {
-            "kind": "dynamic",
-            "hands": 1,
-            "durationMs": 1150,
-            "frames": normalize_frames_to_viewport(yes_frames, pad=0.12),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 6. HELP: 2 hands — A thumbs-up fist resting on open palm, lifting upward together
-        help_frames = []
-        for t in np.linspace(0, 1, 12):
-            ease = t * t * (3.0 - 2.0 * t)
-            wy = 0.72 - 0.26 * ease
-            help_frames.append(
-                {
-                    "a": _transform_hand(uA, 0.52, wy - 0.08, 0.17),
-                    "b": _transform_hand(uB, 0.45, wy + 0.07, 0.17, flip_x=True),
-                }
-            )
-        asl_only["help"] = {
-            "kind": "dynamic",
-            "hands": 2,
-            "durationMs": 1150,
-            "frames": normalize_frames_to_viewport(help_frames, pad=0.11),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-        # 7. MORE: 2 hands — flattened O hands tapping fingertips together twice
-        more_frames = []
-        for t in np.linspace(0, 1, 12):
-            sep = 0.11 + 0.11 * (0.5 + 0.5 * np.cos(t * 4.0 * np.pi))
-            more_frames.append(
-                {
-                    "a": _transform_hand(uO, 0.50 + sep, 0.60, 0.18),
-                    "b": _transform_hand(uO, 0.50 - sep, 0.60, 0.18, flip_x=True),
-                }
-            )
-        asl_only["more"] = {
-            "kind": "dynamic",
-            "hands": 2,
-            "durationMs": 1200,
-            "frames": normalize_frames_to_viewport(more_frames, pad=0.11),
-            "source": "ASL-Now (MIT) + Motion Guide",
-        }
-
-    return shared, asl_only
+    return extra
 
 
 def extract_transactional_demo(label: str, data_dir: str) -> Optional[Dict[str, Any]]:
@@ -563,7 +439,7 @@ def extract_fsl_number_demos(data_dir: str) -> Dict[str, Any]:
 
 
 def main() -> int:
-    asl_static_demos, raw_medoids = export_asl_static_demos()
+    alphabet_demos, raw_medoids = export_alphabet_static_demos()
 
     # Determine exact active labels from assets/models/fsl-seq.json
     fsl_model = json.load(open(os.path.join(REPO_ROOT, "assets", "models", "fsl-seq.json"), "r", encoding="utf-8"))
@@ -571,19 +447,12 @@ def main() -> int:
 
     tx_dir = find_recorded_data_dir(os.path.join(ML_ROOT, "data", "raw", "transactional_fsl", "extracted"))
     number_demos = extract_fsl_number_demos(tx_dir) if tx_dir else {}
-    shared_extra, asl_starter_dyn = build_shared_extra_demos(raw_medoids, number_demos)
+    fsl_extra = build_fsl_extra_demos(raw_medoids, number_demos)
 
-    # Assemble ASL demos (A-Z, 0-10, ILY, + 7 ASL dynamic starter motions)
-    asl_demos: Dict[str, Any] = {}
-    asl_demos.update(asl_static_demos)
-    asl_demos.update(shared_extra)
-    asl_demos.update(asl_starter_dyn)
-
-    # Assemble FSL demos (shared manual alphabet A-Z + 0-10 + ILY + 19 trained FSL dynamic signs)
+    # Assemble FSL demos (manual alphabet A-Z + 0-10 + ILY + 19 trained FSL dynamic signs)
     fsl_demos: Dict[str, Any] = {}
-    for letter, demo in asl_static_demos.items():
-        fsl_demos[letter] = {**demo, "source": "Manual Alphabet (ASL-Now MIT)"}
-    fsl_demos.update(shared_extra)
+    fsl_demos.update(alphabet_demos)
+    fsl_demos.update(fsl_extra)
 
     need_105: List[str] = []
     for lbl in fsl_labels:
@@ -599,7 +468,6 @@ def main() -> int:
 
     payload = {
         "version": 2,
-        "asl": asl_demos,
         "fsl": fsl_demos,
     }
     out_path = os.path.join(REPO_ROOT, "assets", "demos", "sign-demos.json")
@@ -608,8 +476,7 @@ def main() -> int:
         json.dump(payload, f, separators=(",", ":"))
 
     size_kib = os.path.getsize(out_path) / 1024.0
-    print(f"Exported {len(asl_demos)} ASL demos + {len(fsl_demos)} FSL demos -> {out_path} ({size_kib:.1f} KiB)")
-    print("ASL keys:", sorted(asl_demos.keys()))
+    print(f"Exported {len(fsl_demos)} FSL demos -> {out_path} ({size_kib:.1f} KiB)")
     print("FSL keys:", sorted(fsl_demos.keys()))
     return 0
 

@@ -1,7 +1,6 @@
 /**
- * Benchmark pure-TypeScript inference latency and validate installed model files
- * (`assets/models/asl.json`, `assets/models/fsl.json`, `assets/models/asl-seq.json`,
- * `assets/models/fsl-seq.json`).
+ * Benchmark pure-TypeScript inference latency and validate installed FSL model files
+ * (`assets/models/fsl.json`, `assets/models/fsl-seq.json`).
  *
  * Run: node --experimental-strip-types scripts/bench-models.ts
  */
@@ -40,7 +39,7 @@ const {
 
 const modelsDir = join(process.cwd(), 'assets', 'models');
 
-for (const name of ['asl.json', 'fsl.json', 'asl-seq.json', 'fsl-seq.json']) {
+for (const name of ['fsl.json', 'fsl-seq.json']) {
   const full = join(modelsDir, name);
   const sizeKib = (statSync(full).size / 1024).toFixed(1);
   const raw = JSON.parse(readFileSync(full, 'utf8'));

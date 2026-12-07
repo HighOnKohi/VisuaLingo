@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Train a seq_v1 dynamic-sign classifier and export visualingo-seq-v1 JSON.
 
-    python train_sequences.py --language asl [--csv data/asl/sequences.csv] [--install]
+    python train_sequences.py --language fsl [--csv data/fsl/sequences.csv] [--install]
 
 Tips
   * Collect a background class named `_none` (random arm movements, scratching,
@@ -26,7 +26,7 @@ from visualingo_ml.seq_training import train_seq_mlp
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--csv", help="input CSV (default data/<language>/sequences.csv)")
     ap.add_argument("--out", help="output JSON (default models/<language>-seq.json)")
     ap.add_argument("--hidden", default="96,48")

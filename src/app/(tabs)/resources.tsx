@@ -157,11 +157,7 @@ export default function ResourcesScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
-      <TopStatsBar
-        language={language}
-        stats={progress.stats}
-        onLanguagePress={() => router.push('/(tabs)/settings')}
-      />
+      <TopStatsBar language={language} stats={progress.stats} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Webcam dynamic-sign sequence collector (1 or 2 hands).
+"""Webcam dynamic-sign sequence collector for FSL (1 or 2 hands).
 
-    python collect_sequences.py --language asl --label hello --samples 30 --source signer1
+    python collect_sequences.py --language fsl --label hello --samples 30 --source signer1
     python collect_sequences.py --language fsl --label kumusta --samples 30 --auto
 
 Modes:
@@ -36,7 +36,7 @@ def draw(frame_bgr, landmarks, color=(0, 255, 0)):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--label", required=True, help="e.g. hello, thank-you, help, _none")
     ap.add_argument("--samples", type=int, default=30, help="number of clips to record")
     ap.add_argument("--source", default="webcam", help="signer/session tag (for --group-by-source)")

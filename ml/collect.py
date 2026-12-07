@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Webcam data collection.
+"""Webcam data collection for Filipino Sign Language (FSL).
 
-    python collect.py --language asl --label A --samples 200
+    python collect.py --language fsl --label A --samples 200
 
 Controls: SPACE start/pause recording, q / ESC quit.
 Features are computed from the UNMIRRORED camera frame; only the preview window
@@ -31,7 +31,7 @@ def draw(frame_bgr, landmarks):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--label", required=True, help="e.g. A, 5, hello")
     ap.add_argument("--samples", type=int, default=200)
     ap.add_argument("--source", default="webcam", help="signer/session tag (for --group-by-source)")

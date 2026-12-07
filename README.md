@@ -15,9 +15,9 @@
   <h3 align="center">VisuaLingo</h3>
 
   <p align="center">
-    <strong>Duolingo-Style Sign Language Learning Application for ASL &amp; FSL</strong>
+    <strong>Duolingo-Style Filipino Sign Language (FSL) Learning Application</strong>
     <br />
-    Learn American Sign Language (ASL) and Filipino Sign Language (FSL) with structured units, on-device MediaPipe hand recognition, interactive quizzes, daily streaks, and an Admin Studio for embeddable learning resources.
+    Learn Filipino Sign Language (FSL) with structured units, on-device MediaPipe hand recognition, interactive quizzes, daily streaks, and an Admin Studio for embeddable learning resources and custom signs.
     <br />
     <a href="docs/ARCHITECTURE.md"><strong>Explore the docs »</strong></a>
     <br />
@@ -71,14 +71,14 @@
 
 ## About The Project
 
-VisuaLingo makes learning **American Sign Language (ASL)** and **Filipino Sign Language (FSL)** interactive and accessible through bite-sized units (**Alphabet**, **Numbers**, **Words**, **Phrases**), real-time camera hand-sign practice, post-lesson quizzes, daily streak tracking, and an instructor-curated library of embedded sign language media.
+VisuaLingo makes learning **Filipino Sign Language (FSL)** interactive and accessible through bite-sized units (**Alphabet**, **Numbers**, **Words**, **Phrases**), real-time camera hand-sign practice, post-lesson quizzes, daily streak tracking, and an instructor-curated library of embedded sign language media.
 
 The repository ships a unified **Expo / React Native** codebase targeting **Web SPA (Vercel)**, **Android**, and **iOS**, backed by **Supabase** (PostgreSQL, Auth, Row Level Security, atomic RPCs) with an automatic **offline Guest Mode** fallback, plus an offline **Python + MediaPipe + scikit-learn** ML training pipeline whose compact JSON models run **100% on-device / in-browser**.
 
 ### Key Capabilities
 
 #### Learner Experience (Android, iOS, Web)
-- **Structured ASL & FSL learning path:** Duolingo-inspired winding lesson path organized across **Alphabet**, **Numbers**, **Words**, and **Phrases** units with category filters, daily XP progress bar, and instant **ASL 🇺🇸 ↔ FSL 🇵🇭** switching in Profile/Settings (swapping curriculum, camera model, and language-scoped resources).
+- **Structured FSL learning path:** Duolingo-inspired winding lesson path organized across **Alphabet**, **Numbers**, **Words**, and **Phrases** units with category filters, daily XP progress bar, and animated 21-point hand skeleton demonstrations.
 - **Interactive sign walkthroughs:** Step-by-step handshape instruction cards (`/lesson/[id]`) with embedded demo media (YouTube, direct videos, GIFs, images) and optional live camera practice right inside the lesson.
 - **On-device camera hand recognition:** Live camera stream (`HandScanner` + `'use dom'` `HandScannerDom`) powered by MediaPipe `HandLandmarker` 21-point skeleton overlay, front/back camera flip, 6-frame majority-vote smoothing (`PredictionSmoother`), 750 ms hold-to-confirm target recognition, and a built-in geometric starter recognizer covering 16+ static handshapes (`A`, `B`, `D`, `F`, `I`, `L`, `S`, `U`, `V`, `W`, `Y`, `1`–`9`, `i-love-you`) before custom models are trained.
 - **Post-lesson quizzes with graceful camera fallback:** Every lesson concludes with an interactive quiz (`/quiz/[id]`, `quiz-engine.ts`) blending multiple-choice questions and live camera *"Sign it!"* challenges—with a one-tap multiple-choice fallback when no camera is available or for motion signs (`recognizable: false` such as `J`, `Z`, and multi-step phrases).
@@ -89,11 +89,11 @@ The repository ships a unified **Expo / React Native** codebase targeting **Web 
 #### Admin Studio & Content Management
 - **RLS-enforced instructor workspace:** Accessible via **Profile → Open Admin Studio** or **Resources → Manage** for accounts with `profiles.is_admin = true`, enforced server-side by PostgreSQL Row Level Security (`public.is_admin()`).
 - **Smart resource ingestion & live embed preview:** Paste any validated `http(s):` URL and let `embeds.ts` auto-detect YouTube (privacy-enhanced `youtube-nocookie.com` embed + auto `hqdefault.jpg` thumbnail), Vimeo, Google Drive (`/view` → `/preview`), direct videos, images, and PDFs—complete with an in-form live embed preview before saving.
-- **Custom categories & rich card customization:** Manage resource categories with custom names, slugs, Ionicons icons, and hex colors; customize resource cards with accent colors, tags, thumbnails, target language (**Both**, **ASL**, or **FSL**), display mode (**Embed** vs. **External Link**), sort order, and featured/draft toggles.
-- **Lesson sign media editor:** Attach demo media links (YouTube clips, videos, GIFs, or diagrams) to individual ASL or FSL lesson signs, refine written handshape instructions, and toggle camera recognizability.
+- **Custom categories & rich card customization:** Manage resource categories with custom names, slugs, Ionicons icons, and hex colors; customize resource cards with accent colors, tags, thumbnails, display mode (**Embed** vs. **External Link**), sort order, and featured/draft toggles.
+- **Lesson sign media editor:** Attach demo media links (YouTube clips, videos, GIFs, or diagrams) to individual FSL lesson signs, refine written handshape instructions, and toggle camera recognizability.
 
 #### Offline Python ML Pipeline & Security
-- **Privacy-first, zero-server inference:** Camera frames never leave the device. Python (`ml/`) is used solely offline to collect webcam landmarks (`collect.py`) or extract image-folder datasets (`extract_from_images.py`), train a compact `scikit-learn` `MLPClassifier` (`train.py`), and bundle a ~150–200 KB `visualingo-mlp-v1` JSON model into `assets/models/{asl,fsl}.json`.
+- **Privacy-first, zero-server inference:** Camera frames never leave the device. Python (`ml/`) is used solely offline to collect webcam landmarks (`collect.py` / `collect_sequences.py`) or extract image/video datasets (`extract_from_images.py` / `extract_sequences_from_videos.py`), train compact static MLP (`train.py`) and dynamic GRU (`train_gru.py`) classifiers, and bundle them into `assets/models/fsl.json` and `assets/models/fsl-seq.json`.
 - **Verified Python ↔ TypeScript parity:** Identical 63-float `landmarks_v1` vectors (handedness-mirrored, wrist-centered, scale-normalized from unmirrored camera frames) and `mlpForward()` inference across `ml/visualingo_ml/` and `src/recognition/recognizer.ts`, verified automatically by `npm run test:core`.
 - **Tamper-resistant Supabase backend:** All 9 PostgreSQL tables enforce RLS; privileged profile columns (`is_admin`, `xp`, `current_streak`, `longest_streak`, `last_active_date`) are protected by the `protect_profile_columns` trigger, and all quiz scoring and streak math execute atomically inside the `SECURITY DEFINER` RPC `public.record_quiz_attempt()`.
 
@@ -139,14 +139,14 @@ The repository ships a unified **Expo / React Native** codebase targeting **Web 
 │   │   └── admin/index.tsx      # Admin Studio (Resources CRUD + preview, Categories CRUD, Lesson Media)
 │   ├── components/              # Duolingo-style UI primitives (ui.tsx) & universal embedder (ResourceEmbed.tsx)
 │   ├── constants/               # Design tokens & adaptive light/dark palette (theme.ts)
-│   ├── content/                 # Single source of truth for ASL & FSL curriculum + default resources (curriculum.ts)
+│   ├── content/                 # Single source of truth for FSL curriculum + default resources (curriculum.ts)
 │   ├── context/                 # Global AppContext (auth, profile, language, lessons, progress, resources)
 │   ├── hooks/                   # Theme hook (use-theme.ts)
 │   ├── lib/                     # Data access & domain logic (supabase.ts, api.ts, local-store.ts, dates.ts, embeds.ts, quiz-engine.ts, types.ts)
-│   └── recognition/             # On-device ML: HandScanner.tsx, HandScannerDom.tsx ('use dom'), models.ts, recognizer.ts
+│   └── recognition/             # On-device ML: HandScanner.tsx, NativeHandScanner.tsx, HandScannerDom.tsx, models.ts, recognizer.ts
 ├── assets/
 │   ├── images/                  # App icon, adaptive Android icons, splash screen, favicon, in-app logo.png
-│   └── models/                  # Bundled visualingo-mlp-v1 JSON models (asl.json, fsl.json)
+│   └── models/                  # Bundled FSL static alphabet MLP (fsl.json) & dynamic GRU (fsl-seq.json) models
 ├── ml/                          # Offline Python + MediaPipe training pipeline
 │   ├── visualingo_ml/           # features.py, landmarker.py, dataset.py, training.py, model_io.py
 │   ├── collect.py               # Webcam landmark collector (mirrored preview, unmirrored features)
@@ -172,7 +172,7 @@ The repository ships a unified **Expo / React Native** codebase targeting **Web 
 - **Node.js 22+** and **npm**
 - **Optional:**
   - A **Supabase** project ([supabase.com](https://supabase.com)) for authentication, cloud progress sync, and Admin Studio *(not required to run in offline Guest Mode)*
-  - **Python 3.10+** for collecting sign landmarks, training custom ASL/FSL models in `ml/`, or running Python ↔ TypeScript parity tests
+  - **Python 3.10+** for collecting sign landmarks, training custom FSL models in `ml/`, or running Python ↔ TypeScript parity tests
   - **Expo Go** or an **EAS development build** for testing camera recognition on physical iOS/Android devices
   - A **Vercel** account for deploying the HTTPS web SPA
 
@@ -216,7 +216,9 @@ Populate `.env` (for local runs) and **Vercel → Project Settings → Environme
 Run these SQL files in order in the **Supabase SQL Editor**:
 1. `supabase/migrations/20261204000000_init.sql` — creates all 9 tables, triggers (`handle_new_user`, `protect_profile_columns`), `is_admin()`, RLS policies, role grants, and the atomic `record_quiz_attempt()` RPC
 2. `supabase/migrations/20261206000000_grants.sql` — idempotent least-privilege `GRANT`s for `anon` and `authenticated` roles *(safe to re-run on existing projects)*
-3. `supabase/seed.sql` — idempotently seeds ASL & FSL lessons, default resource categories, and starter resources *(regenerated from `src/content/curriculum.ts` via `npm run seed:generate`)*
+3. `supabase/migrations/20261207000000_custom_signs.sql` — creates the landmarks-only `public.custom_signs` table and RLS policies
+4. `supabase/migrations/20261208000000_fsl_only.sql` — migrates existing rows/constraints to FSL-only
+5. `supabase/seed.sql` — idempotently seeds FSL lessons and default resource categories *(regenerated from `src/content/curriculum.ts` via `npm run seed:generate`)*
 
 To promote a signed-up account to administrator (unlocking **Admin Studio**):
 ```sql
@@ -235,12 +237,12 @@ where id = (select id from auth.users where email = 'you@example.com');
 
 | Screen / Workspace | Route | Capabilities |
 | --- | --- | --- |
-| **Learn** | `/(tabs)` | Winding Duolingo-style unit path (`Alphabet`, `Numbers`, `Words`, `Phrases`), daily XP progress bar, category filters, and ASL/FSL curriculum progress |
-| **Camera Practice** | `/(tabs)/practice` | Live MediaPipe hand-landmark skeleton overlay with free detection mode and target hold-to-confirm practice |
+| **Learn** | `/(tabs)` | Winding Duolingo-style unit path (`Alphabet`, `Numbers`, `Words`, `Phrases`), daily XP progress bar, category filters, and FSL curriculum progress |
+| **Camera Practice** | `/(tabs)/practice` | Live MediaPipe hand-landmark skeleton overlay with Sign → EN, EN → Sign, and target hold-to-confirm practice |
 | **Lessons & Quizzes** | `/lesson/[id]`, `/quiz/[id]` | Interactive sign instruction cards with embedded demo media, live camera practice, and mixed multiple-choice + *"Sign it!"* quizzes |
 | **Resources** | `/(tabs)/resources`, `/resource/[id]` | Searchable, category-filtered library of embedded YouTube, Vimeo, Drive, video, image, PDF, and article resources |
 | **Progress** | `/(tabs)/progress` | Current & longest streak, total XP, 7-day strip, 12-week activity heatmap, per-unit mastery bars, and quiz attempt history |
-| **Profile & Settings** | `/(tabs)/settings`, `/auth` | Instant **ASL ↔ FSL** switcher, daily XP goal, camera quiz toggle, Supabase Auth modal, and Admin Studio entry |
+| **Profile & Settings** | `/(tabs)/settings`, `/auth` | Active FSL status, daily XP goal, camera quiz toggle, Supabase Auth modal, and Admin Studio entry |
 | **Admin Studio** | `/admin` (`is_admin = true`) | Resources CRUD with live embed preview, custom Categories CRUD, and per-sign Lesson Media editor |
 
 ### Scripts
@@ -260,7 +262,7 @@ where id = (select id from auth.users where email = 'you@example.com');
 
 ### Training Custom ML Models
 
-VisuaLingo ships with a built-in geometric starter recognizer so camera features work immediately. To train and install custom ASL or FSL MLP models (`assets/models/{asl,fsl}.json`) with full Python ↔ TypeScript parity:
+VisuaLingo ships with pre-trained FSL alphabet (`assets/models/fsl.json`) and FSL dynamic (`assets/models/fsl-seq.json`) models plus a built-in geometric starter recognizer. To train and install updated FSL models with full Python ↔ TypeScript parity:
 
 ```bash
 # 1. Set up the offline Python environment
@@ -270,18 +272,17 @@ source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.
 pip install -r requirements.txt
 pytest -q
 
-# 2. Collect webcam landmarks (ASL or FSL; press SPACE to record, Q/ESC to quit)
+# 2. Collect webcam landmarks (FSL; press SPACE to record, Q/ESC to quit)
 python collect.py --language fsl --label A --samples 200
 
-#    Or extract landmarks from an image-folder dataset (e.g. Kaggle ASL Alphabet)
-python extract_from_images.py --language asl --root /path/to/asl_alphabet_train --max-per-class 300
+#    Or extract landmarks from an image-folder dataset
+python extract_from_images.py --language fsl --root /path/to/fsl_alphabet --max-per-class 300
 
-# 3. Train, export, and install into assets/models/<lang>.json
-python train.py --language asl --install
+# 3. Train, export, and install into assets/models/fsl.json
 python train.py --language fsl --install
 
 # 4. Verify pure-NumPy & cross-language Python <-> TypeScript parity
-python predict_check.py --model models/asl.json
+python predict_check.py --model models/fsl.json
 cd ..
 npm run test:core
 ```
@@ -305,14 +306,13 @@ See [`ml/README.md`](ml/README.md) and [`docs/ML_PIPELINE.md`](docs/ML_PIPELINE.
 
 ## Roadmap
 
-- [x] Structured ASL & FSL curriculum across Alphabet, Numbers, Words, and Phrases with single-source seed generation (`src/content/curriculum.ts` → `supabase/seed.sql`)
-- [x] Real-time on-device MediaPipe `HandLandmarker` camera scanner (`'use dom'`) with skeleton overlay, hold-to-confirm matching, and starter heuristic recognizer
+- [x] Structured FSL curriculum across Alphabet, Numbers, Words, and Phrases with single-source seed generation (`src/content/curriculum.ts` → `supabase/seed.sql`)
+- [x] Real-time on-device MediaPipe `HandLandmarker` camera scanner (native Android CameraX + MediaPipe C++ and web/iOS `'use dom'`) with skeleton overlay, hold-to-confirm matching, and trained FSL models
 - [x] Post-lesson quizzes mixing multiple choice and live camera *"Sign it!"* challenges with graceful multiple-choice fallback
 - [x] Timezone-safe daily streaks, 7-day activity strip, 12-week heatmap, unit mastery tracking, and offline Guest Mode via `AsyncStorage`
-- [x] Admin Studio with RLS-protected Resources CRUD, live embed previews, custom Categories, and per-sign Lesson Media editing
-- [x] Offline Python + MediaPipe + scikit-learn training pipeline (`ml/`) with automated Python ↔ TypeScript parity tests (`npm run test:core`)
-- [ ] Pre-trained production ASL & FSL static-handshape models installed in `assets/models/`
-- [ ] Temporal / sequence hand-landmark recognition for motion signs (e.g., `J`, `Z`, and multi-step words & phrases)
+- [x] Admin Studio with RLS-protected Resources CRUD, live embed previews, custom Categories, per-sign Lesson Media editing, and live Admin Sign Trainer
+- [x] Offline Python + MediaPipe + scikit-learn/PyTorch training pipeline (`ml/`) with automated Python ↔ TypeScript parity tests (`npm run test:core`)
+- [x] Pre-trained FSL static alphabet (`assets/models/fsl.json`) and FSL dynamic GRU (`assets/models/fsl-seq.json`) models installed
 - [ ] App Store & Google Play production distribution via Expo EAS
 
 See the [open issues](https://github.com/HighOnKohi/VisuaLingo/issues) for a full list of proposed features and known issues.
@@ -323,7 +323,7 @@ See the [open issues](https://github.com/HighOnKohi/VisuaLingo/issues) for a ful
 
 ## Contributing
 
-Contributions are welcome and help make ASL and FSL sign language learning more accessible. Please follow the guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) (run `npm run typecheck`, `npm run lint`, and `npm run test:core` before opening a PR).
+Contributions are welcome and help make Filipino Sign Language (FSL) learning more accessible. Please follow the guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) (run `npm run typecheck`, `npm run lint`, and `npm run test:core` before opening a PR).
 
 1. Fork the Project
 2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)

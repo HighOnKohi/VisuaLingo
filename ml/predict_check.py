@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Verify an exported visualingo-mlp-v1 OR visualingo-seq-v1 JSON with pure-numpy forward pass.
 
-    python predict_check.py --model models/asl.json [--csv data/asl/landmarks.csv]
-    python predict_check.py --model models/asl-seq.json [--csv data/asl/sequences.csv]
+    python predict_check.py --model models/fsl.json [--csv data/fsl/landmarks.csv]
+    python predict_check.py --model models/fsl-seq.json [--csv data/fsl/sequences.csv]
 
 Prints accuracy, macro F1, per-class precision/recall/F1, background `_none` false-positive
 rate, and top confusion pairs.

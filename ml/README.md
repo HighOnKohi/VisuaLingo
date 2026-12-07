@@ -6,8 +6,8 @@ model. Inference runs in the app (TypeScript): MediaPipe Tasks Vision
 `assets/models/<language>.json`.
 
 Only **static handshapes** (fingerspelling letters, numbers, static word signs)
-are realistic for this single-frame classifier. Signs with motion (e.g. ASL `J`,
-`Z`) will be unreliable.
+are realistic for this single-frame classifier. Signs with motion (e.g. FSL `J`,
+`Z`) use the dynamic sequence model (`fsl-seq.json`) instead.
 
 ## Setup
 
@@ -30,10 +30,10 @@ Uses the MediaPipe **Tasks** API (tested with mediapipe 1.3.0; the legacy
 All rows are appended to `data/<language>/landmarks.csv` with columns
 `label, handedness, f0..f62` (already feature-extracted).
 
-### a) Webcam collection (works for ASL and FSL)
+### a) Webcam collection (FSL)
 
 ```bash
-python collect.py --language asl --label A --samples 200
+python collect.py --language fsl --label A --samples 200
 python collect.py --language fsl --label hello --samples 300
 ```
 
@@ -47,7 +47,7 @@ collect from several people for better generalisation.
 Layout `<root>/<label>/*.jpg`:
 
 ```bash
-python extract_from_images.py --language asl --root ~/datasets/asl_alphabet_train --max-per-class 500
+python extract_from_images.py --language fsl --root ~/datasets/fsl_alphabet --max-per-class 500
 ```
 
 Folders `nothing`, `del`, `space` are skipped by default (`--skip`). Single
@@ -56,30 +56,27 @@ letters are upper-cased, other folder names become lower-case slugs
 
 ### Dataset suggestions
 
-- **ASL**: the Kaggle *"ASL Alphabet"* dataset (search Kaggle for "ASL Alphabet";
-  folder-per-letter layout fits `extract_from_images.py` directly). Its images are
-  very uniform, so mixing in some of your own `collect.py` data helps a lot.
-- **FSL (Filipino Sign Language)**: public datasets are scarce and of uncertain
-  licensing. Recommended: collect your own data with `collect.py` (ideally with
-  Deaf FSL signers / teachers validating the handshapes). If you do find an
-  image-folder dataset, `extract_from_images.py` works the same way.
+- **FSL (Filipino Sign Language)**: use FSL-105 / Transactional FSL datasets for
+  dynamic word signs, or collect your own data with `collect.py` /
+  `collect_sequences.py` (ideally with Deaf FSL signers / teachers validating the
+  handshapes). Image-folder datasets work with `extract_from_images.py`.
 
 ## 2. Train + export
 
 ```bash
-python train.py --language asl            # -> models/asl.json
+python train.py --language fsl            # -> models/fsl.json
 python train.py --language fsl --install  # -> models/fsl.json and ../assets/models/fsl.json
 ```
 
 Options: `--csv`, `--out`, `--hidden 128,64`, `--val-size 0.2`, `--max-iter`,
 `--min-samples 5` (labels with fewer rows are dropped), `--install` (copies the
-JSON to `<repo>/assets/models/<language>.json`, where the app loads it).
+JSON to `<repo>/assets/models/fsl.json`, where the app loads it).
 Prints a classification report on a stratified validation split. Needs ≥ 3 labels.
 
 ## 3. Verify export
 
 ```bash
-python predict_check.py --model models/asl.json   # pure-numpy forward pass over the CSV
+python predict_check.py --model models/fsl.json   # pure-numpy forward pass over the CSV
 ```
 
 ## Feature contract `landmarks_v1`
@@ -99,7 +96,7 @@ Reference implementation: [`visualingo_ml/features.py`](visualingo_ml/features.p
 ```json
 {
   "format": "visualingo-mlp-v1",
-  "language": "asl",
+  "language": "fsl",
   "features": "landmarks_v1",
   "labels": ["A", "B", "..."],
   "layers": [

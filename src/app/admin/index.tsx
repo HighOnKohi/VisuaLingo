@@ -31,7 +31,6 @@ import type {
   Resource,
   ResourceCategory,
   ResourceType,
-  SignLanguage,
 } from '@/lib/types';
 
 type AdminTab = 'signs' | 'resources' | 'categories' | 'lessons';
@@ -76,7 +75,6 @@ export default function AdminScreen() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [resourceType, setResourceType] = useState<ResourceType>('youtube');
   const [displayMode, setDisplayMode] = useState<'embed' | 'link'>('embed');
-  const [resLang, setResLang] = useState<SignLanguage | null>(null);
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [tagsText, setTagsText] = useState('');
   const [accentColor, setAccentColor] = useState<string>(SWATCHES[1]);
@@ -134,7 +132,6 @@ export default function AdminScreen() {
     setCategoryId(categories[0]?.id ?? null);
     setResourceType('youtube');
     setDisplayMode('embed');
-    setResLang(null);
     setThumbnailUrl('');
     setTagsText('');
     setAccentColor(SWATCHES[1]);
@@ -152,7 +149,6 @@ export default function AdminScreen() {
     setCategoryId(r.category_id);
     setResourceType(r.resource_type);
     setDisplayMode(r.display_mode);
-    setResLang(r.language);
     setThumbnailUrl(r.thumbnail_url ?? '');
     setTagsText(r.tags.join(', '));
     setAccentColor(r.accent_color || SWATCHES[1]);
@@ -189,7 +185,7 @@ export default function AdminScreen() {
         category_id: categoryId,
         resource_type: resourceType,
         display_mode: displayMode,
-        language: resLang,
+        language: 'fsl',
         thumbnail_url: thumbnailUrl.trim() || null,
         tags: tagsText
           .split(',')
@@ -370,7 +366,7 @@ export default function AdminScreen() {
               <TextInput
                 value={title}
                 onChangeText={setTitle}
-                placeholder="ASL Fingerspelling Guide"
+                placeholder="FSL Fingerspelling Guide"
                 placeholderTextColor={theme.textSecondary}
                 style={inputStyle}
               />
@@ -432,17 +428,6 @@ export default function AdminScreen() {
                     onPress={() => setResourceType(t)}
                   />
                 ))}
-              </View>
-
-              <Text style={[styles.label, { color: theme.textSecondary }]}>Target Language</Text>
-              <View style={styles.chipWrap}>
-                <Chip
-                  label="Both (ASL & FSL)"
-                  active={resLang === null}
-                  onPress={() => setResLang(null)}
-                />
-                <Chip label="ASL only" active={resLang === 'asl'} onPress={() => setResLang('asl')} />
-                <Chip label="FSL only" active={resLang === 'fsl'} onPress={() => setResLang('fsl')} />
               </View>
 
               <Text style={[styles.label, { color: theme.textSecondary }]}>
@@ -693,7 +678,7 @@ export default function AdminScreen() {
           <Card style={styles.formCard}>
             <Text style={[styles.heading, { color: theme.text }]}>Attach Demo Links to Signs</Text>
             <Text style={[styles.listSub, { color: theme.textSecondary }]}>
-              Switch ASL/FSL in Profile to edit lessons for the other language.
+              Attach verified FSL demo videos or links to any lesson sign.
             </Text>
 
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipWrap}>

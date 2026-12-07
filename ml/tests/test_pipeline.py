@@ -46,14 +46,14 @@ def test_pipeline(tmp_path):
     assert metrics["val_macro_f1"] > 0.9
     assert "per_class" in metrics
 
-    model = export_mlp(clf, "asl", list(clf.classes_), metrics)
-    out = tmp_path / "asl.json"
+    model = export_mlp(clf, "fsl", list(clf.classes_), metrics)
+    out = tmp_path / "fsl.json"
     save_model(model, str(out))
     loaded = load_model(str(out))
 
     assert loaded["format"] == "visualingo-mlp-v1"
     assert loaded["features"] == "landmarks_v1"
-    assert loaded["language"] == "asl"
+    assert loaded["language"] == "fsl"
     assert loaded["labels"] == ["A", "B", "hello"]
     shapes = [(len(l["weights"]), len(l["weights"][0]), len(l["bias"])) for l in loaded["layers"]]
     assert shapes == [(63, 32, 32), (32, 16, 16), (16, 3, 3)]

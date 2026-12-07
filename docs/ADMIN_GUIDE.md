@@ -1,6 +1,6 @@
 # VisuaLingo Admin Studio Guide
 
-Admin Studio lets instructors and content managers upload, categorize, customize, and embed learning resources directly inside the VisuaLingo mobile app and website, as well as attach demo media links to individual ASL and FSL lesson signs.
+Admin Studio lets instructors and content managers upload, categorize, customize, and embed learning resources directly inside the VisuaLingo mobile app and website, as well as attach demo media links to individual FSL lesson signs.
 
 ---
 
@@ -31,15 +31,14 @@ In the **Resources** tab of Admin Studio:
 3. **Choose Display Mode**:
    - **Embed directly in app** — opens inside VisuaLingo's built-in resource viewer (`/resource/[id]`).
    - **Open external link** — opens directly in the system/in-app browser (recommended for websites that block iframe embedding).
-4. **Target Language**: choose **Both (ASL & FSL)**, **ASL only**, or **FSL only**.
-5. **Customize Appearance & Metadata**:
+4. **Customize Appearance & Metadata**:
    - **Accent Color** (card border and category badge color)
    - **Thumbnail URL** (auto-filled for YouTube/images, overridable with any image URL)
    - **Tags** (comma-separated, searchable in the Resources tab)
    - **Order** (lower numbers appear first)
    - **Featured** toggle (pins to the Featured section at the top of Resources)
    - **Published** toggle (turn off to save as an admin-only draft)
-6. **Live Embed Preview**: click **Show live embed preview** before saving to verify how the resource renders in-app.
+5. **Live Embed Preview**: click **Show live embed preview** before saving to verify how the resource renders in-app.
 
 ---
 
@@ -56,8 +55,8 @@ In the **Categories** tab:
 
 In the **Lesson Media** tab:
 
-1. Pick a lesson from the active language (switch between **ASL** and **FSL** in **Profile → Sign Language** to manage the other language's lessons).
-2. Tap the edit icon next to any sign (e.g. *Kumusta / Hello* in FSL or *Thank you* in ASL).
+1. Pick an FSL lesson from the list.
+2. Tap the edit icon next to any sign (e.g. *Kumusta / Hello* or *Salamat / Thank you*).
 3. Paste a **Demo Media URL** (YouTube clip, GIF, video, or reference diagram), refine the written **Instructions**, and toggle whether the sign is **Recognizable by camera model**.
 4. Save — learners immediately see the embedded media inside that lesson card!
 
@@ -65,7 +64,7 @@ In the **Lesson Media** tab:
 
 ## 4. Training & Publishing Custom Signs Live (Zero-Video Privacy Architecture)
 
-In the **Train Signs** tab of Admin Studio, admins can teach VisuaLingo brand-new **ASL** or **FSL** signs directly from the browser or mobile app and roll them out live to every user with **zero app redeployment** and **zero video storage**.
+In the **Train Signs** tab of Admin Studio, admins can teach VisuaLingo brand-new **FSL** signs directly from the browser or mobile app and roll them out live to every user with **zero app redeployment** and **zero video storage**.
 
 ### One-Time Database Setup
 
@@ -73,7 +72,7 @@ Before publishing your first custom sign, run [`supabase/migrations/202612070000
 
 ### Method A — Manual Multi-Take Webcam Trainer (Recommended)
 
-1. Choose the **Language** (**ASL** or **FSL** — strictly separated), **Motion Type** (**Movement** or **Hold Steady**), **English Word/Phrase**, **Category**, and learner **Instructions**.
+1. Choose the **Motion Type** (**Movement** or **Hold Steady**), **English Word/Phrase**, **Category**, and learner **Instructions**.
 2. Optionally paste a **Tutorial Video URL** (e.g., YouTube or direct `.mp4`) so learners can watch an instructor demo in **Sign Guide** and **EN → Sign**.
 3. Select **Webcam (Manual Multi-Take)** and click **Record Take #1 (2s timer)**. The 2-second countdown gives you time to get into starting position; perform the sign cleanly and pause briefly (or press **Stop & Save Take**).
 4. Record **3–5 takes** (varying distance/angle/speed slightly across takes for stronger real-world accuracy).

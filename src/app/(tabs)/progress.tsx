@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -75,11 +74,7 @@ export default function ProgressScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
-      <TopStatsBar
-        language={language}
-        stats={stats}
-        onLanguagePress={() => router.push('/(tabs)/settings')}
-      />
+      <TopStatsBar language={language} stats={stats} />
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>

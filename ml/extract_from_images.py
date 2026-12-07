@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """Build data/<language>/landmarks.csv from an image-folder dataset.
 
-Layout: <root>/<label>/*.jpg|*.png  (e.g. Kaggle "ASL Alphabet" asl_alphabet_train/)
+Layout: <root>/<label>/*.jpg|*.png  (folder-per-class image dataset)
 
-    python extract_from_images.py --language asl --root ~/datasets/asl_alphabet_train --max-per-class 500
+    python extract_from_images.py --language fsl --root ~/datasets/fsl_alphabet --max-per-class 500
 
 Images are treated as UNMIRRORED camera frames. Folders listed in --skip
 (default: nothing, del, space) are ignored. Labels are upper-cased for single
@@ -36,7 +36,7 @@ def normalize_label(name: str, keep_case: bool) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--root", required=True)
     ap.add_argument("--max-per-class", type=int, default=0, help="0 = all")
     ap.add_argument("--out", help="CSV path (default data/<language>/landmarks.csv)")

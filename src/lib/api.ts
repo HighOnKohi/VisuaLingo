@@ -224,7 +224,8 @@ export async function fetchResources(opts: { language?: SignLanguage; includeUnp
     if (error) throw error;
     rows = data as Resource[];
   }
-  return opts.language ? rows.filter((r) => !r.language || r.language === opts.language) : rows;
+  const fslRows = rows.filter((r) => !r.language || r.language === 'fsl');
+  return opts.language ? fslRows.filter((r) => !r.language || r.language === opts.language) : fslRows;
 }
 
 export async function fetchResource(id: string): Promise<Resource | null> {
@@ -314,6 +315,7 @@ export async function fetchCustomSigns(opts: { includeUnpublished?: boolean } = 
     let q = supabase
       .from('custom_signs')
       .select('*')
+      .eq('language', 'fsl')
       .order('updated_at', { ascending: false });
     if (!opts.includeUnpublished) q = q.eq('is_published', true);
     const { data, error } = await q;

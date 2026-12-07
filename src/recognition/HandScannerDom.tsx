@@ -116,7 +116,7 @@ export interface EngineTelemetryPayload {
 }
 
 export interface HandScannerDomProps {
-  language: 'asl' | 'fsl';
+  language: 'fsl';
   mode?: RecognitionMode;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;

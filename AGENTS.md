@@ -1,6 +1,6 @@
 # AGENTS.md — VisuaLingo Project Context
 
-VisuaLingo is a Duolingo-style sign language learning application supporting **American Sign Language (ASL)** and **Filipino Sign Language (FSL)** (user-selectable in Profile/Settings). It runs as a universal **Expo / React Native** mobile app (iOS & Android) plus a **Web SPA deployed to Vercel**, backed by **Supabase** (with an automatic offline guest-mode fallback), and an offline **Python + MediaPipe** ML training pipeline whose models run **on-device / in-browser**.
+VisuaLingo is a Duolingo-style sign language learning application focused on **Filipino Sign Language (FSL)**. It runs as a universal **Expo / React Native** mobile app (iOS & Android) plus a **Web SPA deployed to Vercel**, backed by **Supabase** (with an automatic offline guest-mode fallback), and an offline **Python + MediaPipe** ML training pipeline whose models run **on-device / in-browser**.
 
 Prioritize mobile-first patterns, performance, and cross-platform compatibility (iOS, Android, Web).
 
@@ -35,7 +35,7 @@ src/
       practice.tsx           # Live camera hand-sign playground (free mode + target hold-to-confirm)
       resources.tsx          # Searchable, categorized library of admin-uploaded links/embeds
       progress.tsx           # Streaks, 7-day bar, 12-week heatmap, unit mastery, quiz history
-      settings.tsx           # ASL/FSL switcher, daily XP goal, camera toggle, Auth, Admin entry
+      settings.tsx           # FSL status, daily XP goal, camera toggle, Auth, Admin entry
     lesson/[id].tsx          # Interactive sign walkthrough + embedded media + optional camera practice
     quiz/[id].tsx            # Post-lesson quiz (multiple choice + camera "Sign it!" + MC fallback)
     resource/[id].tsx        # Full in-app embedded resource viewer
@@ -45,7 +45,7 @@ src/
     ui.tsx                   # Duolingo-style UI primitives (ChunkyButton, Card, ProgressBar, Chip, TopStatsBar)
     ResourceEmbed.tsx        # Universal embedder (YouTube, Vimeo, Drive, video, image, PDF, iframe/WebView)
   content/
-    curriculum.ts            # Single source of truth for ASL & FSL lessons + default resource categories
+    curriculum.ts            # Single source of truth for FSL lessons + default resource categories
   context/
     AppContext.tsx           # Global state: auth session, profile, language, lessons, progress, resources
   lib/
@@ -58,11 +58,11 @@ src/
     types.ts                 # Shared domain TypeScript interfaces mirroring Supabase tables
   recognition/
     recognizer.ts            # landmarksV1(), mlpForward(), starter heuristic classifier, PredictionSmoother
-    models.ts                # Static import & cache for assets/models/{asl,fsl}.json
+    models.ts                # Static import & cache for assets/models/fsl.json & fsl-seq.json
     HandScannerDom.tsx       # 'use dom' camera + MediaPipe HandLandmarker + skeleton overlay + hold bar
-    HandScanner.tsx          # Native camera permission gate wrapping HandScannerDom
+    HandScanner.tsx          # Native camera permission gate wrapping NativeHandScanner (Android) / HandScannerDom
 assets/models/
-  asl.json, fsl.json         # Installed visualingo-mlp-v1 JSON models (placeholders until trained)
+  fsl.json, fsl-seq.json     # Installed FSL static alphabet MLP & FSL dynamic GRU models
 ml/
   visualingo_ml/             # Python package: features, landmarker, dataset, training, model_io
   collect.py                 # Webcam landmark collector (mirrored preview, unmirrored features)

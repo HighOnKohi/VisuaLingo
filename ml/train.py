@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Train a landmarks_v1 MLP and export visualingo-mlp-v1 JSON.
 
-    python train.py --language asl [--csv data/asl/landmarks.csv] [--out models/asl.json] [--install]
+    python train.py --language fsl [--csv data/fsl/landmarks.csv] [--out models/fsl.json] [--install]
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from visualingo_ml.training import train_mlp
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--csv", help="input CSV (default data/<language>/landmarks.csv)")
     ap.add_argument("--out", help="output JSON (default models/<language>.json)")
     ap.add_argument("--hidden", default="128,64", help="hidden layer sizes, comma separated")

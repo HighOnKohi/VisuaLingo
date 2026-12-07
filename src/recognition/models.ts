@@ -1,5 +1,3 @@
-import aslSeqModel from '@/assets/models/asl-seq.json';
-import aslModel from '@/assets/models/asl.json';
 import fslSeqModel from '@/assets/models/fsl-seq.json';
 import fslModel from '@/assets/models/fsl.json';
 import type { CustomSign, SignLanguage } from '@/lib/types';
@@ -9,7 +7,6 @@ import {
   matchCustomDynamic,
   matchCustomStatic,
 } from './custom-signs';
-import { ASL_STARTER_DYNAMIC_LABELS, classifyStarterDynamicAsl } from './dynamic-starter';
 import { createRecognizer, isUsableModel, type Recognizer } from './recognizer';
 import {
   createSequenceRecognizer,
@@ -23,12 +20,10 @@ import {
 import type { DynamicClassifierFn } from './temporal-engine';
 
 const RAW_MODELS: Record<SignLanguage, unknown> = {
-  asl: aslModel,
   fsl: fslModel,
 };
 
 const RAW_SEQ_MODELS: Record<SignLanguage, unknown> = {
-  asl: aslSeqModel,
   fsl: fslSeqModel,
 };
 
@@ -112,9 +107,9 @@ export interface DynamicEvaluation {
 }
 
 /**
- * Classify a completed motion segment for the given language.
- * Combines the trained `visualingo-gru-v1`/`visualingo-seq-v1` model (or ASL starter
- * heuristic) with any published admin-trained custom dynamic signs for that language.
+ * Classify a completed motion segment for FSL.
+ * Combines the trained `visualingo-gru-v1`/`visualingo-seq-v1` model with any
+ * published admin-trained custom dynamic signs.
  */
 export function evaluateDynamicSegment(
   language: SignLanguage,
@@ -132,8 +127,6 @@ export function evaluateDynamicSegment(
         : { label: null, confidence: 0, best: null, margin: 0 },
       source: 'model',
     };
-  } else if (language === 'asl') {
-    baseEval = { prediction: classifyStarterDynamicAsl(segment), source: 'starter' };
   } else {
     baseEval = {
       prediction: { label: null, confidence: 0, best: null, margin: 0 },
@@ -194,7 +187,7 @@ export function getDynamicSource(
     (s) => s.motion === 'dynamic',
   );
   if (hasCustomDyn) return 'model';
-  return language === 'asl' ? 'starter' : 'none';
+  return 'none';
 }
 
 export function getDynamicLabels(
@@ -204,9 +197,7 @@ export function getDynamicLabels(
   const seqRec = getSequenceRecognizer(language);
   const baseLabels = seqRec.available
     ? Array.from(seqRec.labels).filter((l) => !l.startsWith('_'))
-    : language === 'asl'
-      ? [...ASL_STARTER_DYNAMIC_LABELS]
-      : [];
+    : [];
   const customLabels = resolveCustomSigns(language, customSigns)
     .filter((s) => s.motion === 'dynamic')
     .map((s) => s.slug);

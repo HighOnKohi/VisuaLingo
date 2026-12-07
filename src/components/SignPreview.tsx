@@ -11,9 +11,9 @@ import type { SignDemoData } from '@/lib/types';
 export interface SignPreviewProps {
   /** Offline 21-point hand-skeleton preview (bundled dataset or admin custom sign). */
   demo?: SignDemoData | null;
-  /** Optional real video / GIF / image tutorial URL (Lifeprint, YouTube, admin media_url, or custom preview_url). */
+  /** Optional real video / GIF / image tutorial URL (YouTube, admin media_url, or custom preview_url). */
   videoUrl?: string | null;
-  /** Optional source reference webpage URL (e.g. Lifeprint page). */
+  /** Optional source reference webpage URL. */
   referenceUrl?: string | null;
   referenceLabel?: string | null;
   /** Display title for the sign. */
@@ -160,11 +160,7 @@ export function SignPreview({
             externalUrl={referenceUrl ?? undefined}
             externalLabel={
               referenceLabel ??
-              (referenceUrl
-                ? referenceUrl.includes('lifeprint.com')
-                  ? 'Full Lifeprint page'
-                  : 'Open tutorial link'
-                : undefined)
+              (referenceUrl ? 'Open tutorial link' : undefined)
             }
             title={title}
             height={videoUrl ? videoHeight : Math.max(videoHeight, 320)}

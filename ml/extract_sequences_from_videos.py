@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-"""Extract seq_v1 dynamic-sign rows from video datasets (e.g., PopSign ASL v1.0, FSL-105).
+"""Extract seq_v1 dynamic-sign rows from FSL video datasets (e.g., FSL-105).
 
 Supports two dataset layouts:
   1. Folder-per-label (<root>/<label>/*.mp4|mov|webm|avi):
-       python extract_sequences_from_videos.py --language asl --root /path/to/popsign_videos --max-per-class 80
+       python extract_sequences_from_videos.py --language fsl --root /path/to/fsl_videos --max-per-class 80
 
   2. CSV manifest (--manifest train.csv --root /path/to/clips --video-col filename --label-col label):
        python extract_sequences_from_videos.py --language fsl --root /path/to/fsl105/clips \\
@@ -98,7 +98,7 @@ def extract_video(path: str, lm: HandLandmarker, frame_stride: int = 1):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--language", required=True, choices=["asl", "fsl"])
+    ap.add_argument("--language", default="fsl", choices=["fsl"])
     ap.add_argument("--root", required=True, help="dataset video directory")
     ap.add_argument("--manifest", help="optional CSV manifest listing video paths and labels")
     ap.add_argument("--video-col", default="video")

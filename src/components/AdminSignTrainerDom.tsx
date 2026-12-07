@@ -745,7 +745,7 @@ export default function AdminSignTrainerDom({
           if (s.phase === 'testing' && s.testPrototypes.length > 0) {
             const syntheticSign: CustomSign = {
               id: 'draft-test',
-              language: 'asl',
+              language: 'fsl',
               slug: s.signLabel || 'draft',
               gloss: (s.signLabel || 'DRAFT').toUpperCase(),
               english: s.signLabel || 'Draft sign',

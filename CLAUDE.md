@@ -5,7 +5,7 @@ Read [`AGENTS.md`](AGENTS.md) first — it is the authoritative context file for
 ## Quick Reference
 
 - **Stack**: Expo SDK 58 (React Native + Web SPA on Vercel), Expo Router (`src/app/`), Supabase (Auth + Postgres + RLS), on-device MediaPipe `HandLandmarker` (`src/recognition/HandScannerDom.tsx`), Python offline ML trainer (`ml/`).
-- **Languages supported**: ASL (`asl`) and FSL (`fsl`), switchable in Profile/Settings.
+- **Language supported**: Filipino Sign Language (`fsl`).
 - **Docs**:
   - Architecture & data flows: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
   - Database schema, RLS & RPC: [`docs/DATABASE.md`](docs/DATABASE.md)

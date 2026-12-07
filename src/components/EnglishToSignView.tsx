@@ -11,7 +11,6 @@ import { getSignDemo } from '@/content/sign-demos';
 import { getSuggestedPhrases } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import type { SignLanguage } from '@/lib/types';
 import { isSignRecognizable } from '@/recognition/models';
 import {
   translateEnglishToSign,
@@ -26,7 +25,7 @@ const AUTOPLAY_INTERVAL_MS = 2800;
 
 export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const theme = useTheme();
-  const { language, setLanguage, lessons, customSigns, isAdmin } = useApp();
+  const { language, lessons, customSigns, isAdmin } = useApp();
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('Hello');
@@ -92,13 +91,6 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
     setAutoPlay(false);
   };
 
-  const handleLanguageSwitch = async (next: SignLanguage) => {
-    if (next === language) return;
-    setAutoPlay(false);
-    setStepIndex(0);
-    await setLanguage(next);
-  };
-
   const handleReplay = () => {
     setStepIndex(0);
     if (result.steps.length > 1) {
@@ -114,19 +106,6 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
           Enter a supported English word or phrase to view verified {LANGUAGES[language].short}{' '}
           demonstrations and step-by-step signing instructions.
         </Text>
-      </View>
-
-      {/* ASL / FSL selector */}
-      <View style={styles.langRow}>
-        {(['asl', 'fsl'] as SignLanguage[]).map((lang) => (
-          <Chip
-            key={lang}
-            label={`${LANGUAGES[lang].flag} ${LANGUAGES[lang].short}`}
-            active={language === lang}
-            color={Palette.green}
-            onPress={() => handleLanguageSwitch(lang)}
-          />
-        ))}
       </View>
 
       {/* Input box */}
@@ -435,7 +414,6 @@ const styles = StyleSheet.create({
   header: { gap: 4 },
   title: { fontSize: 22, fontWeight: '900' },
   subtitle: { fontSize: 13, lineHeight: 19 },
-  langRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
   inputCard: { gap: Spacing.sm },
   inputLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
   inputRow: { position: 'relative', justifyContent: 'center' },

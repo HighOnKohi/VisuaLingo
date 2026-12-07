@@ -95,7 +95,7 @@ function confirmDelete(title: string, message: string, onConfirm: () => void) {
 
 export function AdminSignTrainer() {
   const theme = useTheme();
-  const { language: appLanguage, customSigns, refreshCustomSigns } = useApp();
+  const { customSigns, refreshCustomSigns } = useApp();
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const isFocused = useIsFocused();
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
@@ -109,7 +109,7 @@ export function AdminSignTrainer() {
 
   // Sign metadata state
   const [editId, setEditId] = useState<string | undefined>(undefined);
-  const [signLang, setSignLang] = useState<SignLanguage>(appLanguage);
+  const signLang: SignLanguage = 'fsl';
   const [english, setEnglish] = useState('');
   const [gloss, setGloss] = useState('');
   const [glossTouched, setGlossTouched] = useState(false);
@@ -132,7 +132,6 @@ export function AdminSignTrainer() {
   const [statusMsg, setStatusMsg] = useState<{ text: string; tone: 'ok' | 'err' | 'info' } | null>(
     null,
   );
-  const [listFilter, setListFilter] = useState<'all' | SignLanguage>('all');
 
   const vectors = useMemo(() => takes.map((t) => t.vector), [takes]);
 
@@ -244,7 +243,6 @@ export function AdminSignTrainer() {
 
   const loadForEdit = (sign: CustomSign) => {
     setEditId(sign.id);
-    setSignLang(sign.language);
     setEnglish(sign.english);
     setGloss(sign.gloss);
     setGlossTouched(true);
@@ -343,11 +341,8 @@ export function AdminSignTrainer() {
   };
 
   const filteredSigns = useMemo(
-    () =>
-      listFilter === 'all'
-        ? customSigns
-        : customSigns.filter((s) => s.language === listFilter),
-    [customSigns, listFilter],
+    () => customSigns.filter((s) => s.language === 'fsl'),
+    [customSigns],
   );
 
   const tierColors: Record<typeof consistency.tier, { bg: string; fg: string; label: string }> = {
@@ -408,19 +403,6 @@ export function AdminSignTrainer() {
               <Text style={{ color: Palette.blue, fontWeight: '800', fontSize: 13 }}>New sign</Text>
             </Pressable>
           )}
-        </View>
-
-        <Text style={[styles.label, { color: theme.textSecondary }]}>LANGUAGE</Text>
-        <View style={styles.chipRow}>
-          {(['asl', 'fsl'] as SignLanguage[]).map((lang) => (
-            <Chip
-              key={lang}
-              label={`${LANGUAGES[lang].flag} ${LANGUAGES[lang].short}`}
-              active={signLang === lang}
-              color={Palette.green}
-              onPress={() => setSignLang(lang)}
-            />
-          ))}
         </View>
 
         <Text style={[styles.label, { color: theme.textSecondary }]}>SIGN MOTION TYPE</Text>
@@ -795,19 +777,8 @@ export function AdminSignTrainer() {
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <Text style={[styles.heading, { color: theme.text }]}>
-            Saved Custom Signs ({customSigns.length})
+            Saved FSL Custom Signs ({filteredSigns.length})
           </Text>
-          <View style={styles.chipRow}>
-            {(['all', 'asl', 'fsl'] as const).map((f) => (
-              <Chip
-                key={f}
-                label={f === 'all' ? 'All' : f.toUpperCase()}
-                active={listFilter === f}
-                color={Palette.purple}
-                onPress={() => setListFilter(f)}
-              />
-            ))}
-          </View>
         </View>
 
         {filteredSigns.length === 0 ? (

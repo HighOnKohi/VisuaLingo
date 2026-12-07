@@ -21,7 +21,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=email` so co
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -32,7 +32,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=email` so co
         Hello{{ if .Data.display_name }} {{ .Data.display_name }}{{ end }},
       </p>
       <p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 24px;">
-        Welcome to VisuaLingo! Confirm your email address (<strong>{{ .Email }}</strong>) below to sync your ASL &amp; FSL lessons, streaks, and XP across mobile and web.
+        Welcome to VisuaLingo! Confirm your email address (<strong>{{ .Email }}</strong>) below to sync your FSL lessons, streaks, and XP across mobile and web.
       </p>
 
       <div style="margin:0 0 24px;">
@@ -70,7 +70,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=email_change
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -114,7 +114,7 @@ Uses `{{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&type=recovery` s
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -161,7 +161,7 @@ Uses `{{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&type=recovery` s
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -204,7 +204,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=magiclink`.
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -253,7 +253,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=invite`.
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">
@@ -261,7 +261,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=invite`.
       <h1 style="font-size:22px;font-weight:800;color:#3C3C3C;margin:8px 0 16px;line-height:1.3;">You’ve been invited to VisuaLingo</h1>
 
       <p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 24px;">
-        You have been invited to join <strong>VisuaLingo</strong> with <strong>{{ .Email }}</strong>. Accept the invitation below to activate your account and start learning ASL &amp; FSL.
+        You have been invited to join <strong>VisuaLingo</strong> with <strong>{{ .Email }}</strong>. Accept the invitation below to activate your account and start learning Filipino Sign Language (FSL).
       </p>
 
       <div style="margin:0 0 24px;">
@@ -297,7 +297,7 @@ Uses `{{ .SiteURL }}/auth-callback?token_hash={{ .TokenHash }}&type=invite`.
   <div style="max-width:560px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;overflow:hidden;">
     <div style="background-color:#131F24;padding:24px 28px;border-bottom:4px solid #58CC02;">
       <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:-0.01em;">VisuaLingo</div>
-      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive ASL &amp; FSL Sign Language Learning</div>
+      <div style="font-size:12px;color:#B9E89C;margin-top:4px;">Interactive Filipino Sign Language (FSL) Learning</div>
     </div>
 
     <div style="padding:28px;">

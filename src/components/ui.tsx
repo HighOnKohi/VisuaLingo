@@ -191,11 +191,9 @@ export function Chip({
 export function TopStatsBar({
   language,
   stats,
-  onLanguagePress,
 }: {
   language: SignLanguage;
   stats: Stats;
-  onLanguagePress?: () => void;
 }) {
   const theme = useTheme();
   const streak = effectiveStreak(stats.current_streak, stats.last_active_date);
@@ -206,13 +204,11 @@ export function TopStatsBar({
       <Centered style={styles.statsBarInner}>
         <View style={styles.brandLeft}>
           <BrandLogo size={32} />
-          <Pressable
-            onPress={onLanguagePress}
+          <View
             style={[styles.langPill, { backgroundColor: theme.muted, borderColor: theme.border }]}>
             <Text style={styles.langFlag}>{langInfo.flag}</Text>
             <Text style={[styles.langCode, { color: theme.text }]}>{langInfo.short}</Text>
-            <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
-          </Pressable>
+          </View>
         </View>
 
         <View style={styles.statGroup}>

@@ -163,8 +163,8 @@ def test_seq_training_and_cli(tmp_path):
     clf, metrics = train_seq_mlp(X, y, hidden=(32, 16), augment=2, verbose=False)
     assert metrics["val_accuracy"] > 0.85
 
-    model = export_seq_mlp(clf, "asl", list(clf.classes_), metrics)
-    out = tmp_path / "asl-seq.json"
+    model = export_seq_mlp(clf, "fsl", list(clf.classes_), metrics)
+    out = tmp_path / "fsl-seq-export.json"
     save_model(model, str(out))
     loaded = load_seq_model(str(out))
     assert loaded["format"] == "visualingo-seq-v1"

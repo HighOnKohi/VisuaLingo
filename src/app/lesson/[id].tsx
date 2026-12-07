@@ -71,19 +71,20 @@ export default function LessonScreen() {
   const directMediaUrl = item.media_url ?? directVocab?.previewMediaUrl ?? null;
   const itemDemo = getSignDemo(lesson.language, item.sign_label);
 
-  // Map multi-word ASL phrase lesson slugs to their step-by-step previews
+  // Map multi-word FSL phrase lesson slugs to their step-by-step previews when no direct demo exists
   const PHRASE_SLUG_MAP: Record<string, string> = {
     'whats-your-name': 'what-is-your-name',
     'i-dont-understand': 'i-do-not-understand',
+    'dont-understand': 'i-do-not-understand',
   };
   const phraseSteps: VocabEntry[] = (() => {
-    if (directMediaUrl || itemDemo || lesson.language !== 'asl') return [];
+    if (directMediaUrl || itemDemo) return [];
     const lookupId = PHRASE_SLUG_MAP[item.sign_label] ?? item.sign_label;
-    const match = PHRASES.asl.find((p) => p.id === lookupId);
+    const match = PHRASES.fsl.find((p) => p.id === lookupId);
     if (!match) return [];
     return match.signSequence
-      .map((sid) => findVocabById('asl', sid))
-      .filter((v): v is VocabEntry => Boolean(v?.previewMediaUrl || getSignDemo('asl', v?.id ?? '')));
+      .map((sid) => findVocabById('fsl', sid))
+      .filter((v): v is VocabEntry => Boolean(v?.previewMediaUrl || getSignDemo('fsl', v?.id ?? '')));
   })();
   const activePhraseStep =
     phraseSteps.length > 0 ? phraseSteps[Math.min(phraseStepIdx, phraseSteps.length - 1)] : null;
@@ -170,7 +171,7 @@ export default function LessonScreen() {
                   })}
                 </View>
                 <SignPreview
-                  demo={getSignDemo('asl', activePhraseStep.id)}
+                  demo={getSignDemo('fsl', activePhraseStep.id)}
                   videoUrl={activePhraseStep.previewMediaUrl}
                   referenceUrl={activePhraseStep.referenceUrl}
                   referenceLabel={activePhraseStep.referenceLabel}

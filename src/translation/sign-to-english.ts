@@ -83,8 +83,8 @@ function isTokenAllowedInMode(mode: TranslatorMode, id: string): boolean {
 }
 
 /**
- * Decode a sequence of recognized sign tokens according to the active mode & language.
- * Accounts for ASL/FSL grammar and prevents premature finalization of partial phrases.
+ * Decode a sequence of recognized sign tokens according to the active mode.
+ * Accounts for FSL grammar and prevents premature finalization of partial phrases.
  */
 export function translateSignSequence(
   language: SignLanguage,
@@ -133,10 +133,7 @@ export function translateSignSequence(
       kind: 'phrase',
       english: `My name is ${formatName(ids.slice(2))}.`,
       matchedPhraseId: 'my-name-is',
-      grammarNote:
-        language === 'asl'
-          ? 'Recognized ASL MY + NAME followed by fingerspelled letters.'
-          : 'Recognized FSL AKIN + PANGALAN followed by fingerspelled letters.',
+      grammarNote: 'Recognized FSL AKIN + PANGALAN followed by fingerspelled letters.',
     };
   }
 

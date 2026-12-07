@@ -47,7 +47,7 @@ export interface SignToEnglishViewProps {
 
 export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
   const theme = useTheme();
-  const { language, setLanguage, customSigns } = useApp();
+  const { language, customSigns } = useApp();
 
   const [recMode, setRecMode] = useState<TranslatorMode>('word');
   const sessionRef = useRef<SignTranslationSession | null>(null);
@@ -105,12 +105,6 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
-  };
-
-  const handleLanguageSwitch = async (next: SignLanguage) => {
-    if (next === language) return;
-    await setLanguage(next);
-    setState(getSession(next, recMode).clear());
   };
 
   const handleModeSwitch = (next: TranslatorMode) => {
@@ -207,7 +201,7 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
         </Pressable>
       </View>
 
-      {/* Recognition Mode Selector: Words | Phrases | Alphabet */}
+      {/* Recognition Mode Selector: Words | Phrases | Alphabet + Pause */}
       <View style={styles.modeRow}>
         {MODE_ORDER.map((m) => (
           <Chip
@@ -216,19 +210,6 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
             active={recMode === m}
             color={m === 'alphabet' ? Palette.blue : m === 'phrase' ? Palette.purple : Palette.green}
             onPress={() => handleModeSwitch(m)}
-          />
-        ))}
-      </View>
-
-      {/* ASL / FSL selector + Pause */}
-      <View style={styles.langRow}>
-        {(['asl', 'fsl'] as SignLanguage[]).map((lang) => (
-          <Chip
-            key={lang}
-            label={`${LANGUAGES[lang].flag} ${LANGUAGES[lang].short}`}
-            active={language === lang}
-            color={Palette.green}
-            onPress={() => handleLanguageSwitch(lang)}
           />
         ))}
         <View style={{ flex: 1 }} />
@@ -337,7 +318,7 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
             (recMode === 'alphabet'
               ? 'Hold a letter handshape to fingerspell…'
               : recMode === 'phrase'
-                ? 'Perform a sign sequence (e.g. I + NEED + HELP)…'
+                ? 'Perform a sign sequence (e.g. GOOD + MORNING)…'
                 : 'Perform a supported vocabulary sign…')}
         </Text>
 
@@ -458,12 +439,11 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
               Tap any sign above to see its animated hand demo, gloss, and instructions. Mode isolation ensures {recMode === 'alphabet' ? 'words/phrases never interrupt fingerspelling' : 'stray alphabet letters never override words or phrases'}.
             </Text>
 
-            {language === 'fsl' && dynSource === 'none' && recMode !== 'alphabet' && (
+            {dynSource === 'none' && recMode !== 'alphabet' && (
               <View style={[styles.fslNotice, { backgroundColor: theme.muted }]}>
                 <Ionicons name="information-circle-outline" size={18} color={Palette.blue} />
                 <Text style={[styles.fslNoticeText, { color: theme.textSecondary }]}>
-                  ASL word motions are never reused for FSL. Train a dedicated FSL dynamic model
-                  from FSL-105 or webcam clips with{' '}
+                  Train or update the FSL dynamic model from FSL-105 or webcam clips with{' '}
                   <Text style={{ fontWeight: '700', color: theme.text }}>
                     ml/train_sequences.py --language fsl --group-by-source --install
                   </Text>
@@ -516,7 +496,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '900' },
   subtitle: { fontSize: 13, lineHeight: 19, marginTop: 2 },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
-  langRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
   pauseBtn: {
     flexDirection: 'row',
     alignItems: 'center',

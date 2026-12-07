@@ -45,7 +45,6 @@ interface AppContextValue {
   categories: ResourceCategory[];
   resources: Resource[];
   customSigns: CustomSign[];
-  setLanguage: (lang: SignLanguage) => Promise<void>;
   updateSettings: (patch: Partial<LocalSettings>) => Promise<void>;
   refreshAll: () => Promise<void>;
   refreshResources: () => Promise<void>;
@@ -77,7 +76,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [resources, setResources] = useState<Resource[]>([]);
   const [customSigns, setCustomSigns] = useState<CustomSign[]>([]);
 
-  const language: SignLanguage = profile?.preferred_language ?? settings.language;
+  const language: SignLanguage = 'fsl';
   const userId = session?.user?.id ?? null;
   const isAdmin = Boolean(profile?.is_admin);
 
@@ -127,15 +126,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (!active) return;
         setProfile(prof);
-        const lang = prof?.preferred_language ?? local.language;
         const goal = prof?.daily_goal_xp ?? local.daily_goal_xp;
         try {
-          await loadData(lang, sess?.user?.id ?? null, goal, Boolean(prof?.is_admin));
+          await loadData('fsl', sess?.user?.id ?? null, goal, Boolean(prof?.is_admin));
         } catch (err) {
           console.warn('Initial load failed:', err);
         }
       } else {
-        await loadData(local.language, null, local.daily_goal_xp, false);
+        await loadData('fsl', null, local.daily_goal_xp, false);
       }
       if (active) setReady(true);
     })();
@@ -149,7 +147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setProfile(prof);
           const local = await loadSettings();
           await loadData(
-            prof?.preferred_language ?? local.language,
+            'fsl',
             nextSession.user.id,
             prof?.daily_goal_xp ?? local.daily_goal_xp,
             Boolean(prof?.is_admin),
@@ -160,7 +158,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         setProfile(null);
         const local = await loadSettings();
-        await loadData(local.language, null, local.daily_goal_xp, false);
+        await loadData('fsl', null, local.daily_goal_xp, false);
       }
     });
 
@@ -188,20 +186,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveCustomSigns(signs);
     setCustomSigns(signs);
   }, [isAdmin]);
-
-  const setLanguage = useCallback(
-    async (lang: SignLanguage) => {
-      const next = { ...settings, language: lang };
-      setSettings(next);
-      await saveSettings(next);
-      if (userId && supabase) {
-        const updated = await updateProfile(userId, { preferred_language: lang });
-        setProfile(updated);
-      }
-      await loadData(lang, userId, profile?.daily_goal_xp ?? next.daily_goal_xp, isAdmin);
-    },
-    [isAdmin, loadData, profile?.daily_goal_xp, settings, userId],
-  );
 
   const updateSettings = useCallback(
     async (patch: Partial<LocalSettings>) => {
@@ -275,7 +259,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       resources,
       customSigns,
-      setLanguage,
       updateSettings,
       refreshAll,
       refreshResources,
@@ -298,7 +281,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       resources,
       customSigns,
-      setLanguage,
       updateSettings,
       refreshAll,
       refreshResources,

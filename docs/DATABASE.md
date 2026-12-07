@@ -1,6 +1,6 @@
 # VisuaLingo Database & Supabase Reference
 
-All database definitions live in [`supabase/migrations/20261204000000_init.sql`](../supabase/migrations/20261204000000_init.sql) and [`supabase/migrations/20261207000000_custom_signs.sql`](../supabase/migrations/20261207000000_custom_signs.sql), and seed data in [`supabase/seed.sql`](../supabase/seed.sql) (auto-generated from [`src/content/curriculum.ts`](../src/content/curriculum.ts) via `npm run seed:generate`).
+All database definitions live in [`supabase/migrations/20261204000000_init.sql`](../supabase/migrations/20261204000000_init.sql), [`supabase/migrations/20261207000000_custom_signs.sql`](../supabase/migrations/20261207000000_custom_signs.sql), and [`supabase/migrations/20261208000000_fsl_only.sql`](../supabase/migrations/20261208000000_fsl_only.sql), and seed data in [`supabase/seed.sql`](../supabase/seed.sql) (auto-generated from [`src/content/curriculum.ts`](../src/content/curriculum.ts) via `npm run seed:generate`).
 
 ---
 
@@ -33,7 +33,7 @@ One row per user (auto-created on signup by `handle_new_user()` trigger).
 | `display_name` | `text` | nullable | Defaults to signup metadata or email prefix |
 | `avatar_url` | `text` | nullable | Optional profile photo URL |
 | `is_admin` | `boolean` | not null, default `false` | Protected by trigger; controls Admin Studio & RLS writes |
-| `preferred_language` | `text` | `'asl'` or `'fsl'`, default `'asl'` | User-editable in Settings |
+| `preferred_language` | `text` | `'fsl'`, default `'fsl'` | Filipino Sign Language (FSL) |
 | `daily_goal_xp` | `integer` | `> 0`, default `20` | User-editable in Settings |
 | `xp` | `integer` | not null, default `0` | Updated only by `record_quiz_attempt()` |
 | `current_streak` | `integer` | not null, default `0` | Updated only by `record_quiz_attempt()` |
@@ -47,7 +47,7 @@ One row per user (auto-created on signup by `handle_new_user()` trigger).
 | --- | --- | --- |
 | `id` | `uuid` | PK |
 | `slug` | `text` | Unique per `(language, slug)` |
-| `language` | `text` | `'asl'` or `'fsl'` |
+| `language` | `text` | `'fsl'` |
 | `category` | `text` | `'alphabet'`, `'numbers'`, `'words'`, `'phrases'` |
 | `title`, `description` | `text` | Displayed on Learn path |
 | `order_index` | `integer` | Sort order within unit |
@@ -105,7 +105,7 @@ Admin-uploaded embeddable links:
 | `resource_type` | `text` | `'youtube'`, `'video'`, `'image'`, `'article'`, `'pdf'`, `'link'` |
 | `thumbnail_url` | `text` | Optional custom or auto-detected YouTube thumbnail |
 | `display_mode` | `text` | `'embed'` (in-app iframe/WebView/player) or `'link'` (external browser) |
-| `language` | `text` | `'asl'`, `'fsl'`, or `null` (shown for both languages) |
+| `language` | `text` | `'fsl'` or `null` (shown for all learners) |
 | `tags` | `text[]` | Freeform search tags |
 | `accent_color` | `text` | Custom hex border/badge accent |
 | `is_featured` | `boolean` | Pins resource to the Featured section |
@@ -119,7 +119,7 @@ Admin-trained custom signs synced live to all clients (**landmarks-only — zero
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | `uuid` | PK |
-| `language` | `text` | `'asl'` or `'fsl'` (strictly isolated per language) |
+| `language` | `text` | `'fsl'` |
 | `slug` | `text` | Unique per `(language, slug)` (e.g. `'coffee'`, `'good-evening'`) |
 | `gloss`, `english` | `text` | Display gloss & English translation |
 | `category` | `text` | `'greetings'`, `'courtesy'`, `'responses'`, `'people'`, `'needs'`, `'emotions'`, `'general'`, `'alphabet'`, `'numbers'` |

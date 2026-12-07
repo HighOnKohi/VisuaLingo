@@ -10,7 +10,7 @@ VisuaLingo is a cross-platform sign language learning app built on a single **Ex
 flowchart TB
   subgraph Client["VisuaLingo App (iOS · Android · Vercel Web SPA)"]
     UI["Expo Router UI (Learn, Camera, Resources, Progress, Profile, Admin)"]
-    CTX["AppContext (Auth, Language ASL/FSL, Lessons, Progress, Resources)"]
+    CTX["AppContext (Auth, FSL State, Lessons, Progress, Resources)"]
     API["Data Layer (src/lib/api.ts)"]
     LOCAL["Guest Store (AsyncStorage)"]
     DOM["HandScannerDom ('use dom')"]
@@ -28,7 +28,7 @@ flowchart TB
   subgraph OfflineML["Offline Python Pipeline (ml/)"]
     COLLECT["collect.py / extract_from_images.py"]
     TRAIN["train.py (scikit-learn MLPClassifier)"]
-    JSON["assets/models/{asl,fsl}.json"]
+    JSON["assets/models/fsl.json & fsl-seq.json"]
   end
 
   UI --> CTX --> API
@@ -56,7 +56,7 @@ VisuaLingo uses **Expo Router** with typed routes (`experiments.typedRoutes: tru
 | `/(tabs)/practice` | `src/app/(tabs)/practice.tsx` | **Camera**: Live hand gesture playground (free detection + target hold-to-confirm practice) |
 | `/(tabs)/resources` | `src/app/(tabs)/resources.tsx` | **Resources**: Searchable, category-filtered library of admin-curated links/embeds |
 | `/(tabs)/progress` | `src/app/(tabs)/progress.tsx` | **Progress**: Current & longest streak, 7-day strip, 12-week heatmap, unit mastery bars, recent quiz scores |
-| `/(tabs)/settings` | `src/app/(tabs)/settings.tsx` | **Profile**: ASL/FSL language switcher, daily XP goal, camera quizzes toggle, Supabase Auth, Admin Studio link |
+| `/(tabs)/settings` | `src/app/(tabs)/settings.tsx` | **Profile**: FSL status, daily XP goal, camera quizzes toggle, Supabase Auth, Admin Studio link |
 | `/lesson/[id]` | `src/app/lesson/[id].tsx` | Interactive sign card walkthrough with embedded demo media and optional live camera practice |
 | `/quiz/[id]` | `src/app/quiz/[id].tsx` | Post-lesson quiz mixing multiple choice and live camera *"Sign it!"* challenges + score/XP/streak summary |
 | `/resource/[id]` | `src/app/resource/[id].tsx` | Full embedded viewer for a single resource with metadata and external-browser fallback |
@@ -73,7 +73,7 @@ VisuaLingo uses **Expo Router** with typed routes (`experiments.typedRoutes: tru
 
 - **Cloud mode** (env vars set):
   - Lessons, resources, and categories load from PostgreSQL via `src/lib/api.ts`.
-  - Signed-in users sync `preferred_language` (`asl` / `fsl`) and `daily_goal_xp` to `public.profiles`.
+  - Signed-in users sync `preferred_language` (`'fsl'`) and `daily_goal_xp` to `public.profiles`.
   - Completing a quiz calls the atomic Postgres RPC `public.record_quiz_attempt(p_lesson_id, p_score, p_total, p_local_date)`, which records the attempt, updates `lesson_progress` and `daily_activity`, awards XP, and calculates the streak inside one transaction.
 - **Guest / Offline mode** (env vars unset OR signed out):
   - If Supabase is unconfigured, lessons and starter resources come directly from `src/content/curriculum.ts` (the exact same source used to generate `supabase/seed.sql`).
@@ -112,8 +112,8 @@ Instead of streaming camera frames to a Python server, all inference happens loc
    - Calls `landmarksV1(hand, handedness)` → `recognizer.predict(features, allowedLabels)` → `PredictionSmoother` (6-frame majority vote).
    - When `targetLabel` is set (in Lessons, Quizzes, or Camera Practice target mode), tracks a continuous 750 ms hold bar and fires `onMatch(label)` once confirmed.
 3. **`models.ts` + `recognizer.ts`**:
-   - Statically imports `assets/models/asl.json` and `assets/models/fsl.json` so Metro bundles them directly into the DOM bundle (no large JSON serialized across the native WebView bridge).
-   - If a model file contains trained layers (`format === 'visualingo-mlp-v1'` and non-empty `labels`/`layers`), runs `mlpForward()`.
+   - Statically imports `assets/models/fsl.json` (24-letter static alphabet MLP) and `assets/models/fsl-seq.json` (19-sign FSL dynamic GRU) so Metro bundles them directly into the app (no large JSON serialized across the native WebView bridge).
+   - If a model file contains trained layers (`format === 'visualingo-mlp-v1'` and non-empty `labels`/`layers`), runs `mlpForward()`, while preserving built-in starter shapes (`1`–`9`, `i-love-you`).
    - Otherwise automatically falls back to the built-in **starter heuristic classifier** (16+ common static handshapes such as `A`, `B`, `D`, `F`, `I`, `L`, `S`, `U`, `V`, `W`, `Y`, `1`–`9`, `i-love-you`).
 
 ---
@@ -132,10 +132,7 @@ Admin-uploaded links are normalized and rendered directly inside the app:
 
 ---
 
-## Multi-Language Support (ASL & FSL)
+## Filipino Sign Language (FSL) Scope
 
-- Language preference (`'asl' | 'fsl'`) is stored in `profiles.preferred_language` (when signed in) and `AsyncStorage` (for guests).
-- Switching languages in Profile/Settings immediately swaps:
-  1. Active curriculum lessons (`lessons` filtered by `language`)
-  2. Active camera recognizer model (`assets/models/asl.json` vs `assets/models/fsl.json`)
-  3. Language-scoped resources (`resource.language === null || resource.language === language`)
+- VisuaLingo is focused exclusively on **Filipino Sign Language (FSL)**.
+- All lessons (`src/content/curriculum.ts`), vocabulary & phrase grammar (`src/content/vocabulary.ts`), hand-skeleton demos (`assets/demos/sign-demos.json`), static alphabet recognition (`assets/models/fsl.json`), dynamic sign recognition (`assets/models/fsl-seq.json`), and Admin-trained custom signs target `'fsl'`.

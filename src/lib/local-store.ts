@@ -19,7 +19,7 @@ export interface LocalSettings {
 }
 
 export const DEFAULT_SETTINGS: LocalSettings = {
-  language: 'asl',
+  language: 'fsl',
   daily_goal_xp: 20,
   camera_enabled: true,
   onboarded: false,
@@ -37,7 +37,8 @@ function emptySnapshot(goal: number): ProgressSnapshot {
 export async function loadSettings(): Promise<LocalSettings> {
   try {
     const raw = await AsyncStorage.getItem(KEY_SETTINGS);
-    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw), language: 'fsl' };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -128,7 +129,9 @@ export async function loadCachedCustomSigns(): Promise<CustomSign[]> {
     const raw = await AsyncStorage.getItem(KEY_CUSTOM_SIGNS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CustomSign[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as CustomSign[]).filter((s) => s?.language === 'fsl')
+      : [];
   } catch {
     return [];
   }

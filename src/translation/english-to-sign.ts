@@ -1,7 +1,7 @@
 /**
- * Feature B: English -> Sign Language (ASL / FSL) translation engine.
+ * Feature B: English -> Filipino Sign Language (FSL) translation engine.
  *
- * Uses verified language-specific phrase and vocabulary mappings instead of blind
+ * Uses verified FSL phrase and vocabulary mappings instead of blind
  * word-by-word translation. Unsupported inputs are reported transparently with
  * suggestions rather than generating misleading sign sequences.
  */
@@ -23,9 +23,9 @@ export interface SignDemoStep {
   instructions: string;
   /** Admin-attached media_url from Supabase lesson_items (rendered via ResourceEmbed). */
   mediaUrl: string | null;
-  /** Verified direct video / YouTube / animated GIF demonstration URL (Lifeprint ASL). */
+  /** Optional direct video / YouTube / image demonstration URL. */
   previewMediaUrl: string | null;
-  /** Verified external demonstration reference (e.g. Lifeprint ASL source page). */
+  /** Optional external demonstration reference link. */
   referenceUrl: string | null;
   referenceLabel: string | null;
   isFingerspell: boolean;
@@ -99,7 +99,7 @@ function buildFingerspellSteps(
 }
 
 /**
- * Translate an English word or beginner phrase into an ASL or FSL sign sequence.
+ * Translate an English word or beginner phrase into an FSL sign sequence.
  */
 export function translateEnglishToSign(
   language: SignLanguage,
@@ -138,10 +138,7 @@ export function translateEnglishToSign(
       normalizedInput: normalized,
       matchedTitle: `My name is ${prettyName}.`,
       steps,
-      grammarNote:
-        language === 'asl'
-          ? `ASL omits "is": sign MY + NAME, then fingerspell ${rawName.toUpperCase()}.`
-          : `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
+      grammarNote: `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
       message: null,
       suggestions,
     };
