@@ -43,12 +43,17 @@
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
+    "android": "node scripts/run-android.mjs",
+    "android:signing-setup": "node scripts/sign-apk.mjs --setup-only",
+    "android:sign-apk": "node scripts/sign-apk.mjs --sign-only",
+    "android:release": "node scripts/sign-apk.mjs",
+    "android:release:arm64": "node scripts/sign-apk.mjs --arch arm64-v8a",
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web": "expo export -p web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
+    "doctor": "npx expo-doctor",
     "seed:generate": "node --experimental-strip-types scripts/generate-seed.ts",
     "test:core": "node --experimental-strip-types scripts/test-core.ts",
     "test:recognition": "node --experimental-strip-types scripts/test-recognition-acceptance.ts"

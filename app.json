@@ -9,11 +9,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.visualingo.app",
       "infoPlist": {
         "NSCameraUsageDescription": "VisuaLingo uses your camera on-device to detect hand landmarks and recognize signs."
       }
     },
     "android": {
+      "package": "com.visualingo.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#14A63B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -48,7 +51,8 @@
             "image": "./assets/images/splash-icon.png"
           }
         }
-      ]
+      ],
+      "./plugins/withAndroidReleaseSigning"
     ],
     "experiments": {
       "typedRoutes": true,
