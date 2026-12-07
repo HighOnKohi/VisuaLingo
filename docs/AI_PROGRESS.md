@@ -17,7 +17,7 @@
 
 ## 2. Overall Development Status
 
-- **Current Phase:** Internet-Sourced Dataset Acquisition, `visualingo-gru-v1` Architecture, & Real-World Model Training **COMPLETE** (ASL static 24-letter MLP + FSL dynamic 19-sign+`_none` GRU trained, evaluated on held-out test splits, and bundled); ready for live webcam/mobile QA and optional full PopSign ASL v1.0 dynamic training.
+- **Current Phase:** **Admin Studio Live Custom Sign Trainer (Option A — Zero-Video Landmarks-Only + Supabase Sync)** COMPLETE alongside trained ASL static MLP and FSL dynamic GRU models.
 - **Completed Phases:**
   - Phase 1: Repository Analysis & Pre-Trained Model Research (`0247260`)
   - Phase 2: Model Integration — 2-hand MediaPipe HandLandmarker + `seq_v1` / `visualingo-seq-v1` dynamic recognition + ASL starter dynamic classifier + Python training/extraction scripts (`c18cca7`)
@@ -25,9 +25,10 @@
   - Phase 4: English-to-Sign Translation Engine (`97ac383`)
   - Phase 5: UI Integration — `SignToEnglishView`, `EnglishToSignView`, Camera tab 3-mode switcher, Learn screen quick-launch (`5ebc245`)
   - Phase 6: Automated Testing, Python ↔ TS Parity, Web Build & Expo Doctor Validation (`5ebc245`, `8853a9b`)
-  - Lifeprint Direct Video / Clip Embeds (`4035f47`, `78ec32c`)
+  - Lifeprint Direct Video / Clip Embeds & A–Z Letter / Number Previews (`4035f47`, `78ec32c`, `0202784`)
   - Recognition Diagnosis & Refactoring — Explicit Modes (`Alphabet`/`Word`/`Phrase`/`Practice`), 8-State `TemporalRecognitionEngine`, `SEQ_FRAMES=16`, Cached MediaPipe & Direct-DOM Fluidity, Leak-Free ML Evaluation, 10/10 Acceptance Suite (`6ad7ac0`, `e81d3eb`)
-  - **Internet-Sourced Datasets & Real Model Training (Session 3):** Licensed dataset verification & download (**FSL-105** CC BY 4.0, **Transactional FSL** CC BY 4.0, **ASL-Now** MIT, **PopSign ASL v1.0** CC BY 4.0 sample shard verified; MS-ASL / ASL Citizen rejected on license), reusable `ml/datasets/` preprocessors, PyTorch 1-layer **`visualingo-gru-v1`** + pure-TS `gruForward()` parity, trained & bundled **`assets/models/asl.json`** (`98.05%` held-out test, `146.3 KiB`) and **`assets/models/fsl-seq.json`** (`96.60%` combined held-out test, `0.00%` runtime-gated OOV FPR, `165.0 KiB`), updated FSL vocabulary, and authored `docs/DATASET_SOURCES.md`.
+  - Internet-Sourced Datasets & Real Model Training — Licensed datasets (FSL-105, Transactional FSL, ASL-Now, PopSign sample), `visualingo-gru-v1`, bundled `assets/models/asl.json` (`98.05%`) & `assets/models/fsl-seq.json` (`96.60%`, `0.00%` OOV FPR), `SignGuideModal` + `SignDemoPlayer` (`65f3c41`, `ef73b34`, `aa44ae2`).
+  - **Admin Studio Live Custom Sign Trainer (Option A):** SQL migration `public.custom_signs` (`supabase/migrations/20261207000000_custom_signs.sql`, landmarks-only / zero video stored, RLS + explicit role grants), pure-TS static/dynamic Sakoe-Chiba DTW prototype matcher + multi-take consistency/outlier analyzer (`src/recognition/custom-signs.ts`), `'use dom'` manual multi-take webcam trainer with 2s countdown + live accuracy test + local/CORS video clip trim extractor (`src/components/AdminSignTrainerDom.tsx`, `src/components/AdminSignTrainer.tsx`), Admin Studio **Train Signs** tab, and automatic live Supabase + `AsyncStorage` sync across `HandScanner`, `SignGuideModal` (`Custom AI` badge), `SignToEnglishView`, `EnglishToSignView`, and `Practice`.
 - **Ongoing / Optional Next Phases:**
   - Downloading full PopSign ASL v1.0 (CC BY 4.0, ~48 GB image shards or Kaggle/GT MediaPipe landmark parquet) and running `ml/datasets/prepare_popsign.py` + `ml/train_gru.py --language asl --install` to replace the 6-sign ASL dynamic starter heuristic with a full trained `assets/models/asl-seq.json` GRU.
   - Collecting FSL static manual alphabet recordings to combine with Transactional FSL static numbers (`1–9`) into `assets/models/fsl.json`.

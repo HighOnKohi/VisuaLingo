@@ -30,7 +30,7 @@ function parseMode(raw?: string): CameraMode | null {
 export default function PracticeScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ mode?: string }>();
-  const { language, lessons, progress } = useApp();
+  const { language, lessons, progress, customSigns } = useApp();
 
   const paramMode = parseMode(params.mode);
   const [selectedMode, setSelectedMode] = useState<{ fromParam: CameraMode | null; active: CameraMode }>({
@@ -56,13 +56,22 @@ export default function PracticeScreen() {
   // Hold recent dynamic recognition readouts briefly so static `null` frames don't wipe them immediately.
   const dynamicHoldUntilRef = useRef(0);
 
-  const recognizer = getRecognizer(language);
-  const practiceCatalog = useMemo(
-    () => getSupportedSignCatalog(language, 'practice'),
-    [language],
+  const recognizer = useMemo(
+    () => getRecognizer(language, customSigns),
+    [language, customSigns],
   );
-  const targetVocab = target ? findVocabById(language, target) : null;
-  const targetDemo = target ? getSignDemo(language, target) : null;
+  const practiceCatalog = useMemo(() => {
+    void customSigns;
+    return getSupportedSignCatalog(language, 'practice');
+  }, [language, customSigns]);
+  const targetVocab = useMemo(() => {
+    void customSigns;
+    return target ? findVocabById(language, target) : null;
+  }, [language, target, customSigns]);
+  const targetDemo = useMemo(() => {
+    void customSigns;
+    return target ? getSignDemo(language, target) : null;
+  }, [language, target, customSigns]);
 
   // Map sign_label -> lesson item for showing meaning + instructions.
   const itemMap = useMemo(() => {

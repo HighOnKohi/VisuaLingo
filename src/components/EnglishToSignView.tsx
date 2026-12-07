@@ -27,7 +27,7 @@ const AUTOPLAY_INTERVAL_MS = 2800;
 
 export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const theme = useTheme();
-  const { language, setLanguage, lessons, isAdmin } = useApp();
+  const { language, setLanguage, lessons, customSigns, isAdmin } = useApp();
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('Hello');
@@ -49,16 +49,28 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
     return map;
   }, [lessons, language]);
 
-  const result: EnglishToSignResult = useMemo(
-    () => translateEnglishToSign(language, submittedQuery, mediaByLabel),
-    [language, submittedQuery, mediaByLabel],
+  const result: EnglishToSignResult = useMemo(() => {
+    void customSigns;
+    return translateEnglishToSign(language, submittedQuery, mediaByLabel);
+  }, [language, submittedQuery, mediaByLabel, customSigns]);
+
+  const customExamples = useMemo(
+    () =>
+      customSigns
+        .filter((s) => s.language === language && s.is_published)
+        .map((s) => s.english)
+        .slice(0, 8),
+    [customSigns, language],
   );
 
   const suggestions = useMemo(() => getSuggestedPhrases(language), [language]);
   const safeStepIndex =
     result.steps.length > 0 ? Math.min(stepIndex, result.steps.length - 1) : 0;
   const activeStep = result.steps[safeStepIndex] ?? null;
-  const activeDemo = activeStep ? getSignDemo(language, activeStep.id) : null;
+  const activeDemo = useMemo(() => {
+    void customSigns;
+    return activeStep ? getSignDemo(language, activeStep.id) : null;
+  }, [activeStep, language, customSigns]);
 
   // Step-by-step auto-play timer for multi-sign sequences.
   useEffect(() => {
@@ -174,6 +186,28 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
         </View>
       </View>
 
+      {customExamples.length > 0 && (
+        <View style={styles.examplesBlock}>
+          <Text style={[styles.examplesLabel, { color: Palette.purpleDark }]}>
+            ADMIN-TRAINED {LANGUAGES[language].short} SIGNS
+          </Text>
+          <View style={styles.chipGrid}>
+            {customExamples.map((ex) => (
+              <Chip
+                key={`custom-${ex}`}
+                label={ex}
+                active={
+                  result.status === 'matched' &&
+                  submittedQuery.trim().toLowerCase() === ex.toLowerCase()
+                }
+                color={Palette.purple}
+                onPress={() => runTranslate(ex)}
+              />
+            ))}
+          </View>
+        </View>
+      )}
+
       {/* Matched translation result */}
       {result.status === 'matched' && activeStep && (
         <Card style={styles.resultCard}>
@@ -285,7 +319,9 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                   <View style={styles.previewHeaderLeft}>
                     <Ionicons name="videocam" size={16} color={Palette.blue} />
                     <Text style={[styles.previewTitle, { color: theme.text }]}>
-                      ASL Video Demo (Lifeprint)
+                      {activeStep.referenceUrl?.includes('lifeprint.com')
+                        ? 'ASL Video Demo (Lifeprint)'
+                        : `${LANGUAGES[language].short} Video Demo`}
                     </Text>
                   </View>
                   <Text style={styles.previewToggle}>
@@ -338,7 +374,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
             )}
 
             {/* Practice with camera shortcut if recognizable */}
-            {onPracticeSign && isSignRecognizable(language, activeStep.id) && (
+            {onPracticeSign && isSignRecognizable(language, activeStep.id, customSigns) && (
               <ChunkyButton
                 title={`Practice “${activeStep.gloss}” with Camera`}
                 variant="blue"

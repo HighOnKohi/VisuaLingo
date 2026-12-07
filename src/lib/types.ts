@@ -128,3 +128,57 @@ export interface Resource {
   is_published: boolean;
   order_index: number;
 }
+
+export type CustomSignCategory =
+  | 'greetings'
+  | 'courtesy'
+  | 'responses'
+  | 'people'
+  | 'needs'
+  | 'emotions'
+  | 'general'
+  | 'alphabet'
+  | 'numbers';
+
+export interface SignDemoFrame {
+  /** Primary hand: 21 normalized [x, y] points in [0..1] viewport. */
+  a: [number, number][];
+  /** Optional secondary hand: 21 normalized [x, y] points in [0..1] viewport. */
+  b?: [number, number][];
+}
+
+export interface SignDemoData {
+  kind: 'static' | 'dynamic';
+  hands: 1 | 2;
+  durationMs: number;
+  frames: SignDemoFrame[];
+  source: string;
+}
+
+/**
+ * Admin-trained custom sign persisted in `public.custom_signs` (landmarks-only; no raw video stored).
+ */
+export interface CustomSign {
+  id: string;
+  language: SignLanguage;
+  slug: string;
+  gloss: string;
+  english: string;
+  category: CustomSignCategory;
+  motion: 'static' | 'dynamic';
+  hands: 1 | 2;
+  instructions: string | null;
+  preview_url: string | null;
+  demo: SignDemoData | null;
+  /** Feature vectors: 63-float `landmarks_v1` (static) or 805-float `seq_v1` at 12 frames (dynamic). */
+  prototypes: number[][];
+  sample_count: number;
+  consistency_score: number | null;
+  is_published: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type CustomSignInput = Omit<CustomSign, 'id' | 'created_at' | 'updated_at'> & {
+  id?: string;
+};

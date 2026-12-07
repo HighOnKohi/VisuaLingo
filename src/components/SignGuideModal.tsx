@@ -20,6 +20,7 @@ import {
   getSupportedSignCatalog,
   type SupportedSignInfo,
 } from '@/content/sign-demos';
+import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import type { SignLanguage } from '@/lib/types';
 import { MODE_CONFIGS, type RecognitionMode } from '@/recognition/modes';
@@ -51,14 +52,15 @@ export function SignGuideModal({
   onTestDecode,
 }: SignGuideModalProps) {
   const theme = useTheme();
+  const { customSigns } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<GuideFilter>('all');
   const [picked, setPicked] = useState<{ key: string; id: string } | null>(null);
 
-  const catalog = useMemo(
-    () => getSupportedSignCatalog(language, mode),
-    [language, mode],
-  );
+  const catalog = useMemo(() => {
+    void customSigns;
+    return getSupportedSignCatalog(language, mode);
+  }, [language, mode, customSigns]);
 
   const contextKey = `${language}|${mode}|${initialSignId ?? ''}`;
   const selectedId =
@@ -74,14 +76,18 @@ export function SignGuideModal({
   );
 
   const trainedCount = useMemo(
-    () => catalog.filter((c) => c.backing === 'trained').length,
+    () => catalog.filter((c) => c.backing === 'trained' || c.backing === 'custom').length,
+    [catalog],
+  );
+  const customCount = useMemo(
+    () => catalog.filter((c) => c.backing === 'custom').length,
     [catalog],
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return catalog.filter((item) => {
-      if (filter === 'trained' && item.backing !== 'trained') return false;
+      if (filter === 'trained' && item.backing !== 'trained' && item.backing !== 'custom') return false;
       if (filter === 'dynamic' && item.motion !== 'dynamic') return false;
       if (filter === 'static' && item.motion !== 'static') return false;
       if (!q) return true;
@@ -109,7 +115,8 @@ export function SignGuideModal({
               {LANGUAGES[language].flag} {LANGUAGES[language].short} {modeCfg.label} Sign Guide
             </Text>
             <Text style={[styles.topSub, { color: theme.textSecondary }]}>
-              {catalog.length} recognizable signs ({trainedCount} Trained AI ·{' '}
+              {catalog.length} recognizable signs ({trainedCount} AI-trained
+              {customCount > 0 ? ` incl. ${customCount} Custom` : ''} ·{' '}
               {catalog.length - trainedCount} Starter)
             </Text>
           </View>
@@ -134,9 +141,11 @@ export function SignGuideModal({
                           styles.pill,
                           {
                             backgroundColor:
-                              selectedSign.backing === 'trained'
-                                ? 'rgba(88, 204, 2, 0.16)'
-                                : 'rgba(28, 176, 246, 0.15)',
+                              selectedSign.backing === 'custom'
+                                ? 'rgba(206, 130, 255, 0.2)'
+                                : selectedSign.backing === 'trained'
+                                  ? 'rgba(88, 204, 2, 0.16)'
+                                  : 'rgba(28, 176, 246, 0.15)',
                           },
                         ]}>
                         <Text
@@ -144,12 +153,18 @@ export function SignGuideModal({
                             styles.pillText,
                             {
                               color:
-                                selectedSign.backing === 'trained'
-                                  ? Palette.greenDark
-                                  : Palette.blueDark,
+                                selectedSign.backing === 'custom'
+                                  ? Palette.purpleDark
+                                  : selectedSign.backing === 'trained'
+                                    ? Palette.greenDark
+                                    : Palette.blueDark,
                             },
                           ]}>
-                          {selectedSign.backing === 'trained' ? 'Trained AI' : 'Starter'}
+                          {selectedSign.backing === 'custom'
+                            ? 'Custom AI'
+                            : selectedSign.backing === 'trained'
+                              ? 'Trained AI'
+                              : 'Starter'}
                         </Text>
                       </View>
                       <View
@@ -190,17 +205,22 @@ export function SignGuideModal({
                   </View>
                 </View>
 
-                {/* Visual demo: verified Lifeprint preview first when present, else offline animated hand skeleton */}
+                {/* Visual demo: verified tutorial preview when present, plus landmark skeleton for custom/FSL signs */}
                 {selectedSign.previewMediaUrl ? (
                   <ResourceEmbed
                     key={selectedSign.previewMediaUrl}
                     url={selectedSign.previewMediaUrl}
                     externalUrl={selectedSign.referenceUrl}
-                    externalLabel={selectedSign.referenceLabel ?? (selectedSign.referenceUrl ? 'Full Lifeprint page' : undefined)}
-                    title={`${selectedSign.english} — Lifeprint ASL`}
+                    externalLabel={
+                      selectedSign.referenceLabel ??
+                      (selectedSign.referenceUrl ? 'Full reference page' : undefined)
+                    }
+                    title={selectedSign.english}
                     height={220}
                   />
-                ) : selectedSign.demo ? (
+                ) : null}
+                {selectedSign.demo &&
+                (!selectedSign.previewMediaUrl || selectedSign.backing === 'custom') ? (
                   <SignDemoPlayer
                     demo={selectedSign.demo}
                     title={`${selectedSign.gloss} → ${selectedSign.english}`}
@@ -311,9 +331,11 @@ export function SignGuideModal({
                           styles.miniBadge,
                           {
                             backgroundColor:
-                              item.backing === 'trained'
-                                ? 'rgba(88, 204, 2, 0.16)'
-                                : theme.muted,
+                              item.backing === 'custom'
+                                ? 'rgba(206, 130, 255, 0.2)'
+                                : item.backing === 'trained'
+                                  ? 'rgba(88, 204, 2, 0.16)'
+                                  : theme.muted,
                           },
                         ]}>
                         <Text
@@ -321,12 +343,18 @@ export function SignGuideModal({
                             styles.miniBadgeText,
                             {
                               color:
-                                item.backing === 'trained'
-                                  ? Palette.greenDark
-                                  : theme.textSecondary,
+                                item.backing === 'custom'
+                                  ? Palette.purpleDark
+                                  : item.backing === 'trained'
+                                    ? Palette.greenDark
+                                    : theme.textSecondary,
                             },
                           ]}>
-                          {item.backing === 'trained' ? 'AI' : 'Starter'}
+                          {item.backing === 'custom'
+                            ? 'Custom'
+                            : item.backing === 'trained'
+                              ? 'AI'
+                              : 'Starter'}
                         </Text>
                       </View>
                     </View>

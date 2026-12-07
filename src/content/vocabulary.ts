@@ -10,7 +10,8 @@
  *
  * Keep free of React/Expo imports so Node (`npm run test:core`) can import directly.
  */
-import type { SignLanguage } from '../lib/types';
+import type { CustomSign, SignLanguage } from '../lib/types';
+import { getActiveCustomSigns, getCustomSignById } from '../recognition/custom-signs';
 
 export type VocabCategory =
   | 'greetings'
@@ -1147,12 +1148,74 @@ export const PHRASES: Record<SignLanguage, PhraseMapping[]> = {
   fsl: FSL_PHRASES,
 };
 
+export function customSignToVocabEntry(sign: CustomSign): VocabEntry {
+  const norm = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const aliases = Array.from(
+    new Set([norm(sign.english), norm(sign.gloss), norm(sign.slug)].filter(Boolean)),
+  );
+  return {
+    id: sign.slug,
+    gloss: sign.gloss,
+    english: sign.english,
+    category: sign.category,
+    motion: sign.motion,
+    hands: sign.hands,
+    instructions:
+      sign.instructions?.trim() ||
+      (sign.motion === 'dynamic'
+        ? 'Admin-trained custom movement sign. Follow the demo and perform clearly in front of the camera.'
+        : 'Admin-trained custom handshape. Form the handshape cleanly and hold steady.'),
+    previewMediaUrl: sign.preview_url ?? undefined,
+    referenceLabel: sign.preview_url ? 'Tutorial video link' : undefined,
+    aliases,
+    needsVideoDemo: false,
+  };
+}
+
 export function findVocabById(language: SignLanguage, id: string): VocabEntry | null {
   const normalizedId = id === 'excuse-me' ? 'excuse' : id;
-  const exact = VOCABULARY[language].find((v) => v.id === normalizedId);
-  if (exact) return exact;
-  const upper = normalizedId.toUpperCase();
-  return VOCABULARY[language].find((v) => v.id.toUpperCase() === upper) ?? null;
+  const builtIn =
+    VOCABULARY[language].find((v) => v.id === normalizedId) ??
+    VOCABULARY[language].find((v) => v.id.toUpperCase() === normalizedId.toUpperCase()) ??
+    null;
+
+  const custom = getCustomSignById(language, normalizedId);
+  if (custom) {
+    const customEntry = customSignToVocabEntry(custom);
+    if (!builtIn) return customEntry;
+    return {
+      ...builtIn,
+      gloss: custom.gloss || builtIn.gloss,
+      english: custom.english || builtIn.english,
+      motion: custom.motion,
+      hands: custom.hands,
+      instructions: custom.instructions?.trim() || builtIn.instructions,
+      previewMediaUrl: custom.preview_url ?? builtIn.previewMediaUrl,
+      referenceLabel: custom.preview_url ? 'Tutorial video link' : builtIn.referenceLabel,
+      aliases: Array.from(new Set([...builtIn.aliases, ...customEntry.aliases])),
+      needsVideoDemo: false,
+    };
+  }
+  return builtIn;
+}
+
+export function getAllVocabulary(language: SignLanguage): VocabEntry[] {
+  const map = new Map<string, VocabEntry>();
+  for (const v of VOCABULARY[language]) {
+    map.set(v.id, v);
+  }
+  for (const custom of getActiveCustomSigns(language)) {
+    const merged = findVocabById(language, custom.slug);
+    if (merged) map.set(merged.id, merged);
+  }
+  return Array.from(map.values());
 }
 
 export function getSuggestedPhrases(language: SignLanguage): string[] {

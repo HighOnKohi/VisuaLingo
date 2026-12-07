@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 import {
+  fetchCustomSigns,
   fetchLessons,
   fetchProfile,
   fetchProgress,
@@ -12,6 +13,7 @@ import {
 } from '@/lib/api';
 import {
   DEFAULT_SETTINGS,
+  loadCachedCustomSigns,
   loadSettings,
   resetLocalProgress,
   saveSettings,
@@ -19,6 +21,7 @@ import {
 } from '@/lib/local-store';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
+  CustomSign,
   Lesson,
   Profile,
   ProgressSnapshot,
@@ -27,6 +30,7 @@ import type {
   ResourceCategory,
   SignLanguage,
 } from '@/lib/types';
+import { setActiveCustomSigns } from '@/recognition/custom-signs';
 
 interface AppContextValue {
   ready: boolean;
@@ -40,10 +44,12 @@ interface AppContextValue {
   progress: ProgressSnapshot;
   categories: ResourceCategory[];
   resources: Resource[];
+  customSigns: CustomSign[];
   setLanguage: (lang: SignLanguage) => Promise<void>;
   updateSettings: (patch: Partial<LocalSettings>) => Promise<void>;
   refreshAll: () => Promise<void>;
   refreshResources: () => Promise<void>;
+  refreshCustomSigns: () => Promise<void>;
   completeQuiz: (lesson: Lesson, score: number, total: number) => Promise<QuizResult>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<{ needsConfirm: boolean }>;
@@ -69,6 +75,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [progress, setProgress] = useState<ProgressSnapshot>(EMPTY_PROGRESS);
   const [categories, setCategories] = useState<ResourceCategory[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
+  const [customSigns, setCustomSigns] = useState<CustomSign[]>([]);
 
   const language: SignLanguage = profile?.preferred_language ?? settings.language;
   const userId = session?.user?.id ?? null;
@@ -76,16 +83,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadData = useCallback(
     async (lang: SignLanguage, uid: string | null, goal: number, admin: boolean) => {
-      const [ls, prog, cats, res] = await Promise.all([
+      const [ls, prog, cats, res, signs] = await Promise.all([
         fetchLessons(lang, admin),
         fetchProgress(uid, goal),
         fetchResourceCategories(),
         fetchResources({ language: admin ? undefined : lang, includeUnpublished: admin }),
+        fetchCustomSigns({ includeUnpublished: admin }),
       ]);
+      setActiveCustomSigns(signs);
       setLessons(ls);
       setProgress(prog);
       setCategories(cats);
       setResources(res);
+      setCustomSigns(signs);
     },
     [],
   );
@@ -94,9 +104,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const local = await loadSettings();
+      const [local, cachedSigns] = await Promise.all([loadSettings(), loadCachedCustomSigns()]);
       if (!active) return;
       setSettings(local);
+      if (cachedSigns.length > 0) {
+        setActiveCustomSigns(cachedSigns);
+        setCustomSigns(cachedSigns);
+      }
 
       if (supabase) {
         const { data } = await supabase.auth.getSession();
@@ -168,6 +182,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCategories(cats);
     setResources(res);
   }, [isAdmin, language]);
+
+  const refreshCustomSigns = useCallback(async () => {
+    const signs = await fetchCustomSigns({ includeUnpublished: isAdmin });
+    setActiveCustomSigns(signs);
+    setCustomSigns(signs);
+  }, [isAdmin]);
 
   const setLanguage = useCallback(
     async (lang: SignLanguage) => {
@@ -255,10 +275,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         progress,
         categories,
         resources,
+        customSigns,
         setLanguage,
         updateSettings,
         refreshAll,
         refreshResources,
+        refreshCustomSigns,
         completeQuiz,
         signIn,
         signUp,

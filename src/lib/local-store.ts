@@ -5,10 +5,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { nextStreak, toLocalDateString } from './dates';
-import type { Lesson, ProgressSnapshot, QuizResult, SignLanguage } from './types';
+import type { CustomSign, Lesson, ProgressSnapshot, QuizResult, SignLanguage } from './types';
 
 const KEY_PROGRESS = 'visualingo.guest.progress.v1';
 const KEY_SETTINGS = 'visualingo.settings.v1';
+const KEY_CUSTOM_SIGNS = 'visualingo.custom_signs.v1';
 
 export interface LocalSettings {
   language: SignLanguage;
@@ -120,4 +121,23 @@ export async function recordLocalQuiz(
 
 export async function resetLocalProgress(): Promise<void> {
   await AsyncStorage.removeItem(KEY_PROGRESS);
+}
+
+export async function loadCachedCustomSigns(): Promise<CustomSign[]> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_CUSTOM_SIGNS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomSign[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCachedCustomSigns(signs: CustomSign[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEY_CUSTOM_SIGNS, JSON.stringify(signs));
+  } catch {
+    // ignore storage quota errors gracefully
+  }
 }

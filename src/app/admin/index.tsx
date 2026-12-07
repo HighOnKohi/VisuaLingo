@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { AdminSignTrainer } from '@/components/AdminSignTrainer';
 import { ResourceEmbed } from '@/components/ResourceEmbed';
 import { Card, Centered, Chip, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -33,7 +34,7 @@ import type {
   SignLanguage,
 } from '@/lib/types';
 
-type AdminTab = 'resources' | 'categories' | 'lessons';
+type AdminTab = 'signs' | 'resources' | 'categories' | 'lessons';
 
 const SWATCHES = ['#58CC02', '#1CB0F6', '#FF9600', '#FF4B4B', '#CE82FF', '#FFC800', '#00B894'];
 const ICONS: (keyof typeof Ionicons.glyphMap)[] = [
@@ -302,6 +303,13 @@ export default function AdminScreen() {
         {/* Tab switcher */}
         <View style={styles.tabRow}>
           <Chip
+            label="Train Signs"
+            icon="sparkles"
+            active={tab === 'signs'}
+            color={Palette.green}
+            onPress={() => setTab('signs')}
+          />
+          <Chip
             label="Resources"
             icon="link"
             active={tab === 'resources'}
@@ -323,6 +331,9 @@ export default function AdminScreen() {
             onPress={() => setTab('lessons')}
           />
         </View>
+
+        {/* ------------------- TRAIN SIGNS TAB ------------------- */}
+        {tab === 'signs' && <AdminSignTrainer />}
 
         {statusMsg && (
           <Card style={{ borderColor: Palette.blue }}>

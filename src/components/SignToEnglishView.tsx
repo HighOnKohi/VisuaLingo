@@ -47,7 +47,7 @@ export interface SignToEnglishViewProps {
 
 export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
   const theme = useTheme();
-  const { language, setLanguage } = useApp();
+  const { language, setLanguage, customSigns } = useApp();
 
   const [recMode, setRecMode] = useState<TranslatorMode>('word');
   const sessionRef = useRef<SignTranslationSession | null>(null);
@@ -66,20 +66,26 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideInitialId, setGuideInitialId] = useState<string | null>(null);
 
-  const staticRec = getRecognizer(language);
-  const dynSource = getDynamicSource(language);
+  const staticRec = useMemo(
+    () => getRecognizer(language, customSigns),
+    [language, customSigns],
+  );
+  const dynSource = useMemo(
+    () => getDynamicSource(language, customSigns),
+    [language, customSigns],
+  );
   const dynamicLabels = useMemo(
-    () => (recMode === 'alphabet' ? [] : getDynamicLabels(language)),
-    [language, recMode],
+    () => (recMode === 'alphabet' ? [] : getDynamicLabels(language, customSigns)),
+    [language, recMode, customSigns],
   );
   const staticLabels = useMemo(
     () => filterStaticLabelsForMode(recMode, staticRec.labels).sort(),
     [recMode, staticRec],
   );
-  const signCatalog = useMemo(
-    () => getSupportedSignCatalog(language, recMode),
-    [language, recMode],
-  );
+  const signCatalog = useMemo(() => {
+    void customSigns;
+    return getSupportedSignCatalog(language, recMode);
+  }, [language, recMode, customSigns]);
   const openGuide = (signId: string | null = null) => {
     setGuideInitialId(signId);
     setGuideOpen(true);

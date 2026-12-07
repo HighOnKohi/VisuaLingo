@@ -3,6 +3,8 @@
 import type { HandLandmarker as HandLandmarkerInstance } from '@mediapipe/tasks-vision';
 import React, { useEffect, useRef, useState } from 'react';
 
+import type { CustomSign } from '../lib/types';
+import { customSignsSignature } from './custom-signs';
 import { getDynamicClassifier, getDynamicSource, getRecognizer } from './models';
 import { MODE_CONFIGS, type RecognitionMode } from './modes';
 import type { HandObservation } from './sequence';
@@ -111,6 +113,7 @@ export interface HandScannerDomProps {
   mode?: RecognitionMode;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
+  customSigns?: CustomSign[];
   paused?: boolean;
   enableDynamic?: boolean;
   onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => Promise<void>;
@@ -148,6 +151,7 @@ export default function HandScannerDom({
   mode = 'practice',
   targetLabel = null,
   allowedLabels = null,
+  customSigns = [],
   paused = false,
   enableDynamic = true,
   onPrediction,
@@ -181,6 +185,7 @@ export default function HandScannerDom({
     mode,
     targetLabel,
     allowedLabels,
+    customSigns,
     paused,
     enableDynamic,
     onPrediction,
@@ -196,6 +201,7 @@ export default function HandScannerDom({
       mode,
       targetLabel,
       allowedLabels,
+      customSigns,
       paused,
       enableDynamic,
       onPrediction,
@@ -210,6 +216,7 @@ export default function HandScannerDom({
     mode,
     targetLabel,
     allowedLabels,
+    customSigns,
     paused,
     enableDynamic,
     onPrediction,
@@ -233,8 +240,8 @@ export default function HandScannerDom({
   });
   const flashRef = useRef<{ until: number; banner: HudBanner } | null>(null);
 
-  const recognizer = getRecognizer(language);
-  const dynSource = getDynamicSource(language);
+  const recognizer = getRecognizer(language, customSigns);
+  const dynSource = getDynamicSource(language, customSigns);
 
   useEffect(() => {
     matchedForTargetRef.current = null;
@@ -257,8 +264,8 @@ export default function HandScannerDom({
     const engine = new TemporalRecognitionEngine({
       language: initProps.language,
       mode: effectiveMode,
-      staticRecognizer: getRecognizer(initProps.language),
-      dynamicClassifier: getDynamicClassifier(initProps.language),
+      staticRecognizer: getRecognizer(initProps.language, initProps.customSigns),
+      dynamicClassifier: getDynamicClassifier(initProps.language, initProps.customSigns),
       allowedLabels: initProps.allowedLabels,
       targetLabel: initProps.targetLabel,
     });
@@ -300,7 +307,7 @@ export default function HandScannerDom({
         let inferMsSum = 0;
         let lastFps = 0;
         let lastAvgInferMs = 0;
-        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}`;
+        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${customSignsSignature(initProps.customSigns)}`;
         let prevHud: HudBanner = {
           text: 'Show your hand…',
           confidence: null,
@@ -396,16 +403,16 @@ export default function HandScannerDom({
           }
 
           // Reconfigure engine cleanly without recreating MediaPipe when props change
-          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}`;
+          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${customSignsSignature(curProps.customSigns)}`;
           if (configKey !== prevConfigKey) {
             prevConfigKey = configKey;
             const dynCls = curProps.enableDynamic
-              ? getDynamicClassifier(curProps.language)
+              ? getDynamicClassifier(curProps.language, curProps.customSigns)
               : { source: 'none' as const, labels: [], classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }) };
             engine.configure({
               language: curProps.language,
               mode: curProps.mode,
-              staticRecognizer: getRecognizer(curProps.language),
+              staticRecognizer: getRecognizer(curProps.language, curProps.customSigns),
               dynamicClassifier: dynCls,
               allowedLabels: curProps.allowedLabels,
               targetLabel: curProps.targetLabel,
@@ -543,7 +550,7 @@ export default function HandScannerDom({
               .onPrediction?.(
                 liveForLegacy,
                 tick.liveStaticConfidence,
-                getRecognizer(curProps.language).source,
+                getRecognizer(curProps.language, curProps.customSigns).source,
               )
               .catch(() => {});
           }

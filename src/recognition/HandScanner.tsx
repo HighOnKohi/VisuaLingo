@@ -3,8 +3,9 @@ import { useCameraPermissions } from 'expo-camera';
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useApp } from '@/context/AppContext';
 import { Palette, Radius, Spacing } from '@/constants/theme';
-import type { SignLanguage } from '@/lib/types';
+import type { CustomSign, SignLanguage } from '@/lib/types';
 
 import HandScannerDom, {
   type DynamicResultPayload,
@@ -28,6 +29,7 @@ export interface HandScannerProps {
   mode?: RecognitionMode;
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
+  customSigns?: CustomSign[];
   paused?: boolean;
   enableDynamic?: boolean;
   height?: number;
@@ -45,6 +47,7 @@ export function HandScanner({
   mode = 'practice',
   targetLabel = null,
   allowedLabels = null,
+  customSigns: customSignsProp,
   paused = false,
   enableDynamic = true,
   height = 320,
@@ -57,6 +60,22 @@ export function HandScanner({
   onEngineState,
 }: HandScannerProps) {
   const [permission, requestPermission] = useCameraPermissions();
+  const { customSigns: contextCustomSigns } = useApp();
+
+  // Pass compact, published custom signs for the active language across the `'use dom'` boundary
+  // (omitting visual `demo` frames so native WebView prop serialization stays tiny).
+  const activeCustomSigns = React.useMemo<CustomSign[]>(() => {
+    const src = customSignsProp ?? contextCustomSigns;
+    return src
+      .filter(
+        (s) =>
+          s.language === language &&
+          s.is_published &&
+          Array.isArray(s.prototypes) &&
+          s.prototypes.length > 0,
+      )
+      .map((s) => ({ ...s, demo: null }));
+  }, [customSignsProp, contextCustomSigns, language]);
 
   // On native, ask for OS camera permission before mounting the DOM WebView.
   if (Platform.OS !== 'web' && !permission?.granted) {
@@ -81,6 +100,7 @@ export function HandScanner({
         mode={mode}
         targetLabel={targetLabel}
         allowedLabels={allowedLabels}
+        customSigns={activeCustomSigns}
         paused={paused}
         enableDynamic={enableDynamic}
         onPrediction={async (label, confidence, source) => {

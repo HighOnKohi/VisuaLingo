@@ -35,11 +35,23 @@ register(
   `)}`,
 );
 
+import type { CustomSign } from '../src/lib/types.ts';
 import type { Landmark, MlpModel } from '../src/recognition/recognizer.ts';
 import type { GruModel, HandObservation, SeqModel } from '../src/recognition/sequence.ts';
 
 const { effectiveStreak, nextStreak } = await import('../src/lib/dates.ts');
 const { detectResourceType, isSafeHttpUrl, resolveEmbed } = await import('../src/lib/embeds.ts');
+const {
+  buildCustomSignDemo,
+  CUSTOM_SEQ_DIM,
+  CUSTOM_SEQ_FRAMES,
+  CUSTOM_STATIC_DIM,
+  evaluateSampleConsistency,
+  matchCustomDynamic,
+  matchCustomStatic,
+  setActiveCustomSigns,
+  slugifySign,
+} = await import('../src/recognition/custom-signs.ts');
 const { classifyStarterDynamicAsl } = await import('../src/recognition/dynamic-starter.ts');
 const { createRecognizer, landmarksV1, mlpForward } = await import('../src/recognition/recognizer.ts');
 const {
@@ -643,6 +655,200 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   );
   assert.equal(fslGm.kind, 'phrase');
   assert.equal(fslGm.english, 'Good morning.');
+}
+
+// 9. Admin-trained custom signs: static/dynamic matching, DTW speed tolerance, outlier checks, live sync
+{
+  assert.equal(slugifySign('Good Evening!'), 'good-evening');
+  assert.equal(slugifySign('k', 'alphabet'), 'K');
+  assert.equal(slugifySign('7', 'numbers'), '7');
+
+  // Helper to build synthetic 21-pt hand landmarks (open palm vs fist vs index point)
+  const makePose = (kind: 'open' | 'fist' | 'point', wx = 0.5, wy = 0.5, scale = 0.14): Landmark[] => {
+    const pts: Landmark[] = [];
+    for (let i = 0; i < 21; i++) {
+      if (i === 0) {
+        pts.push({ x: wx, y: wy, z: 0 });
+        continue;
+      }
+      const finger = Math.floor((i - 1) / 4); // 0..4
+      const joint = ((i - 1) % 4) + 1; // 1..4
+      const extended =
+        kind === 'open' || (kind === 'point' && finger === 1);
+      const spreadX = (finger - 2) * 0.22 * scale;
+      const reachY = extended ? -joint * 0.26 * scale : -Math.min(joint, 1.5) * 0.14 * scale;
+      const curlZ = extended ? 0 : -0.05 * joint * scale;
+      pts.push({ x: wx + spreadX, y: wy + reachY, z: curlZ });
+    }
+    return pts;
+  };
+
+  const openFeat1 = landmarksV1(makePose('open', 0.5, 0.5, 0.14), 'Right');
+  const openFeat2 = landmarksV1(makePose('open', 0.52, 0.48, 0.16), 'Right');
+  const openFeat3 = landmarksV1(makePose('open', 0.49, 0.51, 0.13), 'Right');
+  const fistFeat = landmarksV1(makePose('fist', 0.5, 0.5, 0.14), 'Right');
+  const pointFeat = landmarksV1(makePose('point', 0.5, 0.5, 0.14), 'Right');
+
+  assert.equal(openFeat1.length, CUSTOM_STATIC_DIM);
+
+  // Static consistency check detects an outlier cleanly
+  const cleanStaticRep = evaluateSampleConsistency('static', [openFeat1, openFeat2, openFeat3]);
+  assert.ok(cleanStaticRep.score > 0.95, `Expected high static consistency, got ${cleanStaticRep.score}`);
+  assert.equal(cleanStaticRep.outlierIndices.length, 0);
+  assert.equal(cleanStaticRep.tier, 'excellent');
+
+  const dirtyStaticRep = evaluateSampleConsistency('static', [openFeat1, openFeat2, openFeat3, fistFeat]);
+  assert.ok(dirtyStaticRep.outlierIndices.includes(3), 'Fist take among open-palm takes must be flagged as outlier');
+  assert.notEqual(dirtyStaticRep.medoidIndex, 3);
+
+  // Static custom sign matching (matches open-palm custom sign, rejects unrelated fist)
+  const customStaticSign: CustomSign = {
+    id: 'cs-1',
+    language: 'asl',
+    slug: 'high-five',
+    gloss: 'HIGH-FIVE',
+    english: 'High five',
+    category: 'greetings',
+    motion: 'static',
+    hands: 1,
+    instructions: 'Hold open palm facing forward.',
+    preview_url: null,
+    demo: null,
+    prototypes: [openFeat1, openFeat2, openFeat3],
+    sample_count: 3,
+    consistency_score: cleanStaticRep.score,
+    is_published: true,
+  };
+  const customStaticOther: CustomSign = {
+    ...customStaticSign,
+    id: 'cs-2',
+    slug: 'pointer-sign',
+    gloss: 'POINTER',
+    english: 'Pointer',
+    prototypes: [pointFeat],
+    sample_count: 1,
+  };
+
+  const staticHit = matchCustomStatic(openFeat2, [customStaticSign, customStaticOther]);
+  assert.equal(staticHit.label, 'high-five');
+  assert.ok(staticHit.confidence >= 0.95);
+  const staticMiss = matchCustomStatic(fistFeat, [customStaticSign, customStaticOther]);
+  assert.equal(staticMiss.label, null);
+
+  // Build dynamic trajectories: swipe right (normal & slightly slower), swipe left (opposite), 2-hand swipe right
+  const makeSwipe = (
+    dirX: number,
+    numFrames: number,
+    durationMs: number,
+    twoHands = false,
+  ) => {
+    const frames: number[][] = [];
+    for (let i = 0; i < numFrames; i++) {
+      const p = i / (numFrames - 1);
+      const ease = p * p * (3 - 2 * p);
+      const wx = 0.5 + dirX * 0.25 * (ease - 0.5);
+      const obs: HandObservation[] = [{ landmarks: makePose('open', wx, 0.5, 0.13), handedness: 'Right' }];
+      if (twoHands) {
+        obs.push({ landmarks: makePose('fist', 0.35, 0.62, 0.13), handedness: 'Left' });
+      }
+      const fv = frameVectorV1(obs);
+      if (fv) frames.push(fv);
+    }
+    return { frames, durationMs };
+  };
+
+  const swipeRight1 = makeSwipe(1, 14, 900);
+  const swipeRight2 = makeSwipe(1, 18, 1250);
+  const swipeRight3 = makeSwipe(1, 12, 850);
+  const swipeLeft = makeSwipe(-1, 14, 950);
+  const swipeRight2H = makeSwipe(1, 14, 950, true);
+
+  const protoR1 = sequenceV1(swipeRight1.frames, swipeRight1.durationMs, CUSTOM_SEQ_FRAMES)!;
+  const protoR2 = sequenceV1(swipeRight2.frames, swipeRight2.durationMs, CUSTOM_SEQ_FRAMES)!;
+  const protoR3 = sequenceV1(swipeRight3.frames, swipeRight3.durationMs, CUSTOM_SEQ_FRAMES)!;
+  const protoL = sequenceV1(swipeLeft.frames, swipeLeft.durationMs, CUSTOM_SEQ_FRAMES)!;
+  assert.equal(protoR1.length, CUSTOM_SEQ_DIM);
+
+  // Dynamic consistency check: clean takes pass, opposite-direction outlier is flagged
+  const dynClean = evaluateSampleConsistency('dynamic', [protoR1, protoR2, protoR3]);
+  assert.ok(dynClean.score >= 0.85, `Expected high dynamic consistency, got ${dynClean.score}`);
+  assert.equal(dynClean.outlierIndices.length, 0);
+
+  const dynDirty = evaluateSampleConsistency('dynamic', [protoR1, protoR2, protoR3, protoL]);
+  assert.ok(dynDirty.outlierIndices.includes(3), 'Opposite-direction take must be flagged as outlier');
+
+  const demo = buildCustomSignDemo({
+    motion: 'dynamic',
+    hands: 1,
+    durationMs: 900,
+    rawFrames: [
+      { a: makePose('open', 0.35, 0.5).map((p) => [p.x, p.y] as [number, number]) },
+      { a: makePose('open', 0.65, 0.5).map((p) => [p.x, p.y] as [number, number]) },
+    ],
+    source: 'Admin Webcam Trainer',
+  });
+  assert.ok(demo && demo.frames.length === 2);
+  for (const [x, y] of demo.frames[0].a) {
+    assert.ok(x >= 0.1 && x <= 0.9 && y >= 0.1 && y <= 0.9, 'Normalized demo coordinates stay inside [0.1..0.9]');
+  }
+
+  const customDynSign: CustomSign = {
+    id: 'cs-3',
+    language: 'fsl',
+    slug: 'kape',
+    gloss: 'KAPE',
+    english: 'Coffee',
+    category: 'needs',
+    motion: 'dynamic',
+    hands: 1,
+    instructions: 'Custom FSL sign for coffee.',
+    preview_url: 'https://youtu.be/dQw4w9WgXcQ',
+    demo,
+    prototypes: [protoR1, protoR2, protoR3],
+    sample_count: 3,
+    consistency_score: dynClean.score,
+    is_published: true,
+  };
+
+  // Tempo-shifted swipe right matches cleanly via Sakoe-Chiba DTW
+  const dynHit = matchCustomDynamic(makeSwipe(1, 20, 1400), [customDynSign]);
+  assert.equal(dynHit.label, 'kape');
+  assert.ok(dynHit.confidence >= 0.82);
+
+  // Opposite-direction swipe left must NOT falsely match swipe right
+  const dynOpp = matchCustomDynamic(swipeLeft, [customDynSign]);
+  assert.equal(dynOpp.label, null, 'Opposite-direction swipe must not match');
+
+  // 2-hand gesture must NOT falsely match a 1-hand custom sign
+  const dynWrongHands = matchCustomDynamic(swipeRight2H, [customDynSign]);
+  assert.equal(dynWrongHands.label, null, '2-hand gesture must not match 1-hand custom sign');
+
+  // Live registry integration: FSL custom sign resolves in FSL EN->Sign & Sign->EN, NOT in ASL!
+  setActiveCustomSigns([customStaticSign, customDynSign]);
+  try {
+    const fslCoffee = translateEnglishToSign('fsl', 'Coffee');
+    assert.equal(fslCoffee.status, 'matched');
+    assert.equal(fslCoffee.steps[0].id, 'kape');
+    assert.equal(fslCoffee.steps[0].previewMediaUrl, 'https://youtu.be/dQw4w9WgXcQ');
+
+    // Strict ASL / FSL isolation
+    const aslCoffee = translateEnglishToSign('asl', 'Coffee');
+    assert.equal(aslCoffee.status, 'unsupported');
+
+    const fslSession = new SignTranslationSession('fsl', { mode: 'word' });
+    const fslRec = fslSession.pushEvent({
+      kind: 'dynamic',
+      label: 'kape',
+      confidence: 0.91,
+      source: 'model',
+      handCount: 1,
+      at: 5000,
+    });
+    assert.equal(fslRec.committed?.id, 'kape');
+    assert.equal(fslRec.translation.english, 'Coffee');
+  } finally {
+    setActiveCustomSigns([]);
+  }
 }
 
 console.log('All core TypeScript tests passed!');

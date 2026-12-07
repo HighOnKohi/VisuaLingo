@@ -7,9 +7,9 @@
  */
 import {
   findVocabById,
+  getAllVocabulary,
   getSuggestedPhrases,
   PHRASES,
-  VOCABULARY,
   type VocabEntry,
 } from '../content/vocabulary';
 import type { SignLanguage } from '../lib/types';
@@ -187,8 +187,8 @@ export function translateEnglishToSign(
     };
   }
 
-  // 4. Single vocabulary word / alias / letter / number match
-  const vocab = VOCABULARY[language];
+  // 4. Single vocabulary word / alias / letter / number / admin custom sign match
+  const vocab = getAllVocabulary(language);
   const matchedWord = vocab.find((v) => v.aliases.includes(normalized));
   if (matchedWord) {
     return {

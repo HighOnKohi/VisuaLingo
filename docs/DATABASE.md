@@ -1,6 +1,6 @@
 # VisuaLingo Database & Supabase Reference
 
-All database definitions live in [`supabase/migrations/20261204000000_init.sql`](../supabase/migrations/20261204000000_init.sql) and seed data in [`supabase/seed.sql`](../supabase/seed.sql) (auto-generated from [`src/content/curriculum.ts`](../src/content/curriculum.ts) via `npm run seed:generate`).
+All database definitions live in [`supabase/migrations/20261204000000_init.sql`](../supabase/migrations/20261204000000_init.sql) and [`supabase/migrations/20261207000000_custom_signs.sql`](../supabase/migrations/20261207000000_custom_signs.sql), and seed data in [`supabase/seed.sql`](../supabase/seed.sql) (auto-generated from [`src/content/curriculum.ts`](../src/content/curriculum.ts) via `npm run seed:generate`).
 
 ---
 
@@ -112,6 +112,28 @@ Admin-uploaded embeddable links:
 | `is_published` | `boolean` | Draft vs visible to learners |
 | `order_index` | `integer` | Sort order |
 
+### 10. `public.custom_signs` (Migration `20261207000000_custom_signs.sql`)
+
+Admin-trained custom signs synced live to all clients (**landmarks-only — zero raw video stored**):
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `uuid` | PK |
+| `language` | `text` | `'asl'` or `'fsl'` (strictly isolated per language) |
+| `slug` | `text` | Unique per `(language, slug)` (e.g. `'coffee'`, `'good-evening'`) |
+| `gloss`, `english` | `text` | Display gloss & English translation |
+| `category` | `text` | `'greetings'`, `'courtesy'`, `'responses'`, `'people'`, `'needs'`, `'emotions'`, `'general'`, `'alphabet'`, `'numbers'` |
+| `motion` | `text` | `'static'` or `'dynamic'` |
+| `hands` | `smallint` | `1` or `2` |
+| `instructions` | `text` | Learner instructions shown in Sign Guide & EN → Sign |
+| `preview_url` | `text` | Optional external tutorial video URL (e.g. YouTube/MP4 link; never uploaded as a file) |
+| `demo` | `jsonb` | Single anonymized 21-point medoid skeleton demo (`SignDemoData`, ~4 KB) for `SignDemoPlayer` |
+| `prototypes` | `jsonb` | Array of compact feature vectors: 63-float `landmarks_v1` (static) or 805-float `seq_v1` at 12 frames (dynamic) |
+| `sample_count` | `integer` | Number of captured takes |
+| `consistency_score` | `real` | Multi-take pairwise consistency score (`0..1`) computed during admin capture |
+| `is_published` | `boolean` | Draft vs live rollout to all users |
+| `created_by` | `uuid` | Nullable FK → `auth.users(id)` `on delete set null` |
+
 ---
 
 ## Triggers & Helper Functions
@@ -148,7 +170,7 @@ select * from public.record_quiz_attempt(
 
 ## Row Level Security (RLS) Matrix
 
-All 9 tables have RLS enabled.
+All 10 tables have RLS enabled.
 
 | Table | `SELECT` | `INSERT / UPDATE / DELETE` |
 | --- | --- | --- |
@@ -161,6 +183,7 @@ All 9 tables have RLS enabled.
 | `daily_activity` | Own rows or admin | Server-only via `record_quiz_attempt()` |
 | `resource_categories` | Public | Admin only |
 | `resources` | Published rows (public) or all (admin) | Admin only |
+| `custom_signs` | Published rows (public) or all (admin) | Admin only |
 
 ---
 
