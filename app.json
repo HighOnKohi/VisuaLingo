@@ -59,6 +59,7 @@
         "expo-build-properties",
         {
           "android": {
+            "minSdkVersion": 28,
             "cmakeVersion": "3.31.6"
           }
         }
