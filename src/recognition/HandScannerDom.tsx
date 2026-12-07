@@ -89,8 +89,7 @@ function isNativeMobileWebView(): boolean {
   );
 }
 
-const DESKTOP_INFER_INTERVAL_MS = 33; // ~30 fps cap on desktop web
-const MOBILE_INFER_INTERVAL_MS = 66; // ~15 fps cap on mobile WebViews keeps UI/scroll silky
+const MAX_INFER_INTERVAL_MS = 33; // ~30 fps cap keeps CPU/GPU cool without throttling below sensor speed
 const EVENT_FLASH_MS = 1350;
 
 export interface DynamicResultPayload {
@@ -170,6 +169,15 @@ async function openCameraStream(
     );
   }
   const attempts: MediaStreamConstraints[] = [
+    {
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: mobile ? 320 : 640, max: 1280 },
+        height: { ideal: mobile ? 240 : 480, max: 720 },
+        frameRate: { ideal: 30, max: 30 },
+      },
+      audio: false,
+    },
     {
       video: {
         facingMode: { ideal: facingMode },
@@ -369,7 +377,6 @@ export default function HandScannerDom({
     let loopRunning = false;
 
     const mobile = isNativeMobileWebView();
-    const baseInferIntervalMs = mobile ? MOBILE_INFER_INTERVAL_MS : DESKTOP_INFER_INTERVAL_MS;
     const maxOverlayWidth = mobile ? 384 : 640;
 
     const initProps = propsRef.current;
@@ -424,12 +431,20 @@ export default function HandScannerDom({
 
         let lastVideoTime = -1;
         let lastInferAt = 0;
-        let emaInferMs = 0;
+        let activeNumHands: 1 | 2 = 2;
         let lastPerfReportAt = performance.now();
         let frameCounter = 0;
         let inferMsSum = 0;
         let lastFps = 0;
         let lastAvgInferMs = 0;
+
+        // Use 1-hand tracking in Alphabet mode (skips per-frame palm re-detection!)
+        const initialDesiredHands: 1 | 2 =
+          initProps.mode === 'alphabet' || !initProps.enableDynamic ? 1 : 2;
+        if (initialDesiredHands !== activeNumHands) {
+          activeNumHands = initialDesiredHands;
+          await landmarker.setOptions({ numHands: initialDesiredHands }).catch(() => { });
+        }
         let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${customSignsSignature(initProps.customSigns)}`;
         let prevHud: HudBanner = {
           text: 'Show your hand…',
@@ -568,8 +583,7 @@ export default function HandScannerDom({
 
           const now = performance.now();
           if (v.currentTime === lastVideoTime) return;
-          const adaptiveInterval = Math.max(baseInferIntervalMs, emaInferMs * 1.4);
-          if (now - lastInferAt < adaptiveInterval) return;
+          if (now - lastInferAt < MAX_INFER_INTERVAL_MS) return;
 
           // Cap overlay canvas backing size so clearing & drawing stays tiny on high-res mobile sensors
           const targetW = Math.min(v.videoWidth, maxOverlayWidth);
@@ -586,6 +600,12 @@ export default function HandScannerDom({
           const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${customSignsSignature(curProps.customSigns)}`;
           if (configKey !== prevConfigKey) {
             prevConfigKey = configKey;
+            const desiredHands: 1 | 2 =
+              curProps.mode === 'alphabet' || !curProps.enableDynamic ? 1 : 2;
+            if (desiredHands !== activeNumHands) {
+              activeNumHands = desiredHands;
+              landmarker.setOptions({ numHands: desiredHands }).catch(() => { });
+            }
             const staticRec = getRecognizer(curProps.language, curProps.customSigns);
             cachedStaticSource = staticRec.source;
             const dynCls = curProps.enableDynamic
@@ -605,10 +625,10 @@ export default function HandScannerDom({
           lastVideoTime = v.currentTime;
           lastInferAt = now;
 
-          // On mobile WebViews whose camera HAL outputs >= 720p despite ideal 320x240,
-          // downsample unmirrored frames into a reusable 320px canvas before MediaPipe.
+          // Avoid extra 2D canvas copies for <= 720p streams (WebGL zero-copy texImage2D(video));
+          // only downscale when a sensor ignores constraints and outputs > 720p (1080p/4K).
           let detectInput: HTMLVideoElement | HTMLCanvasElement = v;
-          if (mobile && v.videoWidth > 480) {
+          if (mobile && v.videoWidth > 720) {
             const iw = 320;
             const ih = Math.max(1, Math.round((iw * v.videoHeight) / v.videoWidth));
             if (!inferCanvas) {
@@ -629,7 +649,6 @@ export default function HandScannerDom({
           const inferStart = performance.now();
           const result = landmarker.detectForVideo(detectInput, nextMonotonicTs(inferStart));
           const inferMs = performance.now() - inferStart;
-          emaInferMs = emaInferMs === 0 ? inferMs : emaInferMs * 0.75 + inferMs * 0.25;
 
           frameCounter += 1;
           inferMsSum += inferMs;

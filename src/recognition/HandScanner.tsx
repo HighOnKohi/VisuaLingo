@@ -8,11 +8,13 @@ import { useApp } from '@/context/AppContext';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import type { CustomSign, SignLanguage } from '@/lib/types';
 
+import { isNativeHandTrackerAvailable } from '../../modules/visualingo-hand-tracker';
 import HandScannerDom, {
   type DynamicResultPayload,
   type EngineTelemetryPayload,
   type HandStatePayload,
 } from './HandScannerDom';
+import { NativeHandScanner } from './NativeHandScanner';
 import type { RecognitionMode } from './modes';
 import type { EngineState, RecognitionEvent } from './temporal-engine';
 
@@ -193,6 +195,32 @@ function HandScannerInner({
           }}>
           <Text style={styles.gateBtnText}>{blocked ? 'Open App Settings' : 'Allow camera'}</Text>
         </Pressable>
+      </View>
+    );
+  }
+
+  // On Android builds with our native CameraX + MediaPipe C++ module, bypass the WebView
+  // completely for 25–30 fps native tracking with zero main-thread blocking.
+  if (Platform.OS === 'android' && isNativeHandTrackerAvailable) {
+    return (
+      <View style={[styles.wrap, { height }]}>
+        <NativeHandScanner
+          language={language}
+          mode={mode}
+          targetLabel={targetLabel}
+          allowedLabels={stableAllowedLabels}
+          customSigns={activeCustomSigns}
+          paused={paused}
+          suspended={suspended}
+          enableDynamic={enableDynamic}
+          onPrediction={onPrediction ? handlePrediction : undefined}
+          onMatch={onMatch ? handleMatch : undefined}
+          onReady={onReady ? handleReady : undefined}
+          onDynamicResult={onDynamicResult ? handleDynamicResult : undefined}
+          onHandState={onHandState ? handleHandState : undefined}
+          onRecognitionEvent={onRecognitionEvent ? handleRecognitionEvent : undefined}
+          onEngineState={onEngineState ? handleEngineState : undefined}
+        />
       </View>
     );
   }

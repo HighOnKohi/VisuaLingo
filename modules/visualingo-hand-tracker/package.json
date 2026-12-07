@@ -1,0 +1,7 @@
+{
+  "name": "visualingo-hand-tracker",
+  "version": "1.0.0",
+  "description": "Native Android CameraX + MediaPipe HandLandmarker local Expo module for VisuaLingo",
+  "main": "index.ts",
+  "private": true
+}

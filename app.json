@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.visualingo.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#14A63B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -54,6 +54,7 @@
       ],
       "./plugins/withAndroidReleaseSigning",
       "./plugins/withAndroidDomCamera",
+      "./plugins/withAndroidHandTrackerModel",
       [
         "expo-build-properties",
         {

@@ -232,6 +232,15 @@ async function openTrainerCameraStream(
     {
       video: {
         facingMode: { ideal: facingMode },
+        width: { ideal: mobile ? 320 : 640, max: 1280 },
+        height: { ideal: mobile ? 240 : 480, max: 720 },
+        frameRate: { ideal: 30, max: 30 },
+      },
+      audio: false,
+    },
+    {
+      video: {
+        facingMode: { ideal: facingMode },
         width: { ideal: mobile ? 320 : 640 },
         height: { ideal: mobile ? 240 : 480 },
       },
@@ -511,7 +520,6 @@ export default function AdminSignTrainerDom({
     let rafId = 0;
 
     const mobile = isNativeMobileWebView();
-    const baseInferIntervalMs = mobile ? 66 : 33;
     const maxOverlayWidth = mobile ? 384 : 640;
     let inferCanvas: HTMLCanvasElement | null = null;
     let inferCtx: CanvasRenderingContext2D | null = null;
@@ -539,7 +547,6 @@ export default function AdminSignTrainerDom({
         const cachedCtx = canvasRef.current?.getContext('2d') ?? null;
         let lastVideoTime = -1;
         let lastInferAt = 0;
-        let emaInferMs = 0;
         let lastHandsReported = -1;
         let lastCountdownReported = -1;
 
@@ -591,8 +598,7 @@ export default function AdminSignTrainerDom({
 
           const now = performance.now();
           if (v.currentTime === lastVideoTime) return;
-          const adaptiveInterval = Math.max(baseInferIntervalMs, emaInferMs * 1.4);
-          if (now - lastInferAt < adaptiveInterval) return;
+          if (now - lastInferAt < 33) return;
 
           const targetW = Math.min(v.videoWidth, maxOverlayWidth);
           const targetH = Math.max(1, Math.round((targetW * v.videoHeight) / v.videoWidth));
@@ -607,7 +613,7 @@ export default function AdminSignTrainerDom({
           lastInferAt = now;
 
           let detectInput: HTMLVideoElement | HTMLCanvasElement = v;
-          if (mobile && v.videoWidth > 480) {
+          if (mobile && v.videoWidth > 720) {
             const iw = 320;
             const ih = Math.max(1, Math.round((iw * v.videoHeight) / v.videoWidth));
             if (!inferCanvas) {
@@ -627,8 +633,6 @@ export default function AdminSignTrainerDom({
           // Detect on UNMIRRORED frame
           const inferStart = performance.now();
           const result = landmarker.detectForVideo(detectInput, nextMonotonicTs(inferStart));
-          const inferMs = performance.now() - inferStart;
-          emaInferMs = emaInferMs === 0 ? inferMs : emaInferMs * 0.75 + inferMs * 0.25;
           const obs = extractObservations(result);
 
           if (obs.length !== lastHandsReported) {
