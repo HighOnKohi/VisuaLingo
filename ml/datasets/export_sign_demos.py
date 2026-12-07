@@ -284,6 +284,50 @@ def extract_fsl105_demos(needed_labels: List[str]) -> Dict[str, Any]:
     return demos
 
 
+def extract_fsl_number_demos(data_dir: str) -> Dict[str, Any]:
+    """Extract 1 canonical 21-point static handshape per FSL number 1..9 from Transactional FSL."""
+    from datasets.prepare_transactional_fsl import TRANSACTIONAL_NUMBER_MAP
+
+    inv = {v: k for k, v in TRANSACTIONAL_NUMBER_MAP.items() if v != "10"}
+    demos: Dict[str, Any] = {}
+    for num, folder in sorted(inv.items()):
+        files = sorted(glob.glob(os.path.join(data_dir, folder, "*.npy")))
+        vecs = []
+        raw_pts = []
+        for fp in files:
+            arr = np.load(fp, allow_pickle=True)
+            if arr.ndim != 2 or arr.shape[1] != 225:
+                continue
+            mid_pts = None
+            mid_hand = "Right"
+            valid = []
+            for i in range(arr.shape[0]):
+                lh = arr[i, 99:162].reshape(21, 3)
+                rh = arr[i, 162:225].reshape(21, 3)
+                if np.abs(rh).sum() > 1e-6 and np.isfinite(rh).all():
+                    valid.append((rh, "Right"))
+                elif np.abs(lh).sum() > 1e-6 and np.isfinite(lh).all():
+                    valid.append((lh, "Left"))
+            if not valid:
+                continue
+            mid_pts, mid_hand = valid[len(valid) // 2]
+            vecs.append(landmarks_v1(mid_pts, mid_hand))
+            raw_pts.append(mid_pts)
+        if not vecs:
+            continue
+        mat = np.vstack(vecs)
+        med = np.median(mat, axis=0)
+        best_i = int(np.argmin(np.linalg.norm(mat - med, axis=1)))
+        demos[num] = {
+            "kind": "static",
+            "hands": 1,
+            "durationMs": 0,
+            "frames": normalize_frames_to_viewport([{"a": raw_pts[best_i], "b": None}], pad=0.14),
+            "source": "Transactional FSL (CC BY 4.0)",
+        }
+    return demos
+
+
 def main() -> int:
     asl_demos = export_asl_static_demos()
 
@@ -293,6 +337,8 @@ def main() -> int:
 
     tx_dir = find_recorded_data_dir(os.path.join(ML_ROOT, "data", "raw", "transactional_fsl", "extracted"))
     fsl_demos: Dict[str, Any] = {}
+    if tx_dir:
+        fsl_demos.update(extract_fsl_number_demos(tx_dir))
     need_105: List[str] = []
     for lbl in fsl_labels:
         if lbl in PREFER_TRANSACTIONAL and tx_dir:

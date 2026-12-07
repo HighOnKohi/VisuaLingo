@@ -77,7 +77,11 @@ export function ResourceEmbed({
       {parsed.kind === 'image' ? (
         <Image
           source={{ uri: parsed.embedUrl }}
-          style={{ width: '100%', height: height ?? 260, backgroundColor: '#111' }}
+          style={{
+            width: '100%',
+            height: height ?? 260,
+            backgroundColor: parsed.embedUrl.includes('abc-gifs') ? '#FFFFFF' : '#111',
+          }}
           contentFit="contain"
         />
       ) : Platform.OS === 'web' ? (

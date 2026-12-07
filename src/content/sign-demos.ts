@@ -75,6 +75,8 @@ export function getSupportedSignCatalog(
   const addEntry = (id: string, motion: 'static' | 'dynamic', backing: 'trained' | 'starter') => {
     const vocab = findVocabById(language, id);
     const demo = getSignDemo(language, id);
+    // Only surface signs that actually have a visual preview (Lifeprint photo/video or animated landmark demo)
+    if (!vocab?.previewMediaUrl && !demo) return;
     const existing = byId.get(id);
     if (existing && existing.backing === 'trained' && backing !== 'trained') return;
     byId.set(id, {

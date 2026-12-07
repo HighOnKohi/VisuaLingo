@@ -5,10 +5,12 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ResourceEmbed } from '@/components/ResourceEmbed';
+import { SignDemoPlayer } from '@/components/SignDemoPlayer';
 import { Card, Centered, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { CATEGORIES } from '@/content/curriculum';
-import { findVocabById } from '@/content/vocabulary';
+import { getSignDemo } from '@/content/sign-demos';
+import { findVocabById, PHRASES, type VocabEntry } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchLesson } from '@/lib/api';
@@ -25,6 +27,7 @@ export default function LessonScreen() {
   );
   const [loading, setLoading] = useState(!lesson);
   const [index, setIndex] = useState(0);
+  const [phraseStepIdx, setPhraseStepIdx] = useState(0);
   const [showCamera, setShowCamera] = useState(false);
   const [practicedIds, setPracticedIds] = useState<Record<string, boolean>>({});
 
@@ -65,14 +68,33 @@ export default function LessonScreen() {
   const catMeta = CATEGORIES[lesson.category];
   const canCamera = item.recognizable && isSignRecognizable(lesson.language, item.sign_label);
   const practiced = Boolean(practicedIds[item.id]);
-  const lifeprintVocab =
-    !item.media_url && lesson.language === 'asl'
-      ? findVocabById('asl', item.sign_label)
+  const directVocab = !item.media_url ? findVocabById(lesson.language, item.sign_label) : null;
+  const directMediaUrl = directVocab?.previewMediaUrl ?? null;
+
+  // Map multi-word ASL phrase lesson slugs to their verified step-by-step Lifeprint previews
+  const PHRASE_SLUG_MAP: Record<string, string> = {
+    'whats-your-name': 'what-is-your-name',
+    'i-dont-understand': 'i-do-not-understand',
+  };
+  const phraseSteps: VocabEntry[] = (() => {
+    if (item.media_url || directMediaUrl || lesson.language !== 'asl') return [];
+    const lookupId = PHRASE_SLUG_MAP[item.sign_label] ?? item.sign_label;
+    const match = PHRASES.asl.find((p) => p.id === lookupId);
+    if (!match) return [];
+    return match.signSequence
+      .map((sid) => findVocabById('asl', sid))
+      .filter((v): v is VocabEntry => Boolean(v?.previewMediaUrl));
+  })();
+  const activePhraseStep =
+    phraseSteps.length > 0 ? phraseSteps[Math.min(phraseStepIdx, phraseSteps.length - 1)] : null;
+  const offlineDemo =
+    !item.media_url && !directMediaUrl && !activePhraseStep
+      ? getSignDemo(lesson.language, item.sign_label)
       : null;
-  const lifeprintMediaUrl = lifeprintVocab?.previewMediaUrl ?? lifeprintVocab?.referenceUrl ?? null;
 
   const go = (next: number) => {
     setIndex(next);
+    setPhraseStepIdx(0);
     setShowCamera(false);
   };
 
@@ -126,14 +148,56 @@ export default function LessonScreen() {
 
             {item.media_url ? (
               <ResourceEmbed key={item.media_url} url={item.media_url} title={item.meaning} height={240} />
-            ) : lifeprintMediaUrl ? (
+            ) : directMediaUrl ? (
               <ResourceEmbed
-                key={lifeprintMediaUrl}
-                url={lifeprintMediaUrl}
-                externalUrl={lifeprintVocab?.referenceUrl}
-                externalLabel={lifeprintVocab?.referenceUrl ? 'Full Lifeprint page' : undefined}
-                title={`${item.meaning} — Lifeprint ASL`}
-                height={lifeprintVocab?.previewMediaUrl ? 240 : 340}
+                key={directMediaUrl}
+                url={directMediaUrl}
+                externalUrl={directVocab?.referenceUrl}
+                externalLabel={directVocab?.referenceLabel ?? (directVocab?.referenceUrl ? 'Full Lifeprint page' : undefined)}
+                title={`${item.meaning} — Lifeprint`}
+                height={240}
+              />
+            ) : activePhraseStep?.previewMediaUrl ? (
+              <View style={{ gap: Spacing.sm }}>
+                <View style={styles.phraseStepRow}>
+                  {phraseSteps.map((st, sIdx) => {
+                    const active = sIdx === Math.min(phraseStepIdx, phraseSteps.length - 1);
+                    return (
+                      <Pressable
+                        key={`${st.id}-${sIdx}`}
+                        onPress={() => setPhraseStepIdx(sIdx)}
+                        style={[
+                          styles.phraseStepPill,
+                          {
+                            backgroundColor: active ? Palette.purple : theme.muted,
+                            borderColor: active ? Palette.purpleDark : theme.border,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.phraseStepText,
+                            { color: active ? '#FFFFFF' : theme.text },
+                          ]}>
+                          {sIdx + 1}. {st.gloss}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <ResourceEmbed
+                  key={activePhraseStep.previewMediaUrl}
+                  url={activePhraseStep.previewMediaUrl}
+                  externalUrl={activePhraseStep.referenceUrl}
+                  externalLabel={activePhraseStep.referenceLabel ?? 'Full Lifeprint page'}
+                  title={`${activePhraseStep.english} — Lifeprint ASL`}
+                  height={240}
+                />
+              </View>
+            ) : offlineDemo ? (
+              <SignDemoPlayer
+                demo={offlineDemo}
+                title={item.meaning}
+                size={215}
               />
             ) : null}
 
@@ -299,6 +363,14 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   pillText: { fontSize: 13, fontWeight: '800' },
+  phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
+  phraseStepPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 1.5,
+  },
+  phraseStepText: { fontSize: 12, fontWeight: '800' },
   navRow: { flexDirection: 'row', gap: Spacing.md },
   skipQuiz: { alignItems: 'center', paddingVertical: Spacing.xs },
   skipQuizText: { fontSize: 13, fontWeight: '700', color: Palette.blue },

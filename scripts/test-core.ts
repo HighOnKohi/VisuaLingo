@@ -532,6 +532,24 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.ok(aslBath.steps[0].previewMediaUrl?.includes('youtu.be/2xdhyJEgXdI'));
   assert.ok(aslBath.steps[0].referenceUrl?.includes('lifeprint.com'));
 
+  // ASL HELLO must use videos/hello.mp4 (salute), NOT videos/hi.mp4 (fingerspelled H-I)
+  const aslHello = translateEnglishToSign('asl', 'Hello');
+  assert.equal(aslHello.status, 'matched');
+  assert.ok(aslHello.steps[0].previewMediaUrl?.includes('videos/hello.mp4'));
+
+  // Every individual letter A-Z and number 0-10 in ASL has a verified Lifeprint preview
+  for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const entry = findVocabById('asl', ch);
+    assert.ok(
+      entry?.previewMediaUrl?.includes(`abc-gifs/${ch.toLowerCase()}.gif`),
+      `Missing Lifeprint preview for letter ${ch}`,
+    );
+  }
+  for (const n of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) {
+    const entry = findVocabById('asl', n);
+    assert.ok(entry?.previewMediaUrl, `Missing Lifeprint preview for ASL number ${n}`);
+  }
+
   // ASL "What is your name?" -> YOUR + NAME + WHAT
   const aslNameQ = translateEnglishToSign('asl', "What's your name?");
   assert.equal(aslNameQ.status, 'matched');

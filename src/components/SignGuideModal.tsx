@@ -190,25 +190,23 @@ export function SignGuideModal({
                   </View>
                 </View>
 
-                {/* Visual demo: offline animated skeleton demo AND/OR ASL Lifeprint video */}
-                {selectedSign.demo && (
+                {/* Visual demo: verified Lifeprint preview first when present, else offline animated hand skeleton */}
+                {selectedSign.previewMediaUrl ? (
+                  <ResourceEmbed
+                    key={selectedSign.previewMediaUrl}
+                    url={selectedSign.previewMediaUrl}
+                    externalUrl={selectedSign.referenceUrl}
+                    externalLabel={selectedSign.referenceLabel ?? (selectedSign.referenceUrl ? 'Full Lifeprint page' : undefined)}
+                    title={`${selectedSign.english} — Lifeprint ASL`}
+                    height={220}
+                  />
+                ) : selectedSign.demo ? (
                   <SignDemoPlayer
                     demo={selectedSign.demo}
                     title={`${selectedSign.gloss} → ${selectedSign.english}`}
                     size={215}
                   />
-                )}
-
-                {selectedSign.previewMediaUrl && (
-                  <ResourceEmbed
-                    key={selectedSign.previewMediaUrl}
-                    url={selectedSign.previewMediaUrl}
-                    externalUrl={selectedSign.referenceUrl}
-                    externalLabel={selectedSign.referenceUrl ? 'Full Lifeprint page' : undefined}
-                    title={`${selectedSign.english} — ASL Video`}
-                    height={210}
-                  />
-                )}
+                ) : null}
 
                 <View style={[styles.tipBox, { backgroundColor: theme.muted }]}>
                   <Ionicons name="hand-left-outline" size={16} color={Palette.blue} />

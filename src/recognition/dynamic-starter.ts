@@ -159,14 +159,14 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
 
       // HELP: one fist + one open palm lifting upward together (negative dy in image coords)
       const hasFistAndPalm =
-        (aFistRatio >= 0.55 && bOpenRatio >= 0.55) ||
-        (aOpenRatio >= 0.55 && bFistRatio >= 0.55);
+        (aFistRatio >= 0.45 && bOpenRatio >= 0.45) ||
+        (aOpenRatio >= 0.45 && bFistRatio >= 0.45);
       if (
         hasFistAndPalm &&
-        dyA <= -0.45 &&
-        dyB <= -0.45 &&
-        Math.abs(dyA) > Math.abs(dxA) * 1.2 &&
-        Math.abs(dyB) > Math.abs(dxB) * 1.2
+        dyA <= -0.35 &&
+        dyB <= -0.35 &&
+        Math.abs(dyA) > Math.abs(dxA) * 1.15 &&
+        Math.abs(dyB) > Math.abs(dxB) * 1.15
       ) {
         return { label: 'help', confidence: 0.78, best: 'help', margin: 0.3 };
       }
@@ -178,8 +178,8 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
       const sepMin = Math.min(...seps);
       const sepMax = Math.max(...seps);
       const sepRange = sepMax - sepMin;
-      const sepReversals = countReversals(seps, 0.14);
-      if (sepRange >= 0.4 && sepMin <= 1.35 && sepReversals >= 2) {
+      const sepReversals = countReversals(seps, 0.12);
+      if (sepRange >= 0.32 && sepMin <= 1.4 && sepReversals >= 2) {
         return { label: 'more', confidence: 0.76, best: 'more', margin: 0.28 };
       }
     }
@@ -206,11 +206,11 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
   const isFist = fistA / n >= 0.65;
 
   const isCircular =
-    xRange >= 0.45 &&
-    yRange >= 0.45 &&
+    xRange >= 0.34 &&
+    yRange >= 0.34 &&
     xRange / (yRange || 1e-6) >= 0.45 &&
     xRange / (yRange || 1e-6) <= 2.2 &&
-    winding >= 3.8;
+    winding >= 3.2;
 
   if (isOpen && isCircular) {
     return { label: 'please', confidence: 0.77, best: 'please', margin: 0.28 };
@@ -218,10 +218,10 @@ export function classifyStarterDynamicAsl(segment: Segment): SeqPrediction {
   if (isFist && isCircular) {
     return { label: 'sorry', confidence: 0.77, best: 'sorry', margin: 0.28 };
   }
-  if (isFist && yRange >= 0.45 && yRange > xRange * 1.5 && yReversals >= 2) {
+  if (isFist && yRange >= 0.32 && yRange > xRange * 1.4 && yReversals >= 2) {
     return { label: 'yes', confidence: 0.78, best: 'yes', margin: 0.3 };
   }
-  if (isOpen && xRange >= 0.75 && xRange > yRange * 1.45 && winding < 3.0) {
+  if (isOpen && !isCircular && xRange >= 0.55 && xRange > yRange * 1.25) {
     return { label: 'hello', confidence: 0.76, best: 'hello', margin: 0.26 };
   }
   // THANK-YOU: flat open hand moving smoothly downward and/or forward toward camera (scale grows)

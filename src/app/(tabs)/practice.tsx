@@ -6,6 +6,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EnglishToSignView } from '@/components/EnglishToSignView';
+import { ResourceEmbed } from '@/components/ResourceEmbed';
 import { SignDemoPlayer } from '@/components/SignDemoPlayer';
 import { SignGuideModal } from '@/components/SignGuideModal';
 import { SignToEnglishView } from '@/components/SignToEnglishView';
@@ -60,6 +61,7 @@ export default function PracticeScreen() {
     () => getSupportedSignCatalog(language, 'practice'),
     [language],
   );
+  const targetVocab = target ? findVocabById(language, target) : null;
   const targetDemo = target ? getSignDemo(language, target) : null;
 
   // Map sign_label -> lesson item for showing meaning + instructions.
@@ -220,14 +222,23 @@ export default function PracticeScreen() {
                         ? lookupInfo(detected.label)?.meaning ?? detected.label
                         : 'Waiting for hand…'}
                   </Text>
-                  {targetDemo && (
+                  {targetVocab?.previewMediaUrl ? (
+                    <ResourceEmbed
+                      key={targetVocab.previewMediaUrl}
+                      url={targetVocab.previewMediaUrl}
+                      externalUrl={targetVocab.referenceUrl}
+                      externalLabel={targetVocab.referenceLabel}
+                      title={targetVocab.english}
+                      height={200}
+                    />
+                  ) : targetDemo ? (
                     <SignDemoPlayer
                       demo={targetDemo}
                       title={lookupInfo(target)?.meaning ?? target ?? undefined}
                       size={180}
                       compact
                     />
-                  )}
+                  ) : null}
                   {activeInfo?.instructions && (
                     <Text style={[styles.readoutHint, { color: theme.textSecondary }]}>
                       {activeInfo.instructions}

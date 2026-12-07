@@ -117,19 +117,33 @@ const ALPHABET_ENTRIES: VocabEntry[] = Object.entries(ALPHABET_INSTRUCTIONS).map
   motion: meta.motion,
   hands: 1,
   instructions: meta.instructions,
+  // Verified HTTP 200 (1600x1600 HD) Lifeprint ASL manual alphabet illustration (shared base manual alphabet)
+  previewMediaUrl: lpAsset(`fingerspelling/abc-gifs/${letter.toLowerCase()}.gif`),
+  referenceUrl: lpAsset('fingerspelling/abc.htm'),
+  referenceLabel: 'Lifeprint Manual Alphabet',
   aliases: [letter.toLowerCase(), `letter ${letter.toLowerCase()}`],
 }));
 
-const ASL_NUMBER_ENTRIES: VocabEntry[] = Object.entries(NUMBER_INSTRUCTIONS).map(([num, meta]) => ({
-  id: num,
-  gloss: num,
-  english: `Number ${num}`,
-  category: 'numbers',
-  motion: meta.motion,
-  hands: 1,
-  instructions: meta.instructions,
-  aliases: [num, meta.word, `number ${num}`],
-}));
+const ASL_NUMBER_ENTRIES: VocabEntry[] = Object.entries(NUMBER_INSTRUCTIONS).map(([num, meta]) => {
+  const n = Number(num);
+  return {
+    id: num,
+    gloss: num,
+    english: `Number ${num}`,
+    category: 'numbers',
+    motion: meta.motion,
+    hands: 1,
+    instructions: meta.instructions,
+    // Verified HTTP 200 Lifeprint number photos (01..10) + O-handshape for 0
+    previewMediaUrl:
+      n === 0
+        ? lpAsset('fingerspelling/abc-gifs/o.gif')
+        : lpAsset(`signjpegs/numbers/number${String(n).padStart(2, '0')}.jpg`),
+    referenceUrl: lp('n/numbers'),
+    referenceLabel: 'Lifeprint ASL Numbers',
+    aliases: [num, meta.word, `number ${num}`],
+  };
+});
 
 const FSL_NUMBER_ENTRIES: VocabEntry[] = ['1', '2', '3', '4', '5'].map((num) => {
   const meta = NUMBER_INSTRUCTIONS[num];
@@ -158,8 +172,8 @@ const ASL_WORDS: VocabEntry[] = [
     category: 'greetings',
     motion: 'dynamic',
     hands: 1,
-    instructions: 'Touch a flat open hand near the side of your forehead and move it outward in a friendly wave/salute.',
-    previewMediaUrl: lpAsset('videos/hi.mp4'),
+    instructions: 'Touch a flat open hand near the side of your forehead and move it outward in a friendly salute.',
+    previewMediaUrl: lpAsset('videos/hello.mp4'),
     referenceUrl: lp('h/hello'),
     referenceLabel: 'Watch on Lifeprint (ASL)',
     aliases: ['hello', 'hi', 'hey'],
