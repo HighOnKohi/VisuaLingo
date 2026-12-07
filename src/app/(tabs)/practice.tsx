@@ -6,9 +6,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EnglishToSignView } from '@/components/EnglishToSignView';
-import { ResourceEmbed } from '@/components/ResourceEmbed';
-import { SignDemoPlayer } from '@/components/SignDemoPlayer';
 import { SignGuideModal } from '@/components/SignGuideModal';
+import { SignPreview } from '@/components/SignPreview';
 import { SignToEnglishView } from '@/components/SignToEnglishView';
 import { Card, Centered, Chip, TopStatsBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -231,23 +230,16 @@ export default function PracticeScreen() {
                         ? lookupInfo(detected.label)?.meaning ?? detected.label
                         : 'Waiting for hand…'}
                   </Text>
-                  {targetVocab?.previewMediaUrl ? (
-                    <ResourceEmbed
-                      key={targetVocab.previewMediaUrl}
-                      url={targetVocab.previewMediaUrl}
-                      externalUrl={targetVocab.referenceUrl}
-                      externalLabel={targetVocab.referenceLabel}
-                      title={targetVocab.english}
-                      height={200}
-                    />
-                  ) : targetDemo ? (
-                    <SignDemoPlayer
-                      demo={targetDemo}
-                      title={lookupInfo(target)?.meaning ?? target ?? undefined}
-                      size={180}
-                      compact
-                    />
-                  ) : null}
+                  <SignPreview
+                    demo={targetDemo}
+                    videoUrl={targetVocab?.previewMediaUrl}
+                    referenceUrl={targetVocab?.referenceUrl}
+                    referenceLabel={targetVocab?.referenceLabel}
+                    title={lookupInfo(target)?.meaning ?? target ?? undefined}
+                    demoSize={185}
+                    videoHeight={200}
+                    compact
+                  />
                   {activeInfo?.instructions && (
                     <Text style={[styles.readoutHint, { color: theme.textSecondary }]}>
                       {activeInfo.instructions}

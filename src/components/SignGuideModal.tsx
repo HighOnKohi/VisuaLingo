@@ -11,8 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ResourceEmbed } from '@/components/ResourceEmbed';
-import { SignDemoPlayer } from '@/components/SignDemoPlayer';
+import { SignPreview } from '@/components/SignPreview';
 import { Card, Centered, Chip, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
@@ -205,28 +204,16 @@ export function SignGuideModal({
                   </View>
                 </View>
 
-                {/* Visual demo: verified tutorial preview when present, plus landmark skeleton for custom/FSL signs */}
-                {selectedSign.previewMediaUrl ? (
-                  <ResourceEmbed
-                    key={selectedSign.previewMediaUrl}
-                    url={selectedSign.previewMediaUrl}
-                    externalUrl={selectedSign.referenceUrl}
-                    externalLabel={
-                      selectedSign.referenceLabel ??
-                      (selectedSign.referenceUrl ? 'Full reference page' : undefined)
-                    }
-                    title={selectedSign.english}
-                    height={220}
-                  />
-                ) : null}
-                {selectedSign.demo &&
-                (!selectedSign.previewMediaUrl || selectedSign.backing === 'custom') ? (
-                  <SignDemoPlayer
-                    demo={selectedSign.demo}
-                    title={`${selectedSign.gloss} → ${selectedSign.english}`}
-                    size={215}
-                  />
-                ) : null}
+                {/* Unified consistent Hand Preview (default) with optional real Video Tutorial toggle */}
+                <SignPreview
+                  demo={selectedSign.demo}
+                  videoUrl={selectedSign.previewMediaUrl}
+                  referenceUrl={selectedSign.referenceUrl}
+                  referenceLabel={selectedSign.referenceLabel}
+                  title={`${selectedSign.gloss} → ${selectedSign.english}`}
+                  demoSize={215}
+                  videoHeight={220}
+                />
 
                 <View style={[styles.tipBox, { backgroundColor: theme.muted }]}>
                   <Ionicons name="hand-left-outline" size={16} color={Palette.blue} />
@@ -323,8 +310,11 @@ export function SignGuideModal({
                       </Text>
                     </View>
                     <View style={styles.rowRight}>
+                      {item.previewMediaUrl && (
+                        <Ionicons name="videocam-outline" size={16} color={Palette.blue} />
+                      )}
                       {item.demo && (
-                        <Ionicons name="play-circle" size={18} color={Palette.purple} />
+                        <Ionicons name="hand-left-outline" size={16} color={Palette.purple} />
                       )}
                       <View
                         style={[

@@ -3,8 +3,7 @@ import { router } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ResourceEmbed } from '@/components/ResourceEmbed';
-import { SignDemoPlayer } from '@/components/SignDemoPlayer';
+import { SignPreview } from '@/components/SignPreview';
 import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
@@ -33,7 +32,6 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const [submittedQuery, setSubmittedQuery] = useState('Hello');
   const [stepIndex, setStepIndex] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
-  const [showPreview, setShowPreview] = useState(true);
 
   // Collect admin-attached media_url per sign_label from the active language's lessons.
   const mediaByLabel = useMemo(() => {
@@ -303,49 +301,16 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               </View>
             </View>
 
-            {/* Inline demonstration media: admin-attached media first, else direct Lifeprint ASL video/GIF */}
-            {activeStep.mediaUrl ? (
-              <ResourceEmbed
-                key={activeStep.mediaUrl}
-                url={activeStep.mediaUrl}
-                title={activeStep.english}
-                height={240}
-              />
-            ) : activeStep.previewMediaUrl || activeStep.referenceUrl ? (
-              <View style={styles.previewWrap}>
-                <Pressable
-                  onPress={() => setShowPreview((p) => !p)}
-                  style={styles.previewHeader}>
-                  <View style={styles.previewHeaderLeft}>
-                    <Ionicons name="videocam" size={16} color={Palette.blue} />
-                    <Text style={[styles.previewTitle, { color: theme.text }]}>
-                      {activeStep.referenceUrl?.includes('lifeprint.com')
-                        ? 'ASL Video Demo (Lifeprint)'
-                        : `${LANGUAGES[language].short} Video Demo`}
-                    </Text>
-                  </View>
-                  <Text style={styles.previewToggle}>
-                    {showPreview ? 'Hide' : 'Show'}
-                  </Text>
-                </Pressable>
-                {showPreview && (
-                  <ResourceEmbed
-                    key={activeStep.previewMediaUrl ?? activeStep.referenceUrl!}
-                    url={activeStep.previewMediaUrl ?? activeStep.referenceUrl!}
-                    externalUrl={activeStep.referenceUrl ?? undefined}
-                    externalLabel={activeStep.referenceUrl ? 'Full Lifeprint page' : undefined}
-                    title={`${activeStep.english} — Lifeprint ASL`}
-                    height={activeStep.previewMediaUrl ? 240 : 340}
-                  />
-                )}
-              </View>
-            ) : activeDemo ? (
-              <SignDemoPlayer
-                demo={activeDemo}
-                title={`${activeStep.gloss} → ${activeStep.english}`}
-                size={215}
-              />
-            ) : null}
+            {/* Unified consistent Hand Preview (default) with optional real Video Tutorial toggle */}
+            <SignPreview
+              demo={activeDemo}
+              videoUrl={activeStep.mediaUrl ?? activeStep.previewMediaUrl}
+              referenceUrl={activeStep.mediaUrl ? null : activeStep.referenceUrl}
+              referenceLabel={activeStep.mediaUrl ? null : activeStep.referenceLabel}
+              title={`${activeStep.gloss} → ${activeStep.english}`}
+              demoSize={215}
+              videoHeight={240}
+            />
 
             <Text style={[styles.instructions, { color: theme.text }]}>
               {activeStep.instructions}
@@ -530,15 +495,6 @@ const styles = StyleSheet.create({
   stepGloss: { fontSize: 20, fontWeight: '900', marginTop: 2 },
   stepEnglish: { fontSize: 13, fontWeight: '600' },
   instructions: { fontSize: 14, lineHeight: 21 },
-  previewWrap: { gap: Spacing.xs },
-  previewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  previewHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  previewTitle: { fontSize: 13, fontWeight: '800' },
-  previewToggle: { fontSize: 12, fontWeight: '800', color: Palette.blue },
   fslNote: {
     flexDirection: 'row',
     alignItems: 'flex-start',

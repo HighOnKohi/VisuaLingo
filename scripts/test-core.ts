@@ -655,6 +655,26 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   );
   assert.equal(fslGm.kind, 'phrase');
   assert.equal(fslGm.english, 'Good morning.');
+
+  // Every built-in recognizable ASL & FSL sign has a consistent 21-pt hand demo in assets/demos/sign-demos.json
+  const demosBundle = JSON.parse(
+    readFileSync(join(process.cwd(), 'assets', 'demos', 'sign-demos.json'), 'utf8'),
+  ) as { asl: Record<string, { frames: { a: number[][] }[] }>; fsl: Record<string, { frames: { a: number[][] }[] }> };
+  for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    assert.ok(demosBundle.asl[ch]?.frames?.[0]?.a?.length === 21, `Missing ASL 21-pt demo for ${ch}`);
+    assert.ok(demosBundle.fsl[ch]?.frames?.[0]?.a?.length === 21, `Missing FSL 21-pt demo for ${ch}`);
+  }
+  for (const n of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']) {
+    assert.ok(demosBundle.asl[n]?.frames?.[0]?.a?.length === 21, `Missing ASL 21-pt demo for ${n}`);
+    assert.ok(demosBundle.fsl[n]?.frames?.[0]?.a?.length === 21, `Missing FSL 21-pt demo for ${n}`);
+  }
+  for (const lbl of ['i-love-you', 'hello', 'thank-you', 'please', 'sorry', 'yes', 'help', 'more']) {
+    assert.ok(demosBundle.asl[lbl]?.frames?.[0]?.a?.length === 21, `Missing ASL 21-pt demo for ${lbl}`);
+  }
+  assert.ok(demosBundle.fsl['i-love-you']?.frames?.[0]?.a?.length === 21, 'Missing FSL 21-pt demo for i-love-you');
+  for (const lbl of fslActiveLabels) {
+    assert.ok(demosBundle.fsl[lbl]?.frames?.[0]?.a?.length === 21, `Missing FSL 21-pt demo for ${lbl}`);
+  }
 }
 
 // 9. Admin-trained custom signs: static/dynamic matching, DTW speed tolerance, outlier checks, live sync
