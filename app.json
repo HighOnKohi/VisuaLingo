@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.visualingo.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#14A63B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

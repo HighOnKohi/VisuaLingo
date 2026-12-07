@@ -286,7 +286,7 @@ internal class HandTrackerView(
       listOf(Delegate.CPU to "CPU")
     }
 
-    var lastErr: Throwable? = null
+    var firstErr: Throwable? = null
     for ((delegate, label) in delegates) {
       try {
         val baseOptions = BaseOptions.builder()
@@ -313,12 +313,17 @@ internal class HandTrackerView(
         Log.i(TAG, "Initialized native HandLandmarker (delegate=$label, numHands=$numHands)")
         return instance to label
       } catch (t: Throwable) {
-        lastErr = t
-        Log.w(TAG, "Failed to init HandLandmarker with delegate=$label: ${t.message}")
+        if (firstErr == null) firstErr = t
+        Log.w(TAG, "Failed to init HandLandmarker with delegate=$label: ${t.javaClass.simpleName}: ${t.message}", t)
       }
     }
 
-    val msg = lastErr?.message ?: "Failed to initialize native MediaPipe HandLandmarker."
+    val root = firstErr?.cause ?: firstErr
+    val msg = if (root != null) {
+      "${root.javaClass.simpleName}: ${root.message ?: "Failed to initialize native MediaPipe HandLandmarker."}"
+    } else {
+      "Failed to initialize native MediaPipe HandLandmarker."
+    }
     post {
       if (!destroyed) {
         onTrackerError(mapOf("message" to msg))

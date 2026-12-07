@@ -1,3 +1,6 @@
 -keep class com.visualingo.handtracker.** { *; }
 -keep class com.google.mediapipe.** { *; }
+-keep class com.google.common.flogger.** { *; }
+-keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
 -dontwarn com.google.mediapipe.**
+-dontwarn com.google.common.flogger.**
