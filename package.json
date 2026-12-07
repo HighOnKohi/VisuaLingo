@@ -48,7 +48,7 @@
     "android:sign-apk": "node scripts/sign-apk.mjs --sign-only",
     "android:release": "node scripts/sign-apk.mjs",
     "android:release:arm64": "node scripts/sign-apk.mjs --arch arm64-v8a",
-    "ios": "expo start --ios",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "build:web": "expo export -p web",
     "lint": "expo lint",
