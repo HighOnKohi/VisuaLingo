@@ -30,7 +30,7 @@ export interface NativeHandTrackerViewProps {
   paused?: boolean;
   suspended?: boolean;
   maxHands?: 1 | 2;
-  accentColor?: 'idle' | 'motion' | 'match' | 'cooldown';
+  accentColor?: 'idle' | 'motion' | 'recording' | 'match' | 'cooldown';
   style?: StyleProp<ViewStyle>;
   onLandmarks?: (event: { nativeEvent: NativeLandmarksEvent }) => void;
   onTrackerReady?: (event: { nativeEvent: NativeTrackerReadyEvent }) => void;

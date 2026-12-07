@@ -15,7 +15,9 @@ import {
   View,
 } from 'react-native';
 
+import { isNativeHandTrackerAvailable } from '../../modules/visualingo-hand-tracker';
 import AdminSignTrainerDom, { type CapturedSignTake } from '@/components/AdminSignTrainerDom';
+import { NativeAdminSignTrainer } from '@/components/NativeAdminSignTrainer';
 import { SignDemoPlayer } from '@/components/SignDemoPlayer';
 import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -575,18 +577,30 @@ export function AdminSignTrainer() {
           </View>
         ) : (
           <View style={[styles.trainerWrap, { height: captureMode === 'webcam' ? 420 : 450 }]}>
-            <MemoAdminSignTrainerDom
-              captureMode={captureMode}
-              motion={motion}
-              signLabel={english.trim() || slug || 'New Sign'}
-              takeCount={takes.length}
-              targetTakes={RECOMMENDED_TAKES}
-              testPrototypes={vectors}
-              initialVideoUrl={previewUrl.trim()}
-              suspended={!isFocused || !appActive}
-              onCaptureTake={handleCaptureTake}
-              dom={captureMode === 'video' ? TRAINER_VIDEO_DOM_PROPS : TRAINER_WEBCAM_DOM_PROPS}
-            />
+            {Platform.OS === 'android' && captureMode === 'webcam' && isNativeHandTrackerAvailable ? (
+              <NativeAdminSignTrainer
+                motion={motion}
+                signLabel={english.trim() || slug || 'New Sign'}
+                takeCount={takes.length}
+                targetTakes={RECOMMENDED_TAKES}
+                testPrototypes={vectors}
+                suspended={!isFocused || !appActive}
+                onCaptureTake={handleCaptureTake}
+              />
+            ) : (
+              <MemoAdminSignTrainerDom
+                captureMode={captureMode}
+                motion={motion}
+                signLabel={english.trim() || slug || 'New Sign'}
+                takeCount={takes.length}
+                targetTakes={RECOMMENDED_TAKES}
+                testPrototypes={vectors}
+                initialVideoUrl={previewUrl.trim()}
+                suspended={!isFocused || !appActive}
+                onCaptureTake={handleCaptureTake}
+                dom={captureMode === 'video' ? TRAINER_VIDEO_DOM_PROPS : TRAINER_WEBCAM_DOM_PROPS}
+              />
+            )}
           </View>
         )}
       </Card>

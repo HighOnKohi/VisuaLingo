@@ -26,6 +26,7 @@ internal class HandOverlayView(context: Context) : View(context) {
 
     private val COLOR_IDLE = Color.parseColor("#1CB0F6")
     private val COLOR_MOTION = Color.parseColor("#FF9600")
+    private val COLOR_RECORDING = Color.parseColor("#FF4B4B")
     private val COLOR_MATCH = Color.parseColor("#58CC02")
     private val COLOR_MATCH_DOT = Color.parseColor("#A5ED6E")
     private val COLOR_COOLDOWN = Color.parseColor("#8A9BA8")
@@ -137,6 +138,7 @@ internal class HandOverlayView(context: Context) : View(context) {
     val isMatch = tone == "match"
     val primaryStroke = when (tone) {
       "match" -> COLOR_MATCH
+      "recording" -> COLOR_RECORDING
       "motion" -> COLOR_MOTION
       "cooldown" -> COLOR_COOLDOWN
       else -> COLOR_IDLE
