@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Card, Centered, Chip, ChunkyButton, ProgressBar, TopStatsBar } from '@/components/ui';
@@ -16,6 +24,8 @@ const CATEGORY_ORDER: LessonCategory[] = ['alphabet', 'numbers', 'words', 'phras
 
 export default function LearnScreen() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 430;
   const { language, lessons, progress, refreshAll } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<LessonCategory | 'all'>('all');
   const [refreshing, setRefreshing] = useState(false);
@@ -55,6 +65,8 @@ export default function LearnScreen() {
     }
   };
 
+  const pathOffsets = isNarrow ? [0, -10, -5, 8, 10, 0] : [0, -22, -12, 18, 22, 0];
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
       <TopStatsBar language={language} stats={progress.stats} />
@@ -67,16 +79,16 @@ export default function LearnScreen() {
           <Card style={styles.heroCard}>
             <View style={styles.heroHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.eyebrow, { color: Palette.green }]}>
+                <Text style={[styles.heroTitle, { color: theme.text }]}>
+                  {todayXp >= dailyGoal ? 'Daily goal smashed!' : 'Keep your FSL streak alive'}
+                </Text>
+                <Text style={[styles.heroSub, { color: theme.textSecondary }]}>
                   {LANGUAGES[language].name}
                 </Text>
-                <Text style={[styles.heroTitle, { color: theme.text }]}>
-                  {todayXp >= dailyGoal ? 'Daily goal smashed!' : 'Keep your streak alive'}
-                </Text>
               </View>
-              <View style={styles.xpPill}>
-                <Ionicons name="flash" size={16} color={Palette.orangeDark} />
-                <Text style={styles.xpPillText}>
+              <View style={[styles.xpPill, { backgroundColor: theme.orangeSoft }]}>
+                <Ionicons name="flash" size={16} color={theme.accentOrange} />
+                <Text style={[styles.xpPillText, { color: theme.accentOrange }]}>
                   {todayXp}/{dailyGoal} XP
                 </Text>
               </View>
@@ -84,10 +96,11 @@ export default function LearnScreen() {
             <ProgressBar
               progress={dailyGoal > 0 ? todayXp / dailyGoal : 0}
               color={todayXp >= dailyGoal ? Palette.yellow : Palette.green}
+              height={10}
             />
             {nextLesson && (
-              <View style={styles.continueRow}>
-                <View style={{ flex: 1 }}>
+              <View style={[styles.continueRow, { backgroundColor: theme.muted }]}>
+                <View style={{ flex: 1, minWidth: 150 }}>
                   <Text style={[styles.upNextLabel, { color: theme.textSecondary }]}>Up next</Text>
                   <Text style={[styles.upNextTitle, { color: theme.text }]} numberOfLines={1}>
                     {nextLesson.title}
@@ -97,43 +110,47 @@ export default function LearnScreen() {
                   title="Start"
                   compact
                   icon="play"
-                  onPress={() => router.push({ pathname: '/lesson/[id]', params: { id: nextLesson.id } })}
+                  onPress={() =>
+                    router.push({ pathname: '/lesson/[id]', params: { id: nextLesson.id } })
+                  }
                 />
               </View>
             )}
           </Card>
 
-          {/* Bidirectional Sign Translator shortcut */}
+          {/* Bidirectional FSL Translator shortcut */}
           <Card style={styles.translatorCard}>
             <View style={styles.translatorHeader}>
-              <Ionicons name="swap-horizontal" size={20} color={Palette.blue} />
+              <View style={[styles.translatorIcon, { backgroundColor: theme.blueSoft }]}>
+                <Ionicons name="swap-horizontal" size={20} color={theme.accentBlue} />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.translatorTitle, { color: theme.text }]}>
                   {LANGUAGES[language].short} Sign Translator
                 </Text>
                 <Text style={[styles.translatorSub, { color: theme.textSecondary }]}>
-                  Recognize signs with your camera or look up English phrases.
+                  Recognize signs with your camera or look up Filipino phrases.
                 </Text>
               </View>
             </View>
             <View style={styles.translatorBtns}>
               <ChunkyButton
-                title="Sign → EN"
+                title="Sign → FIL"
                 variant="blue"
                 compact
                 icon="videocam"
                 onPress={() =>
-                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'sign-to-en' } })
+                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'sign-to-fil' } })
                 }
                 style={{ flex: 1 }}
               />
               <ChunkyButton
-                title="EN → Sign"
+                title="FIL → Sign"
                 variant="purple"
                 compact
                 icon="language"
                 onPress={() =>
-                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'en-to-sign' } })
+                  router.push({ pathname: '/(tabs)/practice', params: { mode: 'fil-to-sign' } })
                 }
                 style={{ flex: 1 }}
               />
@@ -163,7 +180,7 @@ export default function LearnScreen() {
             ))}
           </ScrollView>
 
-          {/* Duolingo-style units & winding lesson nodes */}
+          {/* Units & winding lesson path */}
           {visibleCategories.map((cat, unitIdx) => {
             const unitLessons = grouped[cat];
             if (!unitLessons.length) return null;
@@ -196,13 +213,15 @@ export default function LearnScreen() {
                     const lp = progress.progress[lesson.id];
                     const done = lp?.status === 'completed';
                     const isNext = nextLesson?.id === lesson.id;
-                    // Gentle horizontal sine offset for the classic winding path feel.
-                    const offsets = [0, -34, -18, 28, 34, 0];
-                    const offset = offsets[idx % offsets.length];
+                    const offset = pathOffsets[idx % pathOffsets.length];
 
                     return (
-                      <View key={lesson.id} style={[styles.nodeRow, { transform: [{ translateX: offset }] }]}>
+                      <View
+                        key={lesson.id}
+                        style={[styles.nodeRow, { transform: [{ translateX: offset }] }]}>
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${lesson.title}`}
                           onPress={() =>
                             router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })
                           }
@@ -210,33 +229,40 @@ export default function LearnScreen() {
                             styles.nodeCircle,
                             {
                               backgroundColor: done ? Palette.yellow : meta.color,
-                              borderBottomWidth: pressed ? 2 : 6,
-                              borderColor: done ? Palette.orangeDark : 'rgba(0,0,0,0.22)',
-                              transform: [{ translateY: pressed ? 3 : 0 }],
+                              borderBottomWidth: pressed ? 2 : 5,
+                              borderColor: done ? Palette.orangeDark : 'rgba(0,0,0,0.24)',
+                              transform: [{ translateY: pressed ? 2 : 0 }],
                             },
                             isNext && styles.nodeActiveRing,
                           ]}>
                           <Ionicons
                             name={done ? 'checkmark-done' : isNext ? 'star' : 'hand-left'}
-                            size={28}
+                            size={26}
                             color="#FFFFFF"
                           />
                         </Pressable>
 
                         <Pressable
+                          accessibilityRole="button"
                           onPress={() =>
                             router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })
                           }
-                          style={[
+                          style={({ pressed }) => [
                             styles.nodeCard,
-                            { backgroundColor: theme.card, borderColor: isNext ? meta.color : theme.border },
+                            {
+                              backgroundColor: theme.card,
+                              borderColor: isNext ? meta.color : theme.border,
+                              opacity: pressed ? 0.9 : 1,
+                            },
                           ]}>
                           <View style={styles.nodeCardTop}>
                             <Text style={[styles.nodeTitle, { color: theme.text }]}>
                               {lesson.title}
                             </Text>
-                            <View style={styles.xpBadge}>
-                              <Text style={styles.xpBadgeText}>+{lesson.xp_reward} XP</Text>
+                            <View style={[styles.xpBadge, { backgroundColor: theme.greenSoft }]}>
+                              <Text style={[styles.xpBadgeText, { color: theme.accentGreen }]}>
+                                +{lesson.xp_reward} XP
+                              </Text>
                             </View>
                           </View>
                           <Text style={[styles.nodeMeta, { color: theme.textSecondary }]}>
@@ -263,91 +289,101 @@ const styles = StyleSheet.create({
   content: { gap: Spacing.lg },
   heroCard: { gap: Spacing.md },
   heroHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  eyebrow: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-  heroTitle: { fontSize: 19, fontWeight: '800', marginTop: 2 },
+  heroTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.3 },
+  heroSub: { fontSize: 13, fontWeight: '600', marginTop: 2 },
   xpPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFF5D6',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: Radius.pill,
   },
-  xpPillText: { fontSize: 12, fontWeight: '800', color: Palette.orangeDark },
+  xpPillText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   continueRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: Spacing.md,
-    marginTop: Spacing.xs,
+    padding: Spacing.md,
+    borderRadius: Radius.lg,
   },
-  upNextLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  upNextTitle: { fontSize: 16, fontWeight: '800' },
-  translatorCard: { gap: Spacing.sm },
-  translatorHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  translatorTitle: { fontSize: 15, fontWeight: '800' },
-  translatorSub: { fontSize: 12, marginTop: 1 },
-  translatorBtns: { flexDirection: 'row', gap: Spacing.sm, marginTop: 2 },
+  upNextLabel: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
+  upNextTitle: { fontSize: 16, fontWeight: '800', marginTop: 1 },
+  translatorCard: { gap: Spacing.md },
+  translatorHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  translatorIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  translatorTitle: { fontSize: 16, fontWeight: '800' },
+  translatorSub: { fontSize: 13, lineHeight: 19, marginTop: 2 },
+  translatorBtns: { flexDirection: 'row', gap: Spacing.sm },
   filterRow: { gap: Spacing.sm, paddingVertical: 2 },
   unitSection: { gap: Spacing.md },
   unitBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.lg,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     gap: Spacing.md,
   },
-  unitKicker: { color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  unitTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
-  unitSub: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '600', marginTop: 2 },
+  unitKicker: { color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  unitTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', marginTop: 1 },
+  unitSub: { color: 'rgba(255,255,255,0.92)', fontSize: 13, fontWeight: '600', marginTop: 3 },
   unitIconWrap: {
     width: 52,
     height: 52,
     borderRadius: Radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   path: {
     gap: Spacing.md,
     paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
     alignItems: 'center',
   },
   nodeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    width: '92%',
-    maxWidth: 460,
+    width: '94%',
+    maxWidth: 480,
   },
   nodeCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   nodeActiveRing: {
     shadowColor: Palette.green,
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.35,
     shadowRadius: 10,
-    elevation: 5,
+    elevation: 4,
   },
   nodeCard: {
     flex: 1,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.lg,
     padding: Spacing.md,
+    minHeight: 68,
+    justifyContent: 'center',
     gap: 4,
   },
   nodeCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   nodeTitle: { fontSize: 15, fontWeight: '800', flex: 1 },
   nodeMeta: { fontSize: 12, fontWeight: '600' },
   xpBadge: {
-    backgroundColor: 'rgba(88, 204, 2, 0.14)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  xpBadgeText: { fontSize: 11, fontWeight: '800', color: Palette.greenDark },
+  xpBadgeText: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

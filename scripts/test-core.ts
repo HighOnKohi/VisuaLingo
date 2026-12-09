@@ -497,8 +497,20 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.equal(fslWithMedia.steps[0].mediaUrl, 'https://youtu.be/dQw4w9WgXcQ');
   assert.equal(fslWithMedia.steps[0].needsVideoDemo, false);
 
-  // All 11 required example prompts resolve cleanly in FSL
+  // All suggested Filipino examples + English equivalents resolve cleanly in FSL
   const requiredExamples = [
+    'Kumusta',
+    'Salamat',
+    'Paki',
+    'Kumusta ka?',
+    'Ang pangalan ko ay Alex',
+    'Kailangan ko ng tulong.',
+    'Magandang umaga',
+    'Ano ang pangalan mo?',
+    'Ikinagagalak kitang makilala',
+    'Hindi ko maintindihan',
+    'Nag-aaral ako ng FSL',
+    'Saan ang banyo?',
     'Hello',
     'Thank you',
     'Please',
@@ -515,7 +527,21 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
     const res = translateEnglishToSign('fsl', ex);
     assert.equal(res.status, 'matched', `Expected fsl match for "${ex}"`);
     assert.ok(res.steps.length > 0);
+    assert.ok(res.matchedFilipinoTitle && res.matchedFilipinoTitle.length > 0);
   }
+  const filName = translateEnglishToSign('fsl', 'Ang pangalan ko ay Ana.');
+  assert.equal(filName.status, 'matched');
+  assert.equal(filName.matchedFilipinoTitle, 'Ang pangalan ko ay Ana.');
+  assert.deepEqual(
+    filName.steps.map((s) => s.id),
+    ['my', 'name', 'A', 'N', 'A'],
+  );
+  const filSpell = translateEnglishToSign('fsl', 'baybayin fsl');
+  assert.equal(filSpell.status, 'matched');
+  assert.deepEqual(
+    filSpell.steps.map((s) => s.id),
+    ['F', 'S', 'L'],
+  );
 
   // Unsupported input returns explicit unsupported status (never invents word-by-word)
   const unsupported = translateEnglishToSign('fsl', 'Quantum mechanics is fascinating');
@@ -552,10 +578,11 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   // FSL-105 single-sign greeting phrases decode cleanly in Phrase Mode
   const fslGm = translateSignSequence(
     'fsl',
-    [{ id: 'good-morning', gloss: 'MAGANDANG UMAGA', english: 'Good morning', confidence: 0.92, kind: 'dynamic', source: 'model', at: 1 }],
+    [{ id: 'good-morning', gloss: 'MAGANDANG UMAGA', filipino: 'Magandang umaga', english: 'Good morning', confidence: 0.92, kind: 'dynamic', source: 'model', at: 1 }],
     'phrase',
   );
   assert.equal(fslGm.kind, 'phrase');
+  assert.equal(fslGm.filipino, 'Magandang umaga.');
   assert.equal(fslGm.english, 'Good morning.');
 
   // Every built-in recognizable FSL sign has a consistent 21-pt hand demo in assets/demos/sign-demos.json

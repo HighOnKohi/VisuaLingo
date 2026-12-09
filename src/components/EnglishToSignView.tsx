@@ -28,7 +28,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const { language, lessons, customSigns, isAdmin } = useApp();
 
   const [query, setQuery] = useState('');
-  const [submittedQuery, setSubmittedQuery] = useState('Hello');
+  const [submittedQuery, setSubmittedQuery] = useState('Kumusta');
   const [stepIndex, setStepIndex] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
 
@@ -98,27 +98,35 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
     }
   };
 
+  const displayTitle = result.matchedFilipinoTitle ?? result.matchedTitle;
+  const secondaryEnglishTitle =
+    result.matchedTitle &&
+    result.matchedFilipinoTitle &&
+    result.matchedTitle.toLowerCase() !== result.matchedFilipinoTitle.toLowerCase()
+      ? result.matchedTitle
+      : null;
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>English to Sign</Text>
+        <Text style={[styles.title, { color: theme.text }]}>Filipino to Sign</Text>
         <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-          Enter a supported English word or phrase to view verified {LANGUAGES[language].short}{' '}
-          demonstrations and step-by-step signing instructions.
+          Enter a Filipino word or phrase to view verified {LANGUAGES[language].short}{' '}
+          demonstrations and step-by-step instructions.
         </Text>
       </View>
 
       {/* Input box */}
       <Card style={styles.inputCard}>
         <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
-          ENGLISH WORD OR PHRASE
+          FILIPINO WORD OR PHRASE
         </Text>
         <View style={styles.inputRow}>
           <TextInput
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={() => runTranslate(query)}
-            placeholder="e.g. Where is the bathroom?"
+            placeholder="e.g. Saan ang banyo?"
             placeholderTextColor={theme.textSecondary}
             returnKeyType="search"
             style={[
@@ -130,14 +138,16 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
             <Pressable
               onPress={() => setQuery('')}
               style={styles.clearIcon}
+              hitSlop={8}
               accessibilityLabel="Clear input">
-              <Ionicons name="close-circle" size={20} color={theme.textSecondary} />
+              <Ionicons name="close-circle" size={22} color={theme.textSecondary} />
             </Pressable>
           )}
         </View>
         <ChunkyButton
           title={`Show ${LANGUAGES[language].short} Sign`}
           icon="hand-left"
+          fullWidth
           onPress={() => runTranslate(query)}
         />
       </Card>
@@ -165,7 +175,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
 
       {customExamples.length > 0 && (
         <View style={styles.examplesBlock}>
-          <Text style={[styles.examplesLabel, { color: Palette.purpleDark }]}>
+          <Text style={[styles.examplesLabel, { color: theme.accentPurple }]}>
             ADMIN-TRAINED {LANGUAGES[language].short} SIGNS
           </Text>
           <View style={styles.chipGrid}>
@@ -190,13 +200,18 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
         <Card style={styles.resultCard}>
           <View style={styles.resultTop}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.resultKicker, { color: Palette.green }]}>
+              <Text style={[styles.resultKicker, { color: theme.accentGreen }]}>
                 {LANGUAGES[language].short} DEMONSTRATION · {result.steps.length}{' '}
                 {result.steps.length === 1 ? 'SIGN' : 'SIGNS'}
               </Text>
               <Text style={[styles.resultTitle, { color: theme.text }]}>
-                {result.matchedTitle}
+                {displayTitle}
               </Text>
+              {secondaryEnglishTitle && (
+                <Text style={[styles.resultSubTitle, { color: theme.textSecondary }]}>
+                  {secondaryEnglishTitle}
+                </Text>
+              )}
             </View>
           </View>
 
@@ -207,6 +222,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               return (
                 <React.Fragment key={`${step.id}-${idx}`}>
                   <Pressable
+                    accessibilityRole="button"
                     onPress={() => {
                       setAutoPlay(false);
                       setStepIndex(idx);
@@ -237,7 +253,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
           {/* Grammar note */}
           {result.grammarNote && (
             <View style={[styles.grammarBox, { backgroundColor: theme.muted }]}>
-              <Ionicons name="school-outline" size={16} color={Palette.blue} />
+              <Ionicons name="school-outline" size={17} color={theme.accentBlue} />
               <Text style={[styles.grammarText, { color: theme.textSecondary }]}>
                 {result.grammarNote}
               </Text>
@@ -260,13 +276,20 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               { borderColor: theme.border, backgroundColor: theme.background },
             ]}>
             <View style={styles.stepHeader}>
-              <View style={styles.stepTile}>
-                <Text style={styles.stepTileText} numberOfLines={1} adjustsFontSizeToFit>
+              <View
+                style={[
+                  styles.stepTile,
+                  { backgroundColor: theme.greenSoft, borderColor: Palette.green },
+                ]}>
+                <Text
+                  style={[styles.stepTileText, { color: theme.accentGreen }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit>
                   {activeStep.id.length <= 2 ? activeStep.id : activeStep.gloss.slice(0, 3)}
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.stepMeta, { color: Palette.purpleDark }]}>
+                <Text style={[styles.stepMeta, { color: theme.accentPurple }]}>
                   STEP {safeStepIndex + 1} OF {result.steps.length} ·{' '}
                   {activeStep.motion === 'dynamic' ? 'MOVEMENT' : 'STATIC'} ·{' '}
                   {activeStep.hands === 2 ? '2 HANDS' : '1 HAND'}
@@ -274,8 +297,12 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                 <Text style={[styles.stepGloss, { color: theme.text }]}>
                   {activeStep.gloss}
                 </Text>
-                <Text style={[styles.stepEnglish, { color: theme.textSecondary }]}>
-                  {activeStep.english}
+                <Text style={[styles.stepMeaning, { color: theme.textSecondary }]}>
+                  {activeStep.filipino}
+                  {activeStep.english &&
+                  activeStep.english.toLowerCase() !== activeStep.filipino.toLowerCase()
+                    ? ` · ${activeStep.english}`
+                    : ''}
                 </Text>
               </View>
             </View>
@@ -286,7 +313,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
               videoUrl={activeStep.mediaUrl ?? activeStep.previewMediaUrl}
               referenceUrl={activeStep.mediaUrl ? null : activeStep.referenceUrl}
               referenceLabel={activeStep.mediaUrl ? null : activeStep.referenceLabel}
-              title={`${activeStep.gloss} → ${activeStep.english}`}
+              title={`${activeStep.gloss} · ${activeStep.filipino}`}
               demoSize={215}
               videoHeight={240}
             />
@@ -298,18 +325,19 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
             {/* Honest notice for FSL signs without admin video yet */}
             {activeStep.needsVideoDemo && (
               <View style={[styles.fslNote, { backgroundColor: theme.muted }]}>
-                <Ionicons name="film-outline" size={16} color={Palette.orangeDark} />
-                <View style={{ flex: 1, gap: 4 }}>
+                <Ionicons name="film-outline" size={17} color={theme.accentOrange} />
+                <View style={{ flex: 1, gap: 6 }}>
                   <Text style={[styles.fslNoteText, { color: theme.textSecondary }]}>
                     {activeDemo
                       ? `Showing offline FSL landmark animation. Admins can also attach a human FSL video in ${isAdmin ? 'Admin Studio → Lesson Media' : 'Resources'}.`
                       : `No FSL video clip is attached to this sign yet. Add an authentic FSL video in ${isAdmin ? 'Admin Studio → Lesson Media' : 'Resources'}.`}
                   </Text>
                   <Pressable
+                    hitSlop={6}
                     onPress={() =>
                       router.push(isAdmin ? '/admin' : '/(tabs)/resources')
                     }>
-                    <Text style={styles.fslLink}>
+                    <Text style={[styles.fslLink, { color: theme.accentBlue }]}>
                       {isAdmin ? 'Open Admin Studio →' : 'Browse Resources →'}
                     </Text>
                   </Pressable>
@@ -320,9 +348,10 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
             {/* Practice with camera shortcut if recognizable */}
             {onPracticeSign && isSignRecognizable(language, activeStep.id, customSigns) && (
               <ChunkyButton
-                title={`Practice “${activeStep.gloss}” with Camera`}
+                title={`Practice “${activeStep.filipino}”`}
                 variant="blue"
                 compact
+                fullWidth
                 icon="camera"
                 onPress={() => onPracticeSign(activeStep.id)}
               />
@@ -382,9 +411,13 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
 
       {/* Unsupported phrase feedback */}
       {result.status === 'unsupported' && (
-        <Card style={[styles.unsupportedCard, { borderColor: Palette.orange }]}>
+        <Card
+          style={[
+            styles.unsupportedCard,
+            { borderColor: Palette.orange, backgroundColor: theme.orangeSoft },
+          ]}>
           <View style={styles.unsupportedHeader}>
-            <Ionicons name="help-circle-outline" size={24} color={Palette.orangeDark} />
+            <Ionicons name="help-circle-outline" size={24} color={theme.accentOrange} />
             <Text style={[styles.unsupportedTitle, { color: theme.text }]}>
               Not yet in the {LANGUAGES[language].short} library
             </Text>
@@ -412,36 +445,47 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
 const styles = StyleSheet.create({
   container: { gap: Spacing.md },
   header: { gap: 4 },
-  title: { fontSize: 22, fontWeight: '900' },
-  subtitle: { fontSize: 13, lineHeight: 19 },
-  inputCard: { gap: Spacing.sm },
+  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.3 },
+  subtitle: { fontSize: 14, lineHeight: 20 },
+  inputCard: { gap: Spacing.md },
   inputLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
   inputRow: { position: 'relative', justifyContent: 'center' },
   input: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingRight: 38,
-    paddingVertical: 12,
+    minHeight: 50,
+    paddingHorizontal: Spacing.md + 2,
+    paddingRight: 44,
+    paddingVertical: 13,
     fontSize: 15,
     fontWeight: '600',
   },
-  clearIcon: { position: 'absolute', right: 10, padding: 4 },
-  examplesBlock: { gap: Spacing.xs },
+  clearIcon: {
+    position: 'absolute',
+    right: 6,
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  examplesBlock: { gap: Spacing.sm },
   examplesLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
-  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
+  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   resultCard: { gap: Spacing.md },
   resultTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   resultKicker: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
-  resultTitle: { fontSize: 22, fontWeight: '900', marginTop: 2 },
-  glossStrip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  resultTitle: { fontSize: 24, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
+  resultSubTitle: { fontSize: 14, fontWeight: '600', marginTop: 2 },
+  glossStrip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.xs + 2 },
   glossPill: {
     borderWidth: 1.5,
     borderRadius: Radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 38,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    justifyContent: 'center',
   },
-  glossPillText: { fontSize: 12, fontWeight: '800' },
+  glossPillText: { fontSize: 13, fontWeight: '800' },
   grammarBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -449,29 +493,27 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderRadius: Radius.md,
   },
-  grammarText: { flex: 1, fontSize: 12, lineHeight: 18 },
+  grammarText: { flex: 1, fontSize: 13, lineHeight: 19 },
   stepPanel: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.lg,
     padding: Spacing.md,
     gap: Spacing.md,
   },
   stepHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   stepTile: {
-    width: 56,
-    height: 56,
+    width: 58,
+    height: 58,
     borderRadius: Radius.md,
-    backgroundColor: 'rgba(88, 204, 2, 0.14)',
-    borderWidth: 2,
-    borderColor: Palette.green,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 4,
   },
-  stepTileText: { fontSize: 18, fontWeight: '900', color: Palette.greenDark },
+  stepTileText: { fontSize: 18, fontWeight: '900' },
   stepMeta: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   stepGloss: { fontSize: 20, fontWeight: '900', marginTop: 2 },
-  stepEnglish: { fontSize: 13, fontWeight: '600' },
+  stepMeaning: { fontSize: 13, fontWeight: '600', marginTop: 1 },
   instructions: { fontSize: 14, lineHeight: 21 },
   fslNote: {
     flexDirection: 'row',
@@ -481,10 +523,10 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
   },
   fslNoteText: { fontSize: 12, lineHeight: 18 },
-  fslLink: { fontSize: 12, fontWeight: '800', color: Palette.blue },
+  fslLink: { fontSize: 13, fontWeight: '800' },
   controlsRow: { flexDirection: 'row', gap: Spacing.sm },
-  unsupportedCard: { gap: Spacing.sm, backgroundColor: 'rgba(255, 150, 0, 0.06)' },
+  unsupportedCard: { gap: Spacing.sm },
   unsupportedHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  unsupportedTitle: { fontSize: 16, fontWeight: '800' },
+  unsupportedTitle: { fontSize: 16, fontWeight: '800', flex: 1 },
   unsupportedBody: { fontSize: 13, lineHeight: 19 },
 });

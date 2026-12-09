@@ -1,5 +1,5 @@
 /**
- * Feature B: English -> Filipino Sign Language (FSL) translation engine.
+ * Feature B: Filipino / English -> Filipino Sign Language (FSL) translation engine.
  *
  * Uses verified FSL phrase and vocabulary mappings instead of blind
  * word-by-word translation. Unsupported inputs are reported transparently with
@@ -17,6 +17,7 @@ import type { SignLanguage } from '../lib/types';
 export interface SignDemoStep {
   id: string;
   gloss: string;
+  filipino: string;
   english: string;
   motion: 'static' | 'dynamic';
   hands: 1 | 2;
@@ -37,6 +38,7 @@ export interface EnglishToSignResult {
   language: SignLanguage;
   normalizedInput: string;
   matchedTitle: string | null;
+  matchedFilipinoTitle: string | null;
   steps: SignDemoStep[];
   grammarNote: string | null;
   message: string | null;
@@ -71,6 +73,7 @@ function buildStep(
   return {
     id: entry.id,
     gloss: entry.gloss,
+    filipino: entry.filipino,
     english: entry.english,
     motion: entry.motion,
     hands: entry.hands,
@@ -114,15 +117,16 @@ export function translateEnglishToSign(
       language,
       normalizedInput: '',
       matchedTitle: null,
+      matchedFilipinoTitle: null,
       steps: [],
       grammarNote: null,
-      message: 'Type an English word or phrase, or tap an example below.',
+      message: 'Type a Filipino word or phrase, or tap an example below.',
       suggestions,
     };
   }
 
-  // 1. Dynamic "my name is <Name>" (supports fingerspelling any Latin name)
-  const nameMatch = normalized.match(/^my name is ([a-z]{1,20})$/);
+  // 1. Dynamic "Ang pangalan ko ay <Name>" / "My name is <Name>" (supports fingerspelling any Latin name)
+  const nameMatch = normalized.match(/^(?:my name is|ang pangalan ko ay|pangalan ko ay) ([a-z]{1,20})$/);
   if (nameMatch) {
     const rawName = nameMatch[1];
     const prettyName = rawName[0].toUpperCase() + rawName.slice(1);
@@ -137,6 +141,7 @@ export function translateEnglishToSign(
       language,
       normalizedInput: normalized,
       matchedTitle: `My name is ${prettyName}.`,
+      matchedFilipinoTitle: `Ang pangalan ko ay ${prettyName}.`,
       steps,
       grammarNote: `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
       message: null,
@@ -144,8 +149,8 @@ export function translateEnglishToSign(
     };
   }
 
-  // 2. Explicit "spell <word>" helper for fingerspelling practice
-  const spellMatch = normalized.match(/^(?:spell|fingerspell) ([a-z]{1,20})$/);
+  // 2. Explicit "baybayin <word>" / "spell <word>" helper for fingerspelling practice
+  const spellMatch = normalized.match(/^(?:spell|fingerspell|baybayin) ([a-z]{1,20})$/);
   if (spellMatch) {
     const word = spellMatch[1];
     const steps = buildFingerspellSteps(language, word, mediaByLabel);
@@ -155,6 +160,7 @@ export function translateEnglishToSign(
         language,
         normalizedInput: normalized,
         matchedTitle: `Fingerspell “${word.toUpperCase()}”`,
+        matchedFilipinoTitle: `Baybayin: “${word.toUpperCase()}”`,
         steps,
         grammarNote: `Fingerspelling each letter using the ${language.toUpperCase()} manual alphabet.`,
         message: null,
@@ -177,6 +183,7 @@ export function translateEnglishToSign(
       language,
       normalizedInput: normalized,
       matchedTitle: matchedPhrase.english,
+      matchedFilipinoTitle: matchedPhrase.filipino,
       steps,
       grammarNote: matchedPhrase.grammarNote,
       message: null,
@@ -193,6 +200,7 @@ export function translateEnglishToSign(
       language,
       normalizedInput: normalized,
       matchedTitle: matchedWord.english,
+      matchedFilipinoTitle: matchedWord.filipino,
       steps: [buildStep(matchedWord, mediaByLabel, matchedWord.category === 'alphabet')],
       grammarNote:
         matchedWord.category === 'alphabet'
@@ -210,16 +218,17 @@ export function translateEnglishToSign(
         .split(' ')
         .some((w) => w.length >= 3 && p.inputs.some((inp) => inp.includes(w))),
     )
-    .map((p) => p.english);
+    .map((p) => p.filipino);
 
   return {
     status: 'unsupported',
     language,
     normalizedInput: normalized,
     matchedTitle: null,
+    matchedFilipinoTitle: null,
     steps: [],
     grammarNote: null,
-    message: `“${input.trim()}” is not in the verified ${language.toUpperCase()} beginner library yet. To avoid inaccurate translations, VisuaLingo only displays verified signs and phrases. Try one of the supported phrases below, or type “spell <word>” to fingerspell.`,
+    message: `“${input.trim()}” is not in the verified ${language.toUpperCase()} beginner library yet. To avoid inaccurate translations, VisuaLingo only displays verified signs and phrases. Try one of the supported phrases below, or type “baybayin <word>” to fingerspell.`,
     suggestions: nearby.length > 0 ? nearby : suggestions,
   };
 }

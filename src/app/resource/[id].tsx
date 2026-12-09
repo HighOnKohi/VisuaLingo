@@ -103,7 +103,7 @@ export default function ResourceDetailScreen() {
             <ChunkyButton
               title="Open in Browser"
               variant="blue"
-              compact
+              fullWidth
               icon="open-outline"
               onPress={() => openExternalUrl(resource.url)}
             />

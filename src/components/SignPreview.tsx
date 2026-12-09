@@ -31,7 +31,7 @@ export interface SignPreviewProps {
 }
 
 /**
- * Unified sign demonstration widget used across Sign Guide, EN → Sign, Practice, and Lessons.
+ * Unified sign demonstration widget used across Sign Guide, FIL → Sign, Practice, and Lessons.
  *
  * Shows the consistent 21-point animated Hand Preview (`SignDemoPlayer`) by default for all
  * signs (built-in & custom alike) and offers a clean one-tap toggle to watch the real
@@ -189,7 +189,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
+    minHeight: 42,
+    paddingVertical: 9,
     paddingHorizontal: Spacing.sm,
     borderRadius: Radius.sm,
     borderWidth: 1,

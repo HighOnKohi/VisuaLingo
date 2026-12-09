@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -37,7 +38,7 @@ const VARIANT_STYLES: Record<ButtonVariant, { bg: string; border: string; text: 
   orange: { bg: Palette.orange, border: Palette.orangeDark, text: '#FFFFFF' },
   red: { bg: Palette.red, border: Palette.redDark, text: '#FFFFFF' },
   purple: { bg: Palette.purple, border: Palette.purpleDark, text: '#FFFFFF' },
-  outline: { bg: 'transparent', border: '#D4D4D4', text: '#3C3C3C' },
+  outline: { bg: 'transparent', border: '#D4D4D4', text: '#1B2933' },
 };
 
 export function ChunkyButton({
@@ -47,6 +48,7 @@ export function ChunkyButton({
   icon,
   disabled = false,
   compact = false,
+  fullWidth = false,
   style,
 }: {
   title: string;
@@ -55,6 +57,7 @@ export function ChunkyButton({
   icon?: keyof typeof Ionicons.glyphMap;
   disabled?: boolean;
   compact?: boolean;
+  fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
@@ -63,29 +66,34 @@ export function ChunkyButton({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
       disabled={disabled}
+      hitSlop={4}
       onPress={onPress}
       style={({ pressed }) => [
         styles.btn,
         compact && styles.btnCompact,
+        fullWidth && styles.btnFullWidth,
         {
           backgroundColor: isOutline ? theme.card : v.bg,
           borderColor: isOutline ? theme.border : v.border,
-          borderWidth: isOutline ? 2 : 0,
+          borderWidth: isOutline ? 1.5 : 0,
           borderBottomWidth: pressed ? 2 : 4,
           transform: [{ translateY: pressed ? 2 : 0 }],
-          opacity: disabled ? 0.5 : 1,
+          opacity: disabled ? 0.48 : 1,
         },
         style,
       ]}>
       {icon && (
         <Ionicons
           name={icon}
-          size={compact ? 16 : 19}
+          size={compact ? 17 : 20}
           color={isOutline ? theme.text : v.text}
         />
       )}
       <Text
+        numberOfLines={1}
         style={[
           styles.btnText,
           compact && styles.btnTextCompact,
@@ -109,7 +117,11 @@ export function Card({
     <View
       style={[
         styles.card,
-        { backgroundColor: theme.card, borderColor: theme.border },
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+        },
+        !theme.isDark && styles.cardLightShadow,
         style,
       ]}>
       {children}
@@ -130,7 +142,7 @@ export function Centered({
 export function ProgressBar({
   progress,
   color = Palette.green,
-  height = 12,
+  height = 10,
 }: {
   progress: number;
   color?: string;
@@ -166,16 +178,21 @@ export function Chip({
   const theme = useTheme();
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      hitSlop={3}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: active ? color : theme.card,
+          backgroundColor: active ? color : theme.muted,
           borderColor: active ? color : theme.border,
+          opacity: pressed ? 0.86 : 1,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
         },
       ]}>
       {icon && (
-        <Ionicons name={icon} size={14} color={active ? '#FFFFFF' : theme.textSecondary} />
+        <Ionicons name={icon} size={15} color={active ? '#FFFFFF' : theme.textSecondary} />
       )}
       <Text
         style={[
@@ -200,31 +217,53 @@ export function TopStatsBar({
   const langInfo = LANGUAGES[language];
 
   return (
-    <View style={[styles.statsBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
+    <View
+      style={[
+        styles.statsBar,
+        { borderBottomColor: theme.border, backgroundColor: theme.background },
+      ]}>
       <Centered style={styles.statsBarInner}>
         <View style={styles.brandLeft}>
-          <BrandLogo size={32} />
+          <BrandLogo size={34} />
           <View
-            style={[styles.langPill, { backgroundColor: theme.muted, borderColor: theme.border }]}>
+            style={[
+              styles.langPill,
+              { backgroundColor: theme.muted, borderColor: theme.border },
+            ]}>
             <Text style={styles.langFlag}>{langInfo.flag}</Text>
             <Text style={[styles.langCode, { color: theme.text }]}>{langInfo.short}</Text>
           </View>
         </View>
 
         <View style={styles.statGroup}>
-          <View style={styles.statItem}>
+          <View
+            style={[
+              styles.statPill,
+              {
+                backgroundColor: streak > 0 ? theme.orangeSoft : theme.muted,
+                borderColor: streak > 0 ? 'transparent' : theme.border,
+              },
+            ]}>
             <Ionicons
               name="flame"
-              size={20}
-              color={streak > 0 ? Palette.orange : Palette.gray}
+              size={18}
+              color={streak > 0 ? theme.accentOrange : theme.textSecondary}
             />
-            <Text style={[styles.statVal, { color: streak > 0 ? Palette.orange : theme.textSecondary }]}>
+            <Text
+              style={[
+                styles.statVal,
+                { color: streak > 0 ? theme.accentOrange : theme.textSecondary },
+              ]}>
               {streak}
             </Text>
           </View>
-          <View style={styles.statItem}>
-            <Ionicons name="flash" size={20} color={Palette.yellow} />
-            <Text style={[styles.statVal, { color: Palette.orangeDark }]}>{stats.xp}</Text>
+          <View
+            style={[
+              styles.statPill,
+              { backgroundColor: theme.greenSoft, borderColor: 'transparent' },
+            ]}>
+            <Ionicons name="flash" size={17} color={theme.accentGreen} />
+            <Text style={[styles.statVal, { color: theme.accentGreen }]}>{stats.xp}</Text>
           </View>
         </View>
       </Centered>
@@ -238,29 +277,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
-    paddingVertical: 14,
+    minHeight: 50,
+    paddingVertical: 13,
     paddingHorizontal: Spacing.xl,
     borderRadius: Radius.lg,
   },
   btnCompact: {
-    paddingVertical: 9,
+    minHeight: 44,
+    paddingVertical: 10,
     paddingHorizontal: Spacing.lg,
     borderRadius: Radius.md,
+  },
+  btnFullWidth: {
+    width: '100%',
   },
   btnText: {
     fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
   btnTextCompact: {
     fontSize: 13,
+    letterSpacing: 0.25,
   },
   card: {
-    borderRadius: Radius.lg,
-    borderWidth: 2,
+    borderRadius: Radius.xl,
+    borderWidth: 1.5,
     padding: Spacing.lg,
   },
+  cardLightShadow: Platform.select({
+    ios: {
+      shadowColor: '#0E171D',
+      shadowOpacity: 0.05,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+    },
+    android: { elevation: 2 },
+    default: {
+      boxShadow: '0 2px 12px rgba(14, 23, 29, 0.05)',
+    },
+  }) as ViewStyle,
   centered: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -278,25 +336,28 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 42,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
     borderRadius: Radius.pill,
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   chipText: {
     fontSize: 13,
     fontWeight: '700',
   },
   statsBar: {
-    borderBottomWidth: 2,
+    borderBottomWidth: 1,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
+    paddingVertical: 10,
   },
   statsBarInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 38,
   },
   brandLeft: {
     flexDirection: 'row',
@@ -310,11 +371,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radius.pill,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
-  langFlag: { fontSize: 16 },
-  langCode: { fontSize: 13, fontWeight: '800' },
-  statGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
-  statItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statVal: { fontSize: 15, fontWeight: '800' },
+  langFlag: { fontSize: 15 },
+  langCode: { fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
+  statGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  statPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  statVal: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

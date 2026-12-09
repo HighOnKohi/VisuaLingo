@@ -45,8 +45,8 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
           <View style={styles.brandHeader}>
-            <BrandLogo size={48} />
-            <View>
+            <BrandLogo size={50} />
+            <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: theme.text }]}>VisuaLingo</Text>
               <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
                 Profile &amp; Settings
@@ -62,7 +62,7 @@ export default function SettingsScreen() {
                 styles.langOption,
                 {
                   borderColor: Palette.green,
-                  backgroundColor: 'rgba(88, 204, 2, 0.08)',
+                  backgroundColor: theme.greenSoft,
                 },
               ]}>
               <Text style={styles.langFlag}>{langInfo.flag}</Text>
@@ -72,7 +72,7 @@ export default function SettingsScreen() {
                   {langInfo.short} lessons, alphabet &amp; on-device recognizer
                 </Text>
               </View>
-              <Ionicons name="checkmark-circle" size={24} color={Palette.green} />
+              <Ionicons name="checkmark-circle" size={24} color={theme.accentGreen} />
             </View>
           </Card>
 
@@ -125,12 +125,13 @@ export default function SettingsScreen() {
                   <Text style={{ fontWeight: '700', color: theme.text }}>
                     EXPO_PUBLIC_SUPABASE_ANON_KEY
                   </Text>{' '}
-                  in .env to enable cloud sync, sign-in, and the Admin Studio.
+                  in .env to enable cloud sync, sign-in, and Admin Studio.
                 </Text>
                 <ChunkyButton
                   title="Reset guest progress"
                   variant="outline"
                   compact
+                  fullWidth
                   onPress={confirmReset}
                 />
               </>
@@ -146,13 +147,13 @@ export default function SettingsScreen() {
                     <Text style={[styles.userName, { color: theme.text }]}>
                       {profile?.display_name || 'Learner'}
                     </Text>
-                    <Text style={[styles.userEmail, { color: theme.textSecondary }]}>
+                    <Text style={[styles.userEmail, { color: theme.textSecondary }]} numberOfLines={1}>
                       {session.user.email}
                     </Text>
                   </View>
                   {isAdmin && (
-                    <View style={styles.adminPill}>
-                      <Text style={styles.adminPillText}>ADMIN</Text>
+                    <View style={[styles.adminPill, { backgroundColor: theme.purpleSoft }]}>
+                      <Text style={[styles.adminPillText, { color: theme.accentPurple }]}>ADMIN</Text>
                     </View>
                   )}
                 </View>
@@ -162,11 +163,18 @@ export default function SettingsScreen() {
                     title="Open Admin Studio"
                     variant="purple"
                     icon="construct"
+                    fullWidth
                     onPress={() => router.push('/admin')}
                   />
                 )}
 
-                <ChunkyButton title="Sign out" variant="outline" compact onPress={signOut} />
+                <ChunkyButton
+                  title="Sign out"
+                  variant="outline"
+                  compact
+                  fullWidth
+                  onPress={signOut}
+                />
               </>
             ) : (
               <>
@@ -178,12 +186,14 @@ export default function SettingsScreen() {
                   title="Sign in or create account"
                   variant="blue"
                   icon="log-in-outline"
+                  fullWidth
                   onPress={() => router.push('/auth')}
                 />
                 <ChunkyButton
                   title="Reset guest progress"
                   variant="outline"
                   compact
+                  fullWidth
                   onPress={confirmReset}
                 />
               </>
@@ -200,17 +210,17 @@ const styles = StyleSheet.create({
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
   brandHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  title: { fontSize: 24, fontWeight: '900' },
+  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.4 },
   card: { gap: Spacing.md },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
-  sectionSub: { fontSize: 13, lineHeight: 19 },
+  sectionTitle: { fontSize: 17, fontWeight: '800' },
+  sectionSub: { fontSize: 13, lineHeight: 20 },
   langOption: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
     padding: Spacing.md,
     borderRadius: Radius.lg,
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   langFlag: { fontSize: 28 },
   langName: { fontSize: 15, fontWeight: '800' },
@@ -219,9 +229,9 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   userRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: Palette.blue,
     alignItems: 'center',
     justifyContent: 'center',
@@ -230,10 +240,9 @@ const styles = StyleSheet.create({
   userName: { fontSize: 16, fontWeight: '800' },
   userEmail: { fontSize: 13 },
   adminPill: {
-    backgroundColor: 'rgba(206, 130, 255, 0.2)',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
   },
-  adminPillText: { fontSize: 11, fontWeight: '900', color: Palette.purpleDark },
+  adminPillText: { fontSize: 11, fontWeight: '900', letterSpacing: 0.4 },
 });

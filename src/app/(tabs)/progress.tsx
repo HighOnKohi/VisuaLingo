@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Card, Centered, ProgressBar, TopStatsBar } from '@/components/ui';
-import { Palette, Spacing } from '@/constants/theme';
+import { Palette, Radius, Spacing } from '@/constants/theme';
 import { CATEGORIES, LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -61,14 +61,17 @@ export default function ProgressScreen() {
 
   const avgScore = useMemo(() => {
     if (!attempts.length) return 0;
-    const sum = attempts.reduce((acc, a) => acc + Math.round((100 * a.score) / Math.max(1, a.total)), 0);
+    const sum = attempts.reduce(
+      (acc, a) => acc + Math.round((100 * a.score) / Math.max(1, a.total)),
+      0,
+    );
     return Math.round(sum / attempts.length);
   }, [attempts]);
 
   const heatColor = (xp: number) => {
     if (xp <= 0) return theme.muted;
-    if (xp < stats.daily_goal_xp * 0.5) return '#B8F28B';
-    if (xp < stats.daily_goal_xp) return '#7EE030';
+    if (xp < stats.daily_goal_xp * 0.5) return theme.isDark ? '#2B5E16' : '#B8F28B';
+    if (xp < stats.daily_goal_xp) return theme.isDark ? '#3F8E1A' : '#7EE030';
     return Palette.green;
   };
 
@@ -78,27 +81,44 @@ export default function ProgressScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          <Text style={[styles.title, { color: theme.text }]}>Progress &amp; Streaks</Text>
+          <View>
+            <Text style={[styles.title, { color: theme.text }]}>Progress &amp; Streaks</Text>
+            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+              Track your {LANGUAGES[language].short} practice consistency and quiz mastery.
+            </Text>
+          </View>
 
           {/* Summary stat grid */}
           <View style={styles.grid}>
             <Card style={styles.statCard}>
-              <Ionicons name="flame" size={28} color={streak > 0 ? Palette.orange : Palette.gray} />
+              <View style={[styles.statIconWrap, { backgroundColor: theme.orangeSoft }]}>
+                <Ionicons
+                  name="flame"
+                  size={24}
+                  color={streak > 0 ? theme.accentOrange : theme.textSecondary}
+                />
+              </View>
               <Text style={[styles.statBig, { color: theme.text }]}>{streak}</Text>
               <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Day streak</Text>
             </Card>
             <Card style={styles.statCard}>
-              <Ionicons name="trophy" size={28} color={Palette.yellow} />
+              <View style={[styles.statIconWrap, { backgroundColor: theme.orangeSoft }]}>
+                <Ionicons name="trophy" size={24} color={Palette.yellow} />
+              </View>
               <Text style={[styles.statBig, { color: theme.text }]}>{stats.longest_streak}</Text>
               <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Best streak</Text>
             </Card>
             <Card style={styles.statCard}>
-              <Ionicons name="flash" size={28} color={Palette.blue} />
+              <View style={[styles.statIconWrap, { backgroundColor: theme.blueSoft }]}>
+                <Ionicons name="flash" size={24} color={theme.accentBlue} />
+              </View>
               <Text style={[styles.statBig, { color: theme.text }]}>{stats.xp}</Text>
               <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Total XP</Text>
             </Card>
             <Card style={styles.statCard}>
-              <Ionicons name="checkmark-circle" size={28} color={Palette.green} />
+              <View style={[styles.statIconWrap, { backgroundColor: theme.greenSoft }]}>
+                <Ionicons name="checkmark-circle" size={24} color={theme.accentGreen} />
+              </View>
               <Text style={[styles.statBig, { color: theme.text }]}>
                 {completedLessons}/{lessons.length}
               </Text>
@@ -112,7 +132,7 @@ export default function ProgressScreen() {
           <Card style={styles.sectionCard}>
             <View style={styles.rowBetween}>
               <Text style={[styles.sectionTitle, { color: theme.text }]}>This Week</Text>
-              <Text style={[styles.goalText, { color: Palette.greenDark }]}>
+              <Text style={[styles.goalText, { color: theme.accentGreen }]}>
                 Today: {todayXp}/{stats.daily_goal_xp} XP
               </Text>
             </View>
@@ -126,18 +146,16 @@ export default function ProgressScreen() {
                       styles.weekDot,
                       {
                         backgroundColor: d.active ? Palette.orange : theme.muted,
-                        borderColor: d.isToday ? Palette.orange : 'transparent',
+                        borderColor: d.isToday ? theme.accentOrange : 'transparent',
                         borderWidth: d.isToday ? 2 : 0,
                       },
                     ]}>
-                    {d.active ? (
-                      <Ionicons name="flame" size={16} color="#FFFFFF" />
-                    ) : null}
+                    {d.active ? <Ionicons name="flame" size={17} color="#FFFFFF" /> : null}
                   </View>
                   <Text
                     style={[
                       styles.weekLabel,
-                      { color: d.isToday ? Palette.orange : theme.textSecondary },
+                      { color: d.isToday ? theme.accentOrange : theme.textSecondary },
                     ]}>
                     {d.label}
                   </Text>
@@ -179,7 +197,7 @@ export default function ProgressScreen() {
                     <View style={styles.catLabelWrap}>
                       <Ionicons
                         name={meta.icon as keyof typeof Ionicons.glyphMap}
-                        size={16}
+                        size={17}
                         color={meta.color}
                       />
                       <Text style={[styles.catName, { color: theme.text }]}>{meta.title}</Text>
@@ -203,16 +221,19 @@ export default function ProgressScreen() {
             <View style={styles.rowBetween}>
               <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Quiz Results</Text>
               {attempts.length > 0 && (
-                <Text style={[styles.mutedSmall, { color: theme.textSecondary }]}>
+                <Text style={[styles.mutedSmall, { color: theme.accentGreen }]}>
                   Avg {avgScore}%
                 </Text>
               )}
             </View>
 
             {attempts.length === 0 ? (
-              <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                Complete your first lesson quiz to see your scores here.
-              </Text>
+              <View style={[styles.emptyBox, { backgroundColor: theme.muted }]}>
+                <Ionicons name="ribbon-outline" size={24} color={theme.textSecondary} />
+                <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                  Complete your first lesson quiz to see your scores here.
+                </Text>
+              </View>
             ) : (
               attempts.slice(0, 12).map((a) => {
                 const lesson = lessonById[a.lesson_id];
@@ -224,12 +245,12 @@ export default function ProgressScreen() {
                     <View
                       style={[
                         styles.attemptIcon,
-                        { backgroundColor: a.passed ? 'rgba(88,204,2,0.14)' : 'rgba(255,75,75,0.14)' },
+                        { backgroundColor: a.passed ? theme.greenSoft : theme.redSoft },
                       ]}>
                       <Ionicons
                         name={a.passed ? 'checkmark' : 'refresh'}
-                        size={16}
-                        color={a.passed ? Palette.greenDark : Palette.red}
+                        size={17}
+                        color={a.passed ? theme.accentGreen : theme.accentRed}
                       />
                     </View>
                     <View style={{ flex: 1 }}>
@@ -240,7 +261,9 @@ export default function ProgressScreen() {
                         {a.score}/{a.total} ({pct}%) · {new Date(a.created_at).toLocaleDateString()}
                       </Text>
                     </View>
-                    <Text style={styles.attemptXp}>+{a.xp_earned} XP</Text>
+                    <Text style={[styles.attemptXp, { color: theme.accentOrange }]}>
+                      +{a.xp_earned} XP
+                    </Text>
                   </View>
                 );
               })
@@ -256,7 +279,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
-  title: { fontSize: 24, fontWeight: '900' },
+  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.4 },
+  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 3 },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -264,18 +288,25 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flexGrow: 1,
-    flexBasis: '45%',
+    flexBasis: '44%',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     paddingVertical: Spacing.lg,
   },
-  statBig: { fontSize: 24, fontWeight: '900' },
+  statIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statBig: { fontSize: 26, fontWeight: '900', fontVariant: ['tabular-nums'] },
   statLbl: { fontSize: 12, fontWeight: '700' },
   sectionCard: { gap: Spacing.md },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
-  goalText: { fontSize: 13, fontWeight: '800' },
-  mutedSmall: { fontSize: 12, fontWeight: '700' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
+  sectionTitle: { fontSize: 17, fontWeight: '800' },
+  goalText: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  mutedSmall: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
   weekRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -283,9 +314,9 @@ const styles = StyleSheet.create({
   },
   weekDay: { alignItems: 'center', gap: 6 },
   weekDot: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -293,17 +324,24 @@ const styles = StyleSheet.create({
   heatmap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
+    gap: 5,
   },
   heatCell: {
-    width: 14,
-    height: 14,
-    borderRadius: 3,
+    width: 15,
+    height: 15,
+    borderRadius: 4,
   },
-  catRow: { gap: 6 },
-  catLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  catRow: { gap: 7 },
+  catLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   catName: { fontSize: 14, fontWeight: '700' },
-  emptyText: { fontSize: 13, lineHeight: 19 },
+  emptyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+  },
+  emptyText: { flex: 1, fontSize: 13, lineHeight: 19 },
   attemptRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -312,13 +350,13 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   attemptIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   attemptTitle: { fontSize: 14, fontWeight: '800' },
-  attemptMeta: { fontSize: 12, marginTop: 2 },
-  attemptXp: { fontSize: 13, fontWeight: '800', color: Palette.orangeDark },
+  attemptMeta: { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
+  attemptXp: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

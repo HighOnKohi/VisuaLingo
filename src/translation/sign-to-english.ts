@@ -21,6 +21,7 @@ export type TranslatorMode = Exclude<RecognitionMode, 'practice'>;
 export interface RecognizedToken {
   id: string;
   gloss: string;
+  filipino?: string;
   english: string;
   confidence: number;
   kind: 'static' | 'dynamic';
@@ -30,6 +31,7 @@ export interface RecognizedToken {
 
 export interface TranslationOutput {
   kind: 'empty' | 'phrase' | 'phrase-in-progress' | 'single' | 'fingerspell' | 'gloss-sequence';
+  filipino: string;
   english: string;
   grammarNote?: string;
   matchedPhraseId?: string;
@@ -92,18 +94,22 @@ export function translateSignSequence(
   mode: TranslatorMode = 'phrase',
 ): TranslationOutput {
   if (tokens.length === 0) {
-    return { kind: 'empty', english: '' };
+    return { kind: 'empty', filipino: '', english: '' };
   }
 
   const ids = tokens.map((t) => t.id);
+  const filOf = (tok: RecognizedToken) =>
+    tok.filipino ?? findVocabById(language, tok.id)?.filipino ?? tok.english;
 
   // --- Alphabet Mode: strictly letters -> fingerspelled string ---
   if (mode === 'alphabet') {
     const letters = ids.filter(isAlphabetLabel);
-    if (letters.length === 0) return { kind: 'empty', english: '' };
+    if (letters.length === 0) return { kind: 'empty', filipino: '', english: '' };
+    const spelled = letters.join('');
     return {
       kind: 'fingerspell',
-      english: letters.join(''),
+      filipino: spelled,
+      english: spelled,
       grammarNote:
         letters.length === 1
           ? `Fingerspelled letter ${letters[0]}.`
@@ -116,6 +122,7 @@ export function translateSignSequence(
     const latest = tokens[tokens.length - 1];
     return {
       kind: 'single',
+      filipino: filOf(latest),
       english: latest.english,
       grammarNote: `${language.toUpperCase()} ${latest.kind} vocabulary sign (${latest.gloss}).`,
     };
@@ -129,9 +136,11 @@ export function translateSignSequence(
     ids[1] === 'name' &&
     ids.slice(2).every(isAlphabetLabel)
   ) {
+    const prettyName = formatName(ids.slice(2));
     return {
       kind: 'phrase',
-      english: `My name is ${formatName(ids.slice(2))}.`,
+      filipino: `Ang pangalan ko ay ${prettyName}.`,
+      english: `My name is ${prettyName}.`,
       matchedPhraseId: 'my-name-is',
       grammarNote: 'Recognized FSL AKIN + PANGALAN followed by fingerspelled letters.',
     };
@@ -144,6 +153,7 @@ export function translateSignSequence(
       if (seq.length === ids.length && seq.every((s, i) => s === ids[i])) {
         return {
           kind: 'phrase',
+          filipino: phrase.filipino,
           english: phrase.english,
           matchedPhraseId: phrase.id,
           grammarNote: phrase.grammarNote,
@@ -159,7 +169,7 @@ export function translateSignSequence(
     for (const seq of phrase.acceptedSignSequences) {
       if (seq.length > ids.length && ids.every((id, i) => seq[i] === id)) {
         nextIds.add(seq[ids.length]);
-        matchingPhrases.push(phrase.english);
+        matchingPhrases.push(phrase.filipino);
       }
     }
   }
@@ -169,6 +179,7 @@ export function translateSignSequence(
     );
     return {
       kind: 'phrase-in-progress',
+      filipino: `${tokens.map(filOf).join(' + ')}…`,
       english: `${tokens.map((t) => t.english).join(' + ')}…`,
       nextExpected,
       grammarNote: `Keep signing to complete phrase (e.g. ${matchingPhrases.slice(0, 2).join(' / ')}).`,
@@ -179,6 +190,7 @@ export function translateSignSequence(
   if (tokens.length === 1) {
     return {
       kind: 'single',
+      filipino: filOf(tokens[0]),
       english: tokens[0].english,
     };
   }
@@ -186,6 +198,7 @@ export function translateSignSequence(
   // 5. Controlled fallback: show individual glosses transparently without inventing grammar
   return {
     kind: 'gloss-sequence',
+    filipino: tokens.map(filOf).join(' · '),
     english: tokens.map((t) => t.english).join(' · '),
     grammarNote:
       'Individual signs recognized. No exact phrase rule matched this combination yet.',
@@ -268,6 +281,7 @@ export class SignTranslationSession {
     const token: RecognizedToken = {
       id: entry?.id ?? label,
       gloss: entry?.gloss ?? label.toUpperCase(),
+      filipino: entry?.filipino ?? entry?.english ?? label,
       english: entry?.english ?? label,
       confidence,
       kind,
@@ -285,7 +299,7 @@ export class SignTranslationSession {
 
     this.lastCommit = { id: label, at: nowMs };
     this.status = 'recognized';
-    this.statusMessage = `Recognized "${token.english}" (${Math.round(confidence * 100)}%)`;
+    this.statusMessage = `Recognized "${token.filipino ?? token.english}" (${Math.round(confidence * 100)}%)`;
     return token;
   }
 
@@ -348,7 +362,7 @@ export class SignTranslationSession {
       this.lockedStaticLabel = null;
       this.status = 'holding';
       const entry = this.resolveEntry(label);
-      this.statusMessage = `Hold "${entry?.english ?? label}" steady…`;
+      this.statusMessage = `Hold "${entry?.filipino ?? entry?.english ?? label}" steady…`;
       return this.snapshot(null, 0);
     }
 
@@ -415,6 +429,7 @@ export class SignTranslationSession {
     const token: RecognizedToken = {
       id: entry.id,
       gloss: entry.gloss,
+      filipino: entry.filipino,
       english: entry.english,
       confidence: 1,
       kind: entry.motion,
@@ -426,7 +441,7 @@ export class SignTranslationSession {
         ? [...this.tokens.slice(-5), token]
         : [...this.tokens.slice(-(this.opts.maxTokens - 1)), token];
     this.status = 'recognized';
-    this.statusMessage = `Added "${entry.english}"`;
+    this.statusMessage = `Added "${entry.filipino}"`;
     return this.snapshot(token, 0);
   }
 

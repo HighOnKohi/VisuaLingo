@@ -278,7 +278,7 @@ export function AdminSignTrainer() {
     const cleanPreview = previewUrl.trim() || null;
 
     if (!cleanEnglish || !cleanSlug) {
-      setStatusMsg({ text: 'Enter an English word or phrase first.', tone: 'err' });
+      setStatusMsg({ text: 'Enter a sign word or phrase first.', tone: 'err' });
       return;
     }
     if (cleanPreview && !isSafeHttpUrl(cleanPreview)) {
@@ -423,11 +423,11 @@ export function AdminSignTrainer() {
           />
         </View>
 
-        <Text style={[styles.label, { color: theme.textSecondary }]}>ENGLISH WORD OR PHRASE *</Text>
+        <Text style={[styles.label, { color: theme.textSecondary }]}>SIGN WORD OR PHRASE *</Text>
         <TextInput
           value={english}
           onChangeText={handleEnglishChange}
-          placeholder="e.g. Coffee, Good evening, Excuse me"
+          placeholder="e.g. Kape, Magandang gabi, Paumanhin"
           placeholderTextColor={theme.textSecondary}
           style={inputStyle}
         />
@@ -503,7 +503,7 @@ export function AdminSignTrainer() {
           <View style={[styles.infoStrip, { backgroundColor: theme.muted }]}>
             <Ionicons name="information-circle-outline" size={16} color={Palette.blue} />
             <Text style={[styles.infoStripText, { color: theme.textSecondary }]}>
-              Learners will see this embedded tutorial video in Sign Guide &amp; EN → Sign. Capture the recognition landmarks below with your Webcam or a local .mp4 clip.
+              Learners will see this embedded tutorial video in Sign Guide &amp; FIL → Sign. Capture the recognition landmarks below with your Webcam or a local .mp4 clip.
             </Text>
           </View>
         )}
@@ -733,7 +733,7 @@ export function AdminSignTrainer() {
               Publish live to all users immediately
             </Text>
             <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
-              Appears automatically in Camera Recognition, Sign Guide, EN → Sign, and Practice.
+              Appears automatically in Camera Recognition, Sign Guide, FIL → Sign, and Practice.
             </Text>
           </View>
           <Switch value={isPublished} onValueChange={setIsPublished} />
@@ -863,11 +863,13 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   twoCol: { flexDirection: 'row', gap: Spacing.sm },
   input: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.md,
+    minHeight: 48,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 11,
+    fontSize: 15,
+    fontWeight: '600',
   },
   infoStrip: {
     flexDirection: 'row',
@@ -918,7 +920,12 @@ const styles = StyleSheet.create({
   },
   takeTitle: { fontSize: 13, fontWeight: '800' },
   takeMeta: { fontSize: 11, marginTop: 2 },
-  deleteTakeBtn: { padding: 6 },
+  deleteTakeBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -939,5 +946,10 @@ const styles = StyleSheet.create({
   savedName: { fontSize: 15, fontWeight: '800' },
   pubBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill },
   pubBadgeText: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase' },
-  iconBtn: { padding: 6 },
+  iconBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

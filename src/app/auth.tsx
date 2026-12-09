@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BrandLogo, Card, Centered, ChunkyButton } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/lib/supabase';
@@ -147,8 +147,8 @@ export default function AuthScreen() {
               </View>
             )}
 
-            {error && <Text style={styles.error}>{error}</Text>}
-            {notice && <Text style={styles.notice}>{notice}</Text>}
+            {error && <Text style={[styles.error, { color: theme.accentRed }]}>{error}</Text>}
+            {notice && <Text style={[styles.notice, { color: theme.accentGreen }]}>{notice}</Text>}
 
             <ChunkyButton
               title={
@@ -186,7 +186,7 @@ export default function AuthScreen() {
                 setNotice(null);
               }}
               style={styles.switchBtn}>
-              <Text style={styles.switchText}>
+              <Text style={[styles.switchText, { color: theme.accentBlue }]}>
                 {mode === 'signin'
                   ? 'New to VisuaLingo? Create an account'
                   : 'Already have an account? Sign in'}
@@ -209,15 +209,16 @@ const styles = StyleSheet.create({
   field: { gap: 6 },
   label: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
   input: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
+    minHeight: 50,
+    paddingHorizontal: Spacing.md + 2,
+    paddingVertical: 13,
     fontSize: 15,
     fontWeight: '600',
   },
-  error: { color: Palette.red, fontSize: 13, fontWeight: '700' },
-  notice: { color: Palette.greenDark, fontSize: 13, fontWeight: '700' },
-  switchBtn: { alignItems: 'center', paddingTop: Spacing.xs },
-  switchText: { color: Palette.blue, fontSize: 14, fontWeight: '700' },
+  error: { fontSize: 13, fontWeight: '700' },
+  notice: { fontSize: 13, fontWeight: '700' },
+  switchBtn: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
+  switchText: { fontSize: 14, fontWeight: '700' },
 });

@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,6 +33,8 @@ const TYPE_ICONS: Record<ResourceType, keyof typeof Ionicons.glyphMap> = {
 
 export default function ResourcesScreen() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isCompactViewport = width < 560;
   const { language, progress, categories, resources, isAdmin, refreshResources } = useApp();
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [query, setQuery] = useState('');
@@ -77,6 +80,8 @@ export default function ResourcesScreen() {
     }
   };
 
+  const hasActiveFilter = query.trim().length > 0 || selectedCat !== 'all';
+
   const renderCard = (r: Resource) => {
     const cat = r.category_id ? catMap[r.category_id] : null;
     const accent = r.accent_color || cat?.color || Palette.blue;
@@ -85,34 +90,36 @@ export default function ResourcesScreen() {
     return (
       <Pressable
         key={r.id}
+        accessibilityRole="button"
         onPress={() => openResource(r)}
         style={({ pressed }) => [
           styles.resCard,
           {
             backgroundColor: theme.card,
             borderColor: theme.border,
-            borderLeftColor: accent,
             opacity: pressed ? 0.9 : 1,
+            transform: [{ scale: pressed ? 0.99 : 1 }],
           },
         ]}>
         {thumb && (
           <Image
             source={{ uri: thumb }}
-            style={styles.thumb}
+            style={[styles.thumb, { backgroundColor: theme.muted }]}
             contentFit="cover"
           />
         )}
         <View style={styles.resBody}>
           <View style={styles.resMetaRow}>
             {cat && (
-              <View style={[styles.catBadge, { backgroundColor: `${accent}20` }]}>
-                <Text style={[styles.catBadgeText, { color: accent }]}>{cat.name}</Text>
+              <View style={[styles.catBadge, { backgroundColor: `${accent}24` }]}>
+                <View style={[styles.catDot, { backgroundColor: accent }]} />
+                <Text style={[styles.catBadgeText, { color: theme.text }]}>{cat.name}</Text>
               </View>
             )}
             <View style={[styles.modeBadge, { backgroundColor: theme.muted }]}>
               <Ionicons
                 name={TYPE_ICONS[r.resource_type] ?? 'link'}
-                size={12}
+                size={13}
                 color={theme.textSecondary}
               />
               <Text style={[styles.modeText, { color: theme.textSecondary }]}>
@@ -120,12 +127,16 @@ export default function ResourcesScreen() {
               </Text>
             </View>
             {r.language && (
-              <Text style={[styles.langTag, { color: theme.textSecondary }]}>
-                {r.language.toUpperCase()}
-              </Text>
+              <View style={[styles.modeBadge, { backgroundColor: theme.muted }]}>
+                <Text style={[styles.langTag, { color: theme.textSecondary }]}>
+                  {r.language.toUpperCase()}
+                </Text>
+              </View>
             )}
             {!r.is_published && (
-              <Text style={[styles.draftTag]}>DRAFT</Text>
+              <View style={[styles.draftBadge, { backgroundColor: theme.orangeSoft }]}>
+                <Text style={[styles.draftTag, { color: theme.accentOrange }]}>DRAFT</Text>
+              </View>
             )}
           </View>
 
@@ -143,7 +154,7 @@ export default function ResourcesScreen() {
             {r.tags.length > 0 && (
               <View style={styles.tagRow}>
                 {r.tags.slice(0, 3).map((tag) => (
-                  <Text key={tag} style={[styles.tag, { color: theme.textSecondary }]}>
+                  <Text key={tag} style={[styles.tag, { color: theme.accentBlue }]}>
                     #{tag}
                   </Text>
                 ))}
@@ -163,7 +174,7 @@ export default function ResourcesScreen() {
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Centered style={styles.content}>
-          <View style={styles.headerRow}>
+          <View style={[styles.headerRow, isCompactViewport && styles.headerRowStacked]}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: theme.text }]}>Resources</Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
@@ -172,18 +183,18 @@ export default function ResourcesScreen() {
             </View>
             {isAdmin && (
               <ChunkyButton
-                title="Manage"
-                compact
+                title={isCompactViewport ? 'Manage in Admin Studio' : 'Manage Studio'}
                 variant="purple"
                 icon="settings-outline"
+                fullWidth={isCompactViewport}
                 onPress={() => router.push('/admin')}
               />
             )}
           </View>
 
           {/* Search box */}
-          <View style={[styles.searchBox, { backgroundColor: theme.muted, borderColor: theme.border }]}>
-            <Ionicons name="search" size={18} color={theme.textSecondary} />
+          <View style={[styles.searchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Ionicons name="search" size={19} color={theme.textSecondary} />
             <TextInput
               value={query}
               onChangeText={setQuery}
@@ -192,8 +203,12 @@ export default function ResourcesScreen() {
               style={[styles.searchInput, { color: theme.text }]}
             />
             {query.length > 0 && (
-              <Pressable onPress={() => setQuery('')}>
-                <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
+              <Pressable
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                style={styles.clearBtn}
+                accessibilityLabel="Clear search">
+                <Ionicons name="close-circle" size={20} color={theme.textSecondary} />
               </Pressable>
             )}
           </View>
@@ -228,22 +243,46 @@ export default function ResourcesScreen() {
             </View>
           )}
 
-          <View style={styles.section}>
-            {featured.length > 0 && rest.length > 0 && (
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Library</Text>
-            )}
-            {rest.map(renderCard)}
-          </View>
+          {rest.length > 0 && (
+            <View style={styles.section}>
+              {featured.length > 0 && (
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>Library</Text>
+              )}
+              {rest.map(renderCard)}
+            </View>
+          )}
 
           {filtered.length === 0 && (
             <Card style={styles.emptyCard}>
-              <Ionicons name="folder-open-outline" size={32} color={theme.textSecondary} />
+              <View style={[styles.emptyIconWrap, { backgroundColor: theme.muted }]}>
+                <Ionicons name="folder-open-outline" size={32} color={theme.textSecondary} />
+              </View>
               <Text style={[styles.emptyTitle, { color: theme.text }]}>No resources found</Text>
               <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                {query
-                  ? 'Try clearing your search or choosing another category.'
-                  : 'Admins can embed YouTube videos, charts, PDFs and articles from Admin Studio.'}
+                {hasActiveFilter
+                  ? 'No items match your current search or category filter.'
+                  : 'Admins can embed YouTube videos, charts, PDFs, and articles from Admin Studio.'}
               </Text>
+              {hasActiveFilter ? (
+                <ChunkyButton
+                  title="Clear Filters"
+                  variant="outline"
+                  compact
+                  icon="refresh"
+                  onPress={() => {
+                    setQuery('');
+                    setSelectedCat('all');
+                  }}
+                />
+              ) : isAdmin ? (
+                <ChunkyButton
+                  title="Add First Resource"
+                  variant="purple"
+                  compact
+                  icon="add-circle-outline"
+                  onPress={() => router.push('/admin')}
+                />
+              ) : null}
             </Card>
           )}
         </Centered>
@@ -255,55 +294,76 @@ export default function ResourcesScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
-  content: { gap: Spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  title: { fontSize: 24, fontWeight: '900' },
-  subtitle: { fontSize: 14, marginTop: 2 },
+  content: { gap: Spacing.md + 2 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  headerRowStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: Spacing.md,
+  },
+  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.4 },
+  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 3 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    borderWidth: 2,
+    minHeight: 50,
+    borderWidth: 1.5,
     borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.md + 2,
     paddingVertical: 10,
   },
   searchInput: { flex: 1, fontSize: 15, fontWeight: '600' },
+  clearBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   filterRow: { gap: Spacing.sm, paddingVertical: 2 },
   section: { gap: Spacing.md },
-  sectionTitle: { fontSize: 16, fontWeight: '800', marginTop: Spacing.xs },
+  sectionTitle: { fontSize: 17, fontWeight: '800', marginTop: Spacing.xs },
   resCard: {
-    borderRadius: Radius.lg,
-    borderWidth: 2,
-    borderLeftWidth: 6,
+    borderRadius: Radius.xl,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
-  thumb: { width: '100%', height: 150, backgroundColor: '#1B2B32' },
-  resBody: { padding: Spacing.md, gap: 6 },
+  thumb: { width: '100%', height: 164 },
+  resBody: { padding: Spacing.lg, gap: 8 },
   resMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  catBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.pill },
-  catBadgeText: { fontSize: 11, fontWeight: '800' },
+  catBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  catDot: { width: 7, height: 7, borderRadius: 4 },
+  catBadgeText: { fontSize: 12, fontWeight: '800' },
   modeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
   modeText: { fontSize: 11, fontWeight: '700' },
   langTag: { fontSize: 11, fontWeight: '800' },
-  draftTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Palette.orangeDark,
-    backgroundColor: '#FFF5D6',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: Radius.sm,
+  draftBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
   },
-  resTitle: { fontSize: 16, fontWeight: '800' },
-  resDesc: { fontSize: 13, lineHeight: 19 },
+  draftTag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  resTitle: { fontSize: 17, fontWeight: '800', lineHeight: 23 },
+  resDesc: { fontSize: 14, lineHeight: 20 },
   resFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -312,9 +372,21 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   resHost: { fontSize: 12, fontWeight: '600', flex: 1 },
-  tagRow: { flexDirection: 'row', gap: 6 },
-  tag: { fontSize: 11, fontWeight: '700' },
-  emptyCard: { alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.xl },
-  emptyTitle: { fontSize: 16, fontWeight: '800' },
-  emptySub: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  tagRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  tag: { fontSize: 12, fontWeight: '700' },
+  emptyCard: {
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingVertical: Spacing.xl + 6,
+    paddingHorizontal: Spacing.lg,
+  },
+  emptyIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: { fontSize: 18, fontWeight: '900' },
+  emptySub: { fontSize: 14, textAlign: 'center', lineHeight: 20, maxWidth: 340 },
 });

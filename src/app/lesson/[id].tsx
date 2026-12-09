@@ -136,8 +136,10 @@ export default function LessonScreen() {
                 <Text style={[styles.meaning, { color: theme.text }]}>{item.meaning}</Text>
                 {practiced && (
                   <View style={styles.practicedBadge}>
-                    <Ionicons name="checkmark-circle" size={16} color={Palette.green} />
-                    <Text style={styles.practicedText}>Signed with camera!</Text>
+                    <Ionicons name="checkmark-circle" size={16} color={theme.accentGreen} />
+                    <Text style={[styles.practicedText, { color: theme.accentGreen }]}>
+                      Signed with camera!
+                    </Text>
                   </View>
                 )}
               </View>
@@ -175,7 +177,7 @@ export default function LessonScreen() {
                   videoUrl={activePhraseStep.previewMediaUrl}
                   referenceUrl={activePhraseStep.referenceUrl}
                   referenceLabel={activePhraseStep.referenceLabel}
-                  title={`${activePhraseStep.gloss} → ${activePhraseStep.english}`}
+                  title={`${activePhraseStep.gloss} · ${activePhraseStep.filipino}`}
                   demoSize={215}
                   videoHeight={240}
                 />
@@ -299,8 +301,11 @@ export default function LessonScreen() {
               onPress={() =>
                 router.push({ pathname: '/quiz/[id]', params: { id: lesson.id } })
               }
+              hitSlop={6}
               style={styles.skipQuiz}>
-              <Text style={styles.skipQuizText}>Already know these? Skip straight to quiz</Text>
+              <Text style={[styles.skipQuizText, { color: theme.accentBlue }]}>
+                Already know these? Skip straight to quiz
+              </Text>
             </Pressable>
           )}
         </Centered>
@@ -323,16 +328,16 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: Radius.lg,
-    borderWidth: 2,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 6,
   },
   signTileText: { fontSize: 34, fontWeight: '900' },
   catKicker: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-  meaning: { fontSize: 24, fontWeight: '900', marginTop: 2 },
-  practicedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  practicedText: { fontSize: 12, fontWeight: '800', color: Palette.greenDark },
+  meaning: { fontSize: 24, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
+  practicedBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
+  practicedText: { fontSize: 13, fontWeight: '800' },
   instrBox: { padding: Spacing.md, borderRadius: Radius.md, gap: 4 },
   instrLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
   instrText: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
@@ -341,28 +346,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    minHeight: 50,
     padding: Spacing.md,
-    borderRadius: Radius.md,
-    borderWidth: 2,
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
   },
   cameraToggleText: { flex: 1, fontSize: 14, fontWeight: '800' },
-  pillRow: { gap: Spacing.sm },
+  pillRow: { gap: Spacing.sm, paddingVertical: 2 },
   pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 9,
     borderRadius: Radius.pill,
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   pillText: { fontSize: 13, fontWeight: '800' },
-  phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
+  phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
   phraseStepPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: Radius.pill,
     borderWidth: 1.5,
   },
   phraseStepText: { fontSize: 12, fontWeight: '800' },
   navRow: { flexDirection: 'row', gap: Spacing.md },
-  skipQuiz: { alignItems: 'center', paddingVertical: Spacing.xs },
-  skipQuizText: { fontSize: 13, fontWeight: '700', color: Palette.blue },
+  skipQuiz: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
+  skipQuizText: { fontSize: 14, fontWeight: '700' },
 });

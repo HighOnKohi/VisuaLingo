@@ -110,7 +110,7 @@ export default function QuizScreen() {
 
             <View style={styles.summaryStats}>
               <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: Palette.green }]}>
+                <Text style={[styles.summaryStatVal, { color: theme.accentGreen }]}>
                   {result.percent}%
                 </Text>
                 <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
@@ -118,14 +118,14 @@ export default function QuizScreen() {
                 </Text>
               </Card>
               <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: Palette.orangeDark }]}>
+                <Text style={[styles.summaryStatVal, { color: theme.accentOrange }]}>
                   +{result.xpEarned}
                 </Text>
                 <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>XP earned</Text>
               </Card>
               <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: Palette.orange }]}>
-                  🔥 {result.stats.current_streak}
+                <Text style={[styles.summaryStatVal, { color: theme.accentOrange }]}>
+                  {result.stats.current_streak}
                 </Text>
                 <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
                   {result.streakExtended ? 'Streak extended!' : 'Day streak'}
@@ -222,9 +222,9 @@ export default function QuizScreen() {
               <Ionicons
                 name={isCameraQ ? 'camera' : 'help-circle'}
                 size={16}
-                color={isCameraQ ? Palette.purple : Palette.blue}
+                color={isCameraQ ? theme.accentPurple : theme.accentBlue}
               />
-              <Text style={[styles.typeLabel, { color: isCameraQ ? Palette.purpleDark : Palette.blue }]}>
+              <Text style={[styles.typeLabel, { color: isCameraQ ? theme.accentPurple : theme.accentBlue }]}>
                 {isCameraQ ? 'CAMERA SIGN CHALLENGE' : 'MULTIPLE CHOICE'}
               </Text>
             </View>
@@ -248,7 +248,7 @@ export default function QuizScreen() {
                 />
                 {status === 'answering' && q.fallbackMc && (
                   <Pressable onPress={() => setUseFallbackMc(true)} style={styles.fallbackLink}>
-                    <Text style={styles.fallbackLinkText}>
+                    <Text style={[styles.fallbackLinkText, { color: theme.accentBlue }]}>
                       Can’t use camera right now? Switch to multiple choice
                     </Text>
                   </Pressable>
@@ -298,20 +298,19 @@ export default function QuizScreen() {
                 styles.feedbackCard,
                 {
                   borderColor: status === 'correct' ? Palette.green : Palette.red,
-                  backgroundColor:
-                    status === 'correct' ? 'rgba(88, 204, 2, 0.12)' : 'rgba(255, 75, 75, 0.12)',
+                  backgroundColor: status === 'correct' ? theme.greenSoft : theme.redSoft,
                 },
               ]}>
               <Ionicons
                 name={status === 'correct' ? 'checkmark-circle' : 'close-circle'}
-                size={26}
-                color={status === 'correct' ? Palette.green : Palette.red}
+                size={28}
+                color={status === 'correct' ? theme.accentGreen : theme.accentRed}
               />
               <View style={{ flex: 1 }}>
                 <Text
                   style={[
                     styles.feedbackTitle,
-                    { color: status === 'correct' ? Palette.greenDark : Palette.redDark },
+                    { color: status === 'correct' ? theme.accentGreen : theme.accentRed },
                   ]}>
                   {status === 'correct' ? 'Awesome!' : 'Not quite!'}
                 </Text>
@@ -377,18 +376,20 @@ const styles = StyleSheet.create({
   prompt: { fontSize: 19, fontWeight: '800', lineHeight: 26 },
   hint: { fontSize: 13, lineHeight: 19 },
   cameraWrap: { gap: Spacing.sm },
-  fallbackLink: { alignItems: 'center', paddingVertical: Spacing.xs },
-  fallbackLinkText: { fontSize: 13, fontWeight: '700', color: Palette.blue },
+  fallbackLink: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
+  fallbackLinkText: { fontSize: 14, fontWeight: '700' },
   options: { gap: Spacing.sm, marginTop: Spacing.xs },
   optionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    borderWidth: 2,
-    borderBottomWidth: 4,
+    minHeight: 54,
+    borderWidth: 1.5,
+    borderBottomWidth: 3.5,
     borderRadius: Radius.lg,
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md + 2,
+    paddingVertical: Spacing.md,
   },
   optionText: { flex: 1, fontSize: 15, fontWeight: '700', lineHeight: 21 },
   feedbackCard: {
@@ -406,11 +407,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  summaryTitle: { fontSize: 28, fontWeight: '900', textAlign: 'center' },
+  summaryTitle: { fontSize: 28, fontWeight: '900', textAlign: 'center', letterSpacing: -0.4 },
   summarySub: { fontSize: 15, textAlign: 'center', lineHeight: 22, maxWidth: 380 },
   summaryStats: { flexDirection: 'row', gap: Spacing.sm, width: '100%' },
   summaryStatCard: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: Spacing.md },
-  summaryStatVal: { fontSize: 22, fontWeight: '900' },
+  summaryStatVal: { fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
   summaryStatLbl: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
   summaryActions: { width: '100%', gap: Spacing.md, marginTop: Spacing.sm },
 });

@@ -37,12 +37,9 @@ export interface SignGuideModalProps {
 }
 
 /**
- * User-facing "What Can I Sign?" guide showing every recognizable sign for the active
- * language & mode with English translation, gloss, Trained AI vs. Starter badge,
- * offline animated 21-point hand-skeleton demo, tutorial video (when available), and instructions.
- *
- * Short-circuits to `null` when closed so parent camera screens pay zero render,
- * catalog-building, or demo-animation cost while the modal is hidden.
+ * User-facing "What Can I Sign?" guide showing every recognizable FSL sign for the active
+ * mode with Filipino primary label, gloss, secondary English meaning, Trained AI vs. Starter
+ * badge, offline animated 21-point hand-skeleton demo, tutorial video, and instructions.
  */
 export function SignGuideModal(props: SignGuideModalProps) {
   if (!props.visible) return null;
@@ -99,6 +96,7 @@ function SignGuideModalContent({
       if (filter === 'static' && item.motion !== 'static') return false;
       if (!q) return true;
       return (
+        item.filipino.toLowerCase().includes(q) ||
         item.english.toLowerCase().includes(q) ||
         item.gloss.toLowerCase().includes(q) ||
         item.id.toLowerCase().includes(q)
@@ -116,7 +114,7 @@ function SignGuideModalContent({
       onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
         {/* Top bar */}
-        <View style={[styles.topBar, { borderBottomColor: theme.border }]}>
+        <View style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.topTitle, { color: theme.text }]}>
               {LANGUAGES[language].flag} {LANGUAGES[language].short} {modeCfg.label} Sign Guide
@@ -128,10 +126,18 @@ function SignGuideModalContent({
             </Text>
           </View>
           <Pressable
+            accessibilityRole="button"
             onPress={onClose}
-            style={[styles.closeBtn, { borderColor: theme.border, backgroundColor: theme.card }]}
+            style={({ pressed }) => [
+              styles.closeBtn,
+              {
+                borderColor: theme.border,
+                backgroundColor: theme.muted,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
             accessibilityLabel="Close sign guide">
-            <Ionicons name="close" size={20} color={theme.text} />
+            <Ionicons name="close" size={22} color={theme.text} />
           </Pressable>
         </View>
 
@@ -149,10 +155,10 @@ function SignGuideModalContent({
                           {
                             backgroundColor:
                               selectedSign.backing === 'custom'
-                                ? 'rgba(206, 130, 255, 0.2)'
+                                ? theme.purpleSoft
                                 : selectedSign.backing === 'trained'
-                                  ? 'rgba(88, 204, 2, 0.16)'
-                                  : 'rgba(28, 176, 246, 0.15)',
+                                  ? theme.greenSoft
+                                  : theme.blueSoft,
                           },
                         ]}>
                         <Text
@@ -161,10 +167,10 @@ function SignGuideModalContent({
                             {
                               color:
                                 selectedSign.backing === 'custom'
-                                  ? Palette.purpleDark
+                                  ? theme.accentPurple
                                   : selectedSign.backing === 'trained'
-                                    ? Palette.greenDark
-                                    : Palette.blueDark,
+                                    ? theme.accentGreen
+                                    : theme.accentBlue,
                             },
                           ]}>
                           {selectedSign.backing === 'custom'
@@ -180,7 +186,7 @@ function SignGuideModalContent({
                           {
                             backgroundColor:
                               selectedSign.motion === 'dynamic'
-                                ? 'rgba(206, 130, 255, 0.18)'
+                                ? theme.purpleSoft
                                 : theme.muted,
                           },
                         ]}>
@@ -190,7 +196,7 @@ function SignGuideModalContent({
                             {
                               color:
                                 selectedSign.motion === 'dynamic'
-                                  ? Palette.purpleDark
+                                  ? theme.accentPurple
                                   : theme.textSecondary,
                             },
                           ]}>
@@ -203,11 +209,15 @@ function SignGuideModalContent({
                         </Text>
                       </View>
                     </View>
-                    <Text style={[styles.detailEnglish, { color: theme.text }]}>
-                      {selectedSign.english}
+                    <Text style={[styles.detailTitle, { color: theme.text }]}>
+                      {selectedSign.filipino}
                     </Text>
-                    <Text style={[styles.detailGloss, { color: Palette.blueDark }]}>
+                    <Text style={[styles.detailGloss, { color: theme.accentBlue }]}>
                       Gloss: {selectedSign.gloss}
+                      {selectedSign.english &&
+                      selectedSign.english.toLowerCase() !== selectedSign.filipino.toLowerCase()
+                        ? ` · ${selectedSign.english}`
+                        : ''}
                     </Text>
                   </View>
                 </View>
@@ -218,13 +228,13 @@ function SignGuideModalContent({
                   videoUrl={selectedSign.previewMediaUrl}
                   referenceUrl={selectedSign.referenceUrl}
                   referenceLabel={selectedSign.referenceLabel}
-                  title={`${selectedSign.gloss} → ${selectedSign.english}`}
+                  title={`${selectedSign.gloss} · ${selectedSign.filipino}`}
                   demoSize={215}
                   videoHeight={220}
                 />
 
                 <View style={[styles.tipBox, { backgroundColor: theme.muted }]}>
-                  <Ionicons name="hand-left-outline" size={16} color={Palette.blue} />
+                  <Ionicons name="hand-left-outline" size={17} color={theme.accentBlue} />
                   <Text style={[styles.tipText, { color: theme.text }]}>
                     {selectedSign.instructions}
                   </Text>
@@ -233,7 +243,7 @@ function SignGuideModalContent({
                 <View style={styles.detailActions}>
                   {onPracticeSign && (
                     <ChunkyButton
-                      title="Practice on Camera"
+                      title="Practice"
                       variant="green"
                       compact
                       icon="camera"
@@ -246,7 +256,7 @@ function SignGuideModalContent({
                   )}
                   {onTestDecode && (
                     <ChunkyButton
-                      title="Test Translation"
+                      title="Test Decode"
                       variant="outline"
                       compact
                       icon="flash-outline"
@@ -266,7 +276,7 @@ function SignGuideModalContent({
               <TextInput
                 value={search}
                 onChangeText={setSearch}
-                placeholder="Search English word, gloss, or letter…"
+                placeholder="Search Filipino word, gloss, or letter…"
                 placeholderTextColor={theme.textSecondary}
                 style={[
                   styles.searchInput,
@@ -293,36 +303,42 @@ function SignGuideModalContent({
               </View>
             </View>
 
-            {/* Sign Directory Grid */}
+            {/* Sign Directory List */}
             <View style={styles.list}>
               {filtered.map((item) => {
                 const isSelected = selectedSign?.id === item.id;
                 return (
                   <Pressable
                     key={item.id}
+                    accessibilityRole="button"
                     onPress={() => setPicked({ key: contextKey, id: item.id })}
-                    style={[
+                    style={({ pressed }) => [
                       styles.rowCard,
                       {
-                        backgroundColor: isSelected ? 'rgba(28, 176, 246, 0.1)' : theme.card,
+                        backgroundColor: isSelected ? theme.blueSoft : theme.card,
                         borderColor: isSelected ? Palette.blue : theme.border,
+                        opacity: pressed ? 0.88 : 1,
                       },
                     ]}>
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[styles.rowEnglish, { color: theme.text }]}>
-                        {item.english}
+                      <Text style={[styles.rowTitle, { color: theme.text }]}>
+                        {item.filipino}
                       </Text>
                       <Text style={[styles.rowGloss, { color: theme.textSecondary }]}>
-                        {item.gloss} · {item.hands === 2 ? '2 hands' : '1 hand'} ·{' '}
+                        {item.gloss}
+                        {item.english && item.english.toLowerCase() !== item.filipino.toLowerCase()
+                          ? ` · ${item.english}`
+                          : ''}{' '}
+                        · {item.hands === 2 ? '2H' : '1H'} ·{' '}
                         {item.motion === 'dynamic' ? 'Motion' : 'Hold'}
                       </Text>
                     </View>
                     <View style={styles.rowRight}>
                       {item.previewMediaUrl && (
-                        <Ionicons name="videocam-outline" size={16} color={Palette.blue} />
+                        <Ionicons name="videocam-outline" size={16} color={theme.accentBlue} />
                       )}
                       {item.demo && (
-                        <Ionicons name="hand-left-outline" size={16} color={Palette.purple} />
+                        <Ionicons name="hand-left-outline" size={16} color={theme.accentPurple} />
                       )}
                       <View
                         style={[
@@ -330,9 +346,9 @@ function SignGuideModalContent({
                           {
                             backgroundColor:
                               item.backing === 'custom'
-                                ? 'rgba(206, 130, 255, 0.2)'
+                                ? theme.purpleSoft
                                 : item.backing === 'trained'
-                                  ? 'rgba(88, 204, 2, 0.16)'
+                                  ? theme.greenSoft
                                   : theme.muted,
                           },
                         ]}>
@@ -342,9 +358,9 @@ function SignGuideModalContent({
                             {
                               color:
                                 item.backing === 'custom'
-                                  ? Palette.purpleDark
+                                  ? theme.accentPurple
                                   : item.backing === 'trained'
-                                    ? Palette.greenDark
+                                    ? theme.accentGreen
                                     : theme.textSecondary,
                             },
                           ]}>
@@ -385,10 +401,10 @@ const styles = StyleSheet.create({
   topTitle: { fontSize: 18, fontWeight: '900' },
   topSub: { fontSize: 12, marginTop: 2 },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: Radius.pill,
-    borderWidth: 2,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -396,15 +412,15 @@ const styles = StyleSheet.create({
   content: { gap: Spacing.md },
   detailCard: { gap: Spacing.md },
   detailHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
   pill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
   pillText: { fontSize: 11, fontWeight: '800' },
-  detailEnglish: { fontSize: 22, fontWeight: '900' },
-  detailGloss: { fontSize: 13, fontWeight: '800', marginTop: 2 },
+  detailTitle: { fontSize: 23, fontWeight: '900', letterSpacing: -0.3 },
+  detailGloss: { fontSize: 13, fontWeight: '800', marginTop: 3 },
   tipBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -412,36 +428,38 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderRadius: Radius.md,
   },
-  tipText: { flex: 1, fontSize: 13, lineHeight: 19 },
+  tipText: { flex: 1, fontSize: 13, lineHeight: 20 },
   detailActions: { flexDirection: 'row', gap: Spacing.sm },
   filterBlock: { gap: Spacing.sm },
   searchInput: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderRadius: Radius.md,
+    minHeight: 48,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 11,
+    fontSize: 15,
     fontWeight: '600',
   },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
-  list: { gap: Spacing.xs },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  list: { gap: Spacing.sm },
   rowCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    minHeight: 60,
     paddingHorizontal: Spacing.md,
     paddingVertical: 12,
-    borderRadius: Radius.md,
-    borderWidth: 2,
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
   },
-  rowEnglish: { fontSize: 15, fontWeight: '800' },
-  rowGloss: { fontSize: 12 },
+  rowTitle: { fontSize: 15, fontWeight: '800' },
+  rowGloss: { fontSize: 12, lineHeight: 17 },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   miniBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
   miniBadgeText: { fontSize: 11, fontWeight: '800' },
-  emptyText: { textAlign: 'center', paddingVertical: Spacing.lg, fontSize: 13 },
+  emptyText: { textAlign: 'center', paddingVertical: Spacing.lg, fontSize: 14 },
 });

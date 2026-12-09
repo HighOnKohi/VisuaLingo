@@ -36,6 +36,7 @@ export function getSignDemo(language: SignLanguage, label: string): SignDemoData
 export interface SupportedSignInfo {
   id: string;
   gloss: string;
+  filipino: string;
   english: string;
   motion: 'static' | 'dynamic';
   hands: 1 | 2;
@@ -90,6 +91,7 @@ export function getSupportedSignCatalog(
     byId.set(id, {
       id,
       gloss: vocab?.gloss ?? id.toUpperCase(),
+      filipino: vocab?.filipino ?? vocab?.english ?? id,
       english: vocab?.english ?? id,
       motion,
       hands: demo?.hands ?? vocab?.hands ?? 1,
@@ -126,11 +128,11 @@ export function getSupportedSignCatalog(
   }
 
   return Array.from(byId.values()).sort((a, b) => {
-    // Custom AI & Trained AI first, then dynamic before static, then alphabetical by English meaning
+    // Custom AI & Trained AI first, then dynamic before static, then alphabetical by Filipino label
     if (BACKING_RANK[a.backing] !== BACKING_RANK[b.backing]) {
       return BACKING_RANK[a.backing] - BACKING_RANK[b.backing];
     }
     if (a.motion !== b.motion) return a.motion === 'dynamic' ? -1 : 1;
-    return a.english.localeCompare(b.english);
+    return a.filipino.localeCompare(b.filipino);
   });
 }

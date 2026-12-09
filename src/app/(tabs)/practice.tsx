@@ -19,10 +19,12 @@ import { useTheme } from '@/hooks/use-theme';
 import { HandScanner } from '@/recognition/HandScanner';
 import { getRecognizer } from '@/recognition/models';
 
-type CameraMode = 'sign-to-en' | 'en-to-sign' | 'practice';
+type CameraMode = 'sign-to-fil' | 'fil-to-sign' | 'practice';
 
 function parseMode(raw?: string): CameraMode | null {
-  if (raw === 'sign-to-en' || raw === 'en-to-sign' || raw === 'practice') return raw;
+  if (raw === 'sign-to-fil' || raw === 'sign-to-en') return 'sign-to-fil';
+  if (raw === 'fil-to-sign' || raw === 'en-to-sign') return 'fil-to-sign';
+  if (raw === 'practice') return 'practice';
   return null;
 }
 
@@ -34,7 +36,7 @@ export default function PracticeScreen() {
   const paramMode = parseMode(params.mode);
   const [selectedMode, setSelectedMode] = useState<{ fromParam: CameraMode | null; active: CameraMode }>({
     fromParam: paramMode,
-    active: paramMode ?? 'sign-to-en',
+    active: paramMode ?? 'sign-to-fil',
   });
 
   // Sync mode smoothly if navigated here with a new query param (no synchronous setState in useEffect).
@@ -87,10 +89,16 @@ export default function PracticeScreen() {
 
   const lookupInfo = (label: string | null) => {
     if (!label) return null;
-    const fromLesson = itemMap.get(label);
-    if (fromLesson) return fromLesson;
     const fromVocab = findVocabById(language, label);
-    return fromVocab ? { meaning: fromVocab.english, instructions: fromVocab.instructions } : null;
+    if (fromVocab) {
+      return {
+        primary: fromVocab.filipino,
+        secondary: fromVocab.english !== fromVocab.filipino ? fromVocab.english : null,
+        instructions: itemMap.get(label)?.instructions ?? fromVocab.instructions,
+      };
+    }
+    const fromLesson = itemMap.get(label);
+    return fromLesson ? { primary: fromLesson.meaning, secondary: null, instructions: fromLesson.instructions } : null;
   };
 
   const activeInfo = lookupInfo(target) ?? lookupInfo(detected.label);
@@ -114,12 +122,12 @@ export default function PracticeScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          {/* 3-mode switcher: Sign -> English | English -> Sign | Practice */}
+          {/* 3-mode switcher: Sign -> FIL | FIL -> Sign | Practice */}
           <View style={[styles.modeBar, { backgroundColor: theme.muted, borderColor: theme.border }]}>
             {(
               [
-                { id: 'sign-to-en', label: 'Sign → EN', icon: 'videocam' },
-                { id: 'en-to-sign', label: 'EN → Sign', icon: 'language' },
+                { id: 'sign-to-fil', label: 'Sign → FIL', icon: 'videocam' },
+                { id: 'fil-to-sign', label: 'FIL → Sign', icon: 'language' },
                 { id: 'practice', label: 'Practice', icon: 'hand-left' },
               ] as const
             ).map((tab) => {
@@ -127,17 +135,25 @@ export default function PracticeScreen() {
               return (
                 <Pressable
                   key={tab.id}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
                   onPress={() => setMode(tab.id)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.modeTab,
-                    active && { backgroundColor: Palette.green, borderColor: Palette.greenDark },
+                    active && {
+                      backgroundColor: Palette.green,
+                      borderBottomWidth: 3,
+                      borderBottomColor: Palette.greenDark,
+                    },
+                    !active && pressed && { opacity: 0.78 },
                   ]}>
                   <Ionicons
                     name={tab.icon}
-                    size={15}
+                    size={16}
                     color={active ? '#FFFFFF' : theme.textSecondary}
                   />
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.modeTabText,
                       { color: active ? '#FFFFFF' : theme.text },
@@ -149,28 +165,36 @@ export default function PracticeScreen() {
             })}
           </View>
 
-          {mode === 'sign-to-en' && (
+          {mode === 'sign-to-fil' && (
             <SignToEnglishView onPracticeSign={handlePracticeFromTranslator} />
           )}
 
-          {mode === 'en-to-sign' && (
+          {mode === 'fil-to-sign' && (
             <EnglishToSignView onPracticeSign={handlePracticeFromTranslator} />
           )}
 
           {mode === 'practice' && (
             <>
               <View style={styles.headerRow}>
-                <View style={{ flex: 1, gap: 4 }}>
+                <View style={{ flex: 1, minWidth: 200, gap: 4 }}>
                   <Text style={[styles.title, { color: theme.text }]}>Live Sign Practice</Text>
                   <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                     Show your hand in frame to practice {LANGUAGES[language].short} static and dynamic signs on-device.
                   </Text>
                 </View>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => setGuideOpen(true)}
-                  style={[styles.guideBtn, { borderColor: Palette.blue, backgroundColor: 'rgba(28, 176, 246, 0.1)' }]}>
-                  <Ionicons name="book-outline" size={15} color={Palette.blueDark} />
-                  <Text style={[styles.guideBtnText, { color: Palette.blueDark }]}>
+                  style={({ pressed }) => [
+                    styles.guideBtn,
+                    {
+                      borderColor: theme.accentBlue,
+                      backgroundColor: theme.blueSoft,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}>
+                  <Ionicons name="book-outline" size={16} color={theme.accentBlue} />
+                  <Text style={[styles.guideBtnText, { color: theme.accentBlue }]}>
                     Guide ({practiceCatalog.length})
                   </Text>
                 </Pressable>
@@ -201,14 +225,18 @@ export default function PracticeScreen() {
 
               {/* Live readout / match banner */}
               {target && lastMatched === target ? (
-                <Card style={[styles.matchCard, { borderColor: Palette.green }]}>
-                  <Ionicons name="checkmark-circle" size={28} color={Palette.green} />
+                <Card
+                  style={[
+                    styles.matchCard,
+                    { borderColor: Palette.green, backgroundColor: theme.greenSoft },
+                  ]}>
+                  <Ionicons name="checkmark-circle" size={30} color={theme.accentGreen} />
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.matchTitle, { color: Palette.greenDark }]}>
-                      Nice! You signed “{lookupInfo(target)?.meaning ?? target}”
+                    <Text style={[styles.matchTitle, { color: theme.accentGreen }]}>
+                      Nice! You signed “{lookupInfo(target)?.primary ?? target}”
                     </Text>
                     <Text style={[styles.matchSub, { color: theme.textSecondary }]}>
-                      Pick another sign below or switch to Free mode.
+                      Pick another sign below or switch back to Free mode.
                     </Text>
                   </View>
                 </Card>
@@ -219,24 +247,37 @@ export default function PracticeScreen() {
                       {target ? 'TARGET SIGN' : 'DETECTED SIGN'}
                     </Text>
                     {target && (
-                      <Pressable onPress={() => { setTarget(null); setLastMatched(null); }}>
-                        <Text style={styles.clearLink}>Switch to free mode</Text>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={() => {
+                          setTarget(null);
+                          setLastMatched(null);
+                        }}
+                        style={[styles.clearPill, { backgroundColor: theme.blueSoft }]}>
+                        <Text style={[styles.clearLink, { color: theme.accentBlue }]}>
+                          Free mode
+                        </Text>
                       </Pressable>
                     )}
                   </View>
                   <Text style={[styles.readoutBig, { color: theme.text }]}>
                     {target
-                      ? lookupInfo(target)?.meaning ?? target
+                      ? lookupInfo(target)?.primary ?? target
                       : detected.label
-                        ? lookupInfo(detected.label)?.meaning ?? detected.label
+                        ? lookupInfo(detected.label)?.primary ?? detected.label
                         : 'Waiting for hand…'}
                   </Text>
+                  {activeInfo?.secondary && (
+                    <Text style={[styles.readoutSecondary, { color: theme.textSecondary }]}>
+                      {activeInfo.secondary}
+                    </Text>
+                  )}
                   <SignPreview
                     demo={targetDemo}
                     videoUrl={targetVocab?.previewMediaUrl}
                     referenceUrl={targetVocab?.referenceUrl}
                     referenceLabel={targetVocab?.referenceLabel}
-                    title={lookupInfo(target)?.meaning ?? target ?? undefined}
+                    title={lookupInfo(target)?.primary ?? target ?? undefined}
                     demoSize={185}
                     videoHeight={200}
                     compact
@@ -255,7 +296,7 @@ export default function PracticeScreen() {
                   Practice a specific sign
                 </Text>
                 <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                  Tap any sign below to see how to perform it and match it on camera.
+                  Tap any sign below to see its demo and match it on camera.
                 </Text>
                 <View style={styles.chipGrid}>
                   <Chip
@@ -273,7 +314,7 @@ export default function PracticeScreen() {
                       label={
                         item.id.length <= 2
                           ? item.id
-                          : `${item.english}${item.hands === 2 ? ' (2H)' : ''}`
+                          : `${item.filipino}${item.hands === 2 ? ' (2H)' : ''}`
                       }
                       active={target === item.id}
                       color={item.motion === 'dynamic' ? Palette.purple : Palette.green}
@@ -301,7 +342,7 @@ export default function PracticeScreen() {
               {/* Model status note */}
               {recognizer.source === 'starter' && (
                 <Card style={[styles.infoCard, { backgroundColor: theme.muted }]}>
-                  <Ionicons name="sparkles-outline" size={20} color={Palette.purple} />
+                  <Ionicons name="sparkles-outline" size={20} color={theme.accentPurple} />
                   <Text style={[styles.infoText, { color: theme.textSecondary }]}>
                     Using the built-in static starter recognizer ({practiceCatalog.length} total signs).
                     Train custom {LANGUAGES[language].short} models with{' '}
@@ -330,10 +371,10 @@ const styles = StyleSheet.create({
   content: { gap: Spacing.lg },
   modeBar: {
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: Radius.lg,
-    borderWidth: 2,
-    gap: 4,
+    padding: 5,
+    borderRadius: Radius.xl,
+    borderWidth: 1.5,
+    gap: 5,
   },
   modeTab: {
     flex: 1,
@@ -341,41 +382,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    minHeight: 46,
+    paddingHorizontal: Spacing.sm,
     paddingVertical: 10,
-    borderRadius: Radius.md,
-    borderWidth: 0,
+    borderRadius: Radius.lg,
   },
-  modeTabText: { fontSize: 13, fontWeight: '800' },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  modeTabText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.2 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
   guideBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderWidth: 2,
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 44,
+    borderWidth: 1.5,
     borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.md + 2,
+    paddingVertical: 10,
   },
-  guideBtnText: { fontSize: 12, fontWeight: '800' },
-  title: { fontSize: 24, fontWeight: '900' },
+  guideBtnText: { fontSize: 13, fontWeight: '800' },
+  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.3 },
   subtitle: { fontSize: 14, lineHeight: 20 },
   readout: { gap: 6 },
-  readoutTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  readoutTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   readoutLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  clearLink: { fontSize: 12, fontWeight: '700', color: Palette.blue },
-  readoutBig: { fontSize: 24, fontWeight: '900' },
-  readoutHint: { fontSize: 14, lineHeight: 20 },
+  clearPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  clearLink: { fontSize: 12, fontWeight: '800' },
+  readoutBig: { fontSize: 25, fontWeight: '900', letterSpacing: -0.3 },
+  readoutSecondary: { fontSize: 13, fontWeight: '600', marginTop: -2 },
+  readoutHint: { fontSize: 14, lineHeight: 21 },
   matchCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    backgroundColor: 'rgba(88, 204, 2, 0.08)',
   },
   matchTitle: { fontSize: 16, fontWeight: '800' },
   matchSub: { fontSize: 13, marginTop: 2 },
   pickerCard: { gap: Spacing.sm },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
-  sectionSub: { fontSize: 13 },
+  sectionTitle: { fontSize: 17, fontWeight: '800' },
+  sectionSub: { fontSize: 13, lineHeight: 19 },
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.xs },
   infoCard: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md },
   infoText: { flex: 1, fontSize: 13, lineHeight: 19 },
