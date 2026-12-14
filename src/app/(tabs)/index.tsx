@@ -26,12 +26,18 @@ export default function LearnScreen() {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const isNarrow = width < 430;
-  const { language, lessons, progress, refreshAll } = useApp();
+  const { language, lessons, progress, permissions, refreshAll } = useApp();
+  const canManageLessons = permissions.manage_lessons;
   const [refreshing, setRefreshing] = useState(false);
 
   const today = toLocalDateString();
   const todayXp = progress.activity.find((a) => a.activity_date === today)?.xp ?? 0;
   const dailyGoal = progress.stats.daily_goal_xp;
+
+  const activeLessons = useMemo(
+    () => lessons.filter((l) => l.is_published),
+    [lessons],
+  );
 
   const grouped = useMemo(() => {
     const map: Record<LessonCategory, Lesson[]> = {
@@ -40,16 +46,16 @@ export default function LearnScreen() {
       words: [],
       phrases: [],
     };
-    for (const l of lessons) {
+    for (const l of activeLessons) {
       if (map[l.category]) map[l.category].push(l);
     }
     return map;
-  }, [lessons]);
+  }, [activeLessons]);
 
   // Recommend the first incomplete lesson as the "Continue" CTA.
   const nextLesson = useMemo(
-    () => lessons.find((l) => progress.progress[l.id]?.status !== 'completed') ?? lessons[0],
-    [lessons, progress.progress],
+    () => activeLessons.find((l) => progress.progress[l.id]?.status !== 'completed') ?? activeLessons[0],
+    [activeLessons, progress.progress],
   );
 
   const onRefresh = async () => {
@@ -199,7 +205,7 @@ export default function LearnScreen() {
                             </Text>
                           </View>
                           <Text style={[styles.nodeMeta, { color: theme.textSecondary }]}>
-                            {lesson.items.length} signs
+                            {lesson.items.filter((it) => it.is_published !== false).length} signs
                             {lp ? ` · Best ${lp.best_score_percent}%` : ''}
                           </Text>
                         </Pressable>
@@ -210,6 +216,29 @@ export default function LearnScreen() {
               </View>
             );
           })}
+
+          {activeLessons.length === 0 && (
+            <Card style={{ alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl }}>
+              <Ionicons name="school-outline" size={32} color={theme.textSecondary} />
+              <Text style={[styles.upNextTitle, { color: theme.text, textAlign: 'center' }]}>
+                No active lessons right now
+              </Text>
+              <Text style={[styles.nodeMeta, { color: theme.textSecondary, textAlign: 'center' }]}>
+                {canManageLessons
+                  ? 'Enable or add FSL lessons in Admin Studio.'
+                  : 'Check back soon for new lessons.'}
+              </Text>
+              {canManageLessons && (
+                <ChunkyButton
+                  title="Open Admin Studio"
+                  variant="purple"
+                  compact
+                  icon="settings-outline"
+                  onPress={() => router.push('/admin')}
+                />
+              )}
+            </Card>
+          )}
         </Centered>
       </ScrollView>
     </SafeAreaView>

@@ -2,6 +2,7 @@ import fslSeqModel from '@/assets/models/fsl-seq.json';
 import fslModel from '@/assets/models/fsl.json';
 import type { CustomSign, SignLanguage } from '@/lib/types';
 
+import { getDisabledBuiltInSignIds } from './built-in-signs';
 import {
   getActiveCustomSigns,
   matchCustomDynamic,
@@ -40,6 +41,13 @@ function resolveCustomSigns(
   );
 }
 
+function resolveDisabledSet(
+  language: SignLanguage,
+  explicit?: Iterable<string> | null,
+): Set<string> {
+  return explicit != null ? new Set(explicit) : getDisabledBuiltInSignIds(language);
+}
+
 function getBaseRecognizer(language: SignLanguage): Recognizer {
   let rec = staticCache[language];
   if (!rec) {
@@ -52,24 +60,39 @@ function getBaseRecognizer(language: SignLanguage): Recognizer {
 export function getRecognizer(
   language: SignLanguage,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): Recognizer {
   const base = getBaseRecognizer(language);
   const customStatic = resolveCustomSigns(language, customSigns).filter(
     (s) => s.motion === 'static',
   );
-  if (customStatic.length === 0) return base;
+  const disabled = resolveDisabledSet(language, disabledSignIds);
+  if (customStatic.length === 0 && disabled.size === 0) return base;
 
+  const activeBaseLabels = Array.from(base.labels).filter((l) => !disabled.has(l));
   const combinedLabels = new Set<string>([
-    ...base.labels,
+    ...activeBaseLabels,
     ...customStatic.map((s) => s.slug),
   ]);
 
   return {
-    source: 'model',
+    source: base.source === 'model' || customStatic.length > 0 ? 'model' : base.source,
     labels: combinedLabels,
     predict(features, allowed) {
-      const customPred = matchCustomStatic(features, customStatic, allowed);
-      const basePred = base.predict(features, allowed);
+      const customPred =
+        customStatic.length > 0
+          ? matchCustomStatic(features, customStatic, allowed)
+          : { label: null, confidence: 0, matches: [] };
+      const baseAllowed = allowed
+        ? allowed.filter((l) => !disabled.has(l))
+        : activeBaseLabels;
+      let basePred =
+        baseAllowed.length === 0
+          ? { label: null, confidence: 0, matches: [] }
+          : base.predict(features, baseAllowed);
+      if (basePred.label && disabled.has(basePred.label)) {
+        basePred = { label: null, confidence: 0, matches: [] };
+      }
 
       if (customPred.label) {
         if (!basePred.label) return customPred;
@@ -115,16 +138,25 @@ export function evaluateDynamicSegment(
   language: SignLanguage,
   segment: Segment,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): DynamicEvaluation {
   const seqRec = getSequenceRecognizer(language);
+  const disabled = resolveDisabledSet(language, disabledSignIds);
   let baseEval: DynamicEvaluation;
 
   if (seqRec.available) {
     const vec = sequenceV1(segment.frames, segment.durationMs, seqRec.frames);
+    let pred: SeqPrediction = vec
+      ? seqRec.predict(vec)
+      : { label: null, confidence: 0, best: null, margin: 0 };
+    if (
+      (pred.label && disabled.has(pred.label)) ||
+      (pred.best && disabled.has(pred.best) && !pred.label)
+    ) {
+      pred = { label: null, confidence: 0, best: null, margin: 0 };
+    }
     baseEval = {
-      prediction: vec
-        ? seqRec.predict(vec)
-        : { label: null, confidence: 0, best: null, margin: 0 },
+      prediction: pred,
       source: 'model',
     };
   } else {
@@ -168,21 +200,29 @@ export function evaluateDynamicSegment(
 export function getDynamicClassifier(
   language: SignLanguage,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): DynamicClassifierFn {
-  const source = getDynamicSource(language, customSigns);
-  const labels = getDynamicLabels(language, customSigns);
+  const source = getDynamicSource(language, customSigns, disabledSignIds);
+  const labels = getDynamicLabels(language, customSigns, disabledSignIds);
   return {
     source,
     labels,
-    classify: (segment) => evaluateDynamicSegment(language, segment, customSigns).prediction,
+    classify: (segment) =>
+      evaluateDynamicSegment(language, segment, customSigns, disabledSignIds).prediction,
   };
 }
 
 export function getDynamicSource(
   language: SignLanguage,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): 'model' | 'starter' | 'none' {
-  if (getSequenceRecognizer(language).available) return 'model';
+  const disabled = resolveDisabledSet(language, disabledSignIds);
+  const seqRec = getSequenceRecognizer(language);
+  const hasEnabledBase =
+    seqRec.available &&
+    Array.from(seqRec.labels).some((l) => !l.startsWith('_') && !disabled.has(l));
+  if (hasEnabledBase) return 'model';
   const hasCustomDyn = resolveCustomSigns(language, customSigns).some(
     (s) => s.motion === 'dynamic',
   );
@@ -193,10 +233,12 @@ export function getDynamicSource(
 export function getDynamicLabels(
   language: SignLanguage,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): string[] {
+  const disabled = resolveDisabledSet(language, disabledSignIds);
   const seqRec = getSequenceRecognizer(language);
   const baseLabels = seqRec.available
-    ? Array.from(seqRec.labels).filter((l) => !l.startsWith('_'))
+    ? Array.from(seqRec.labels).filter((l) => !l.startsWith('_') && !disabled.has(l))
     : [];
   const customLabels = resolveCustomSigns(language, customSigns)
     .filter((s) => s.motion === 'dynamic')
@@ -246,9 +288,10 @@ export function isSignRecognizable(
   language: SignLanguage,
   label: string,
   customSigns?: CustomSign[] | null,
+  disabledSignIds?: Iterable<string> | null,
 ): boolean {
   return (
-    getRecognizer(language, customSigns).labels.has(label) ||
-    getDynamicLabels(language, customSigns).includes(label)
+    getRecognizer(language, customSigns, disabledSignIds).labels.has(label) ||
+    getDynamicLabels(language, customSigns, disabledSignIds).includes(label)
   );
 }

@@ -4,7 +4,11 @@ import type { HandLandmarker as HandLandmarkerInstance } from '@mediapipe/tasks-
 import React, { useEffect, useRef, useState } from 'react';
 
 import { findVocabById } from '../content/vocabulary';
-import type { CustomSign, SignLanguage } from '../lib/types';
+import type { BuiltInSignSetting, CustomSign, SignLanguage } from '../lib/types';
+import {
+  builtInSignSettingsSignature,
+  setActiveBuiltInSignSettings,
+} from './built-in-signs';
 import { customSignsSignature } from './custom-signs';
 import { getDynamicClassifier, getRecognizer } from './models';
 import { type RecognitionMode } from './modes';
@@ -122,6 +126,7 @@ export interface HandScannerDomProps {
   targetLabel?: string | null;
   allowedLabels?: string[] | null;
   customSigns?: CustomSign[];
+  builtInSignSettings?: BuiltInSignSetting[];
   paused?: boolean;
   /** True when the screen loses focus or the app goes to background (releases camera hardware). */
   suspended?: boolean;
@@ -206,6 +211,11 @@ async function openCameraStream(
   throw lastErr instanceof Error ? lastErr : new Error('Unable to open camera stream.');
 }
 
+function disabledIdsFrom(settings?: BuiltInSignSetting[]): string[] {
+  if (!settings || settings.length === 0) return [];
+  return settings.filter((s) => !s.is_enabled).map((s) => s.sign_id);
+}
+
 function formatHudLabel(language: SignLanguage, label: string): string {
   if (!label || label.length <= 2) return label;
   return findVocabById(language, label)?.filipino ?? label;
@@ -217,6 +227,7 @@ export default function HandScannerDom({
   targetLabel = null,
   allowedLabels = null,
   customSigns = [],
+  builtInSignSettings = [],
   paused = false,
   suspended = false,
   compactHud = false,
@@ -275,6 +286,7 @@ export default function HandScannerDom({
     targetLabel,
     allowedLabels,
     customSigns,
+    builtInSignSettings,
     paused,
     enableDynamic,
     onPrediction,
@@ -285,12 +297,14 @@ export default function HandScannerDom({
     onEngineState,
   });
   useEffect(() => {
+    setActiveBuiltInSignSettings(builtInSignSettings);
     propsRef.current = {
       language,
       mode,
       targetLabel,
       allowedLabels,
       customSigns,
+      builtInSignSettings,
       paused,
       enableDynamic,
       onPrediction,
@@ -306,6 +320,7 @@ export default function HandScannerDom({
     targetLabel,
     allowedLabels,
     customSigns,
+    builtInSignSettings,
     paused,
     enableDynamic,
     onPrediction,
@@ -340,7 +355,8 @@ export default function HandScannerDom({
   });
   const flashRef = useRef<{ until: number; banner: HudBanner } | null>(null);
 
-  const recognizer = getRecognizer(language, customSigns);
+  const disabledSignIds = disabledIdsFrom(builtInSignSettings);
+  const recognizer = getRecognizer(language, customSigns, disabledSignIds);
 
   useEffect(() => {
     matchedForTargetRef.current = null;
@@ -389,16 +405,22 @@ export default function HandScannerDom({
     const effectiveMode: RecognitionMode =
       !initProps.enableDynamic && initProps.mode !== 'alphabet' ? 'alphabet' : initProps.mode;
 
+    const initDisabled = disabledIdsFrom(initProps.builtInSignSettings);
     let cachedStaticSource: 'model' | 'starter' = getRecognizer(
       initProps.language,
       initProps.customSigns,
+      initDisabled,
     ).source;
 
     const engine = new TemporalRecognitionEngine({
       language: initProps.language,
       mode: effectiveMode,
-      staticRecognizer: getRecognizer(initProps.language, initProps.customSigns),
-      dynamicClassifier: getDynamicClassifier(initProps.language, initProps.customSigns),
+      staticRecognizer: getRecognizer(initProps.language, initProps.customSigns, initDisabled),
+      dynamicClassifier: getDynamicClassifier(
+        initProps.language,
+        initProps.customSigns,
+        initDisabled,
+      ),
       allowedLabels: initProps.allowedLabels,
       targetLabel: initProps.targetLabel,
     });
@@ -451,7 +473,7 @@ export default function HandScannerDom({
           activeNumHands = initialDesiredHands;
           await landmarker.setOptions({ numHands: initialDesiredHands }).catch(() => { });
         }
-        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${customSignsSignature(initProps.customSigns)}`;
+        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${customSignsSignature(initProps.customSigns)}|${builtInSignSettingsSignature(initProps.builtInSignSettings)}`;
         let prevHud: HudBanner = {
           text: 'Show your hand…',
           confidence: null,
@@ -603,7 +625,7 @@ export default function HandScannerDom({
           if (!ctx) return;
 
           // Reconfigure engine cleanly without recreating MediaPipe when props change
-          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${customSignsSignature(curProps.customSigns)}`;
+          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${customSignsSignature(curProps.customSigns)}|${builtInSignSettingsSignature(curProps.builtInSignSettings)}`;
           if (configKey !== prevConfigKey) {
             prevConfigKey = configKey;
             const desiredHands: 1 | 2 =
@@ -612,10 +634,11 @@ export default function HandScannerDom({
               activeNumHands = desiredHands;
               landmarker.setOptions({ numHands: desiredHands }).catch(() => { });
             }
-            const staticRec = getRecognizer(curProps.language, curProps.customSigns);
+            const loopDisabled = disabledIdsFrom(curProps.builtInSignSettings);
+            const staticRec = getRecognizer(curProps.language, curProps.customSigns, loopDisabled);
             cachedStaticSource = staticRec.source;
             const dynCls = curProps.enableDynamic
-              ? getDynamicClassifier(curProps.language, curProps.customSigns)
+              ? getDynamicClassifier(curProps.language, curProps.customSigns, loopDisabled)
               : { source: 'none' as const, labels: [], classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }) };
             engine.configure({
               language: curProps.language,

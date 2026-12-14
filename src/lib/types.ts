@@ -1,6 +1,8 @@
 import type { LessonCategory, SignLanguage } from '@/content/curriculum';
 
-export type { LessonCategory, SignLanguage };
+import type { AccountPermissions, PermissionKey } from './permissions';
+
+export type { AccountPermissions, LessonCategory, PermissionKey, SignLanguage };
 
 export interface LessonItem {
   id: string;
@@ -10,6 +12,7 @@ export interface LessonItem {
   instructions: string | null;
   media_url: string | null;
   recognizable: boolean;
+  is_published: boolean;
   order_index: number;
 }
 
@@ -44,12 +47,25 @@ export interface Profile {
   display_name: string | null;
   avatar_url: string | null;
   is_admin: boolean;
+  is_app_manager?: boolean;
+  permissions?: Partial<Record<PermissionKey, boolean>> | null;
   preferred_language: SignLanguage;
   daily_goal_xp: number;
   xp: number;
   current_streak: number;
   longest_streak: number;
   last_active_date: string | null;
+}
+
+export interface ManagedAccount {
+  id: string;
+  email: string;
+  display_name: string | null;
+  is_admin: boolean;
+  permissions: Partial<Record<PermissionKey, boolean>> | null;
+  xp: number;
+  created_at: string;
+  updated_at: string;
 }
 
 /** Stats shared by guest (local) and signed-in (Supabase) users. */
@@ -109,6 +125,7 @@ export interface ResourceCategory {
   description: string | null;
   icon: string | null;
   color: string | null;
+  is_published: boolean;
   order_index: number;
 }
 
@@ -182,3 +199,17 @@ export interface CustomSign {
 export type CustomSignInput = Omit<CustomSign, 'id' | 'created_at' | 'updated_at'> & {
   id?: string;
 };
+
+export interface BuiltInSignSetting {
+  language: SignLanguage;
+  sign_id: string;
+  is_enabled: boolean;
+  filipino_override: string | null;
+  english_override: string | null;
+  gloss_override: string | null;
+  instructions_override: string | null;
+  media_url_override: string | null;
+  updated_at?: string;
+}
+
+export type BuiltInSignSettingInput = Omit<BuiltInSignSetting, 'updated_at'>;

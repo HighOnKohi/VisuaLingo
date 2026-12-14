@@ -26,7 +26,8 @@ export default function ResourcesScreen() {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const isCompactViewport = width < 560;
-  const { language, progress, categories, resources, isAdmin, refreshResources } = useApp();
+  const { language, progress, categories, resources, permissions, refreshResources } = useApp();
+  const canManageResources = permissions.manage_resources || permissions.manage_categories;
   const [selectedCat, setSelectedCat] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -36,12 +37,36 @@ export default function ResourcesScreen() {
     [categories],
   );
 
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.is_published !== false),
+    [categories],
+  );
+
+  const visibleCategoryIds = useMemo(
+    () => new Set(visibleCategories.map((c) => c.id)),
+    [visibleCategories],
+  );
+
+  const effectiveCat =
+    selectedCat === 'all' || visibleCategoryIds.has(selectedCat) ? selectedCat : 'all';
+
+  const hiddenCount = useMemo(
+    () =>
+      resources.filter(
+        (r) =>
+          !r.is_published ||
+          (r.category_id !== null && !visibleCategoryIds.has(r.category_id)),
+      ).length + categories.filter((c) => c.is_published === false).length,
+    [resources, categories, visibleCategoryIds],
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return resources.filter((r) => {
-      if (!r.is_published && !isAdmin) return false;
-      if (r.language && r.language !== language && !isAdmin) return false;
-      if (selectedCat !== 'all' && r.category_id !== selectedCat) return false;
+      if (!r.is_published) return false;
+      if (r.language && r.language !== language) return false;
+      if (r.category_id && !visibleCategoryIds.has(r.category_id)) return false;
+      if (effectiveCat !== 'all' && r.category_id !== effectiveCat) return false;
       if (!q) return true;
       return (
         r.title.toLowerCase().includes(q) ||
@@ -49,7 +74,7 @@ export default function ResourcesScreen() {
         r.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [isAdmin, language, query, resources, selectedCat]);
+  }, [effectiveCat, language, query, resources, visibleCategoryIds]);
 
   const featured = useMemo(() => filtered.filter((r) => r.is_featured), [filtered]);
   const rest = useMemo(() => filtered.filter((r) => !r.is_featured), [filtered]);
@@ -71,7 +96,7 @@ export default function ResourcesScreen() {
     }
   };
 
-  const hasActiveFilter = query.trim().length > 0 || selectedCat !== 'all';
+  const hasActiveFilter = query.trim().length > 0 || effectiveCat !== 'all';
 
   const renderCard = (r: Resource) => {
     const cat = r.category_id ? catMap[r.category_id] : null;
@@ -133,7 +158,7 @@ export default function ResourcesScreen() {
                 Videos, guides &amp; dictionaries curated by instructors.
               </Text>
             </View>
-            {isAdmin && (
+            {canManageResources && (
               <ChunkyButton
                 title={isCompactViewport ? 'Manage resources' : 'Manage'}
                 variant="purple"
@@ -173,16 +198,16 @@ export default function ResourcesScreen() {
             contentContainerStyle={styles.filterRow}>
             <Chip
               label="All"
-              active={selectedCat === 'all'}
+              active={effectiveCat === 'all'}
               color={Palette.blue}
               onPress={() => setSelectedCat('all')}
             />
-            {categories.map((c) => (
+            {visibleCategories.map((c) => (
               <Chip
                 key={c.id}
                 label={c.name}
                 icon={(c.icon as keyof typeof Ionicons.glyphMap) || 'folder'}
-                active={selectedCat === c.id}
+                active={effectiveCat === c.id}
                 color={Palette.blue}
                 onPress={() => setSelectedCat(c.id)}
               />
@@ -212,7 +237,9 @@ export default function ResourcesScreen() {
               <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
                 {hasActiveFilter
                   ? 'No items match your current search or category.'
-                  : 'Instructors can add FSL videos, charts, and guides from Admin Studio.'}
+                  : canManageResources && hiddenCount > 0
+                    ? `${hiddenCount} hidden ${hiddenCount === 1 ? 'item is' : 'items are'} turned off and can be enabled in Admin Studio.`
+                    : 'Instructors can add FSL videos, charts, and guides from Admin Studio.'}
               </Text>
               {hasActiveFilter ? (
                 <ChunkyButton
@@ -225,7 +252,7 @@ export default function ResourcesScreen() {
                     setSelectedCat('all');
                   }}
                 />
-              ) : isAdmin ? (
+              ) : canManageResources ? (
                 <ChunkyButton
                   title="Add resource"
                   variant="purple"

@@ -12,6 +12,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      backBehavior="history"
       detachInactiveScreens
       screenOptions={{
         headerShown: false,
@@ -75,6 +76,14 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? 'person-circle' : 'person-circle-outline'} size={24} color={String(color)} />
           ),
+        }}
+      />
+      <Tabs.Screen
+        name="admin"
+        options={{
+          title: 'Admin Studio',
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
     </Tabs>

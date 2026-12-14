@@ -38,7 +38,6 @@ function RootNavigator() {
         <Stack.Screen name="auth" options={{ title: 'Account', presentation: 'modal' }} />
         <Stack.Screen name="auth-callback" options={{ title: 'Verification', headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ title: 'Reset Password' }} />
-        <Stack.Screen name="admin/index" options={{ title: 'Admin Studio', headerBackTitle: 'Back' }} />
       </Stack>
     </ThemeProvider>
   );

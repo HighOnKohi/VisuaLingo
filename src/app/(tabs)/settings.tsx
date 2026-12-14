@@ -1,7 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Alert,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo, Card, Centered, Chip, ChunkyButton } from '@/components/ui';
@@ -9,6 +18,7 @@ import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
+import { getRoleLabel } from '@/lib/permissions';
 
 const GOALS = [10, 20, 30, 50];
 
@@ -18,15 +28,27 @@ export default function SettingsScreen() {
     supabaseEnabled,
     session,
     profile,
-    isAdmin,
+    hasAdminAccess,
     language,
     settings,
     updateSettings,
+    refreshAll,
     signOut,
     resetGuestProgress,
   } = useApp();
 
+  const [refreshing, setRefreshing] = useState(false);
+  const roleLabel = getRoleLabel(profile);
   const activeGoal = profile?.daily_goal_xp ?? settings.daily_goal_xp;
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshAll();
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const langInfo = LANGUAGES[language];
 
   const confirmReset = () => {
@@ -51,7 +73,9 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Centered style={styles.content}>
           {/* Compact account / brand header */}
           {session ? (
@@ -70,13 +94,15 @@ export default function SettingsScreen() {
                     {session.user.email}
                   </Text>
                 </View>
-                {isAdmin && (
+                {hasAdminAccess && (
                   <View style={[styles.adminPill, { backgroundColor: theme.purpleSoft }]}>
-                    <Text style={[styles.adminPillText, { color: theme.accentPurple }]}>Admin</Text>
+                    <Text style={[styles.adminPillText, { color: theme.accentPurple }]}>
+                      {roleLabel}
+                    </Text>
                   </View>
                 )}
               </View>
-              {isAdmin && (
+              {hasAdminAccess && (
                 <ChunkyButton
                   title="Open Admin Studio"
                   variant="purple"

@@ -56,15 +56,16 @@ function SignGuideModalContent({
   onTestDecode,
 }: SignGuideModalProps) {
   const theme = useTheme();
-  const { customSigns } = useApp();
+  const { customSigns, builtInSignSettings } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<GuideFilter>('all');
   const [picked, setPicked] = useState<{ key: string; id: string } | null>(null);
 
   const catalog = useMemo(() => {
     void customSigns;
+    void builtInSignSettings;
     return getSupportedSignCatalog(language, mode);
-  }, [language, mode, customSigns]);
+  }, [language, mode, customSigns, builtInSignSettings]);
 
   const contextKey = `${language}|${mode}|${initialSignId ?? ''}`;
   const selectedId =

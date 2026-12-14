@@ -11,6 +11,8 @@
  */
 import { findVocabById, PHRASES, type VocabEntry } from '../content/vocabulary';
 import type { SignLanguage } from '../lib/types';
+import { isBuiltInSignDisabled } from '../recognition/built-in-signs';
+import { getCustomSignById } from '../recognition/custom-signs';
 import { isAlphabetLabel, isWordLabel, type RecognitionMode } from '../recognition/modes';
 import type { RecognitionEvent } from '../recognition/temporal-engine';
 
@@ -268,6 +270,10 @@ export class SignTranslationSession {
       return null;
     }
 
+    if (isBuiltInSignDisabled(this.language, label) && !getCustomSignById(this.language, label)) {
+      return null;
+    }
+
     // Duplicate suppression within cooldown
     if (
       this.lastCommit &&
@@ -418,6 +424,11 @@ export class SignTranslationSession {
     if (!isTokenAllowedInMode(this.mode, label)) {
       this.status = 'uncertain';
       this.statusMessage = `Switch mode to use "${label}".`;
+      return this.snapshot(null, 0);
+    }
+    if (isBuiltInSignDisabled(this.language, label) && !getCustomSignById(this.language, label)) {
+      this.status = 'uncertain';
+      this.statusMessage = UNCERTAIN_MESSAGE;
       return this.snapshot(null, 0);
     }
     const entry = this.resolveEntry(label);

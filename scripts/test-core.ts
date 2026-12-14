@@ -41,6 +41,15 @@ import type { GruModel, HandObservation, SeqModel } from '../src/recognition/seq
 
 const { effectiveStreak, nextStreak } = await import('../src/lib/dates.ts');
 const { detectResourceType, isSafeHttpUrl, resolveEmbed } = await import('../src/lib/embeds.ts');
+const { setActiveBuiltInSignSettings } = await import(
+  '../src/recognition/built-in-signs.ts'
+);
+const {
+  getAllowedAdminTabs,
+  getRoleLabel,
+  hasAnyAdminAccess,
+  resolvePermissions,
+} = await import('../src/lib/permissions.ts');
 const {
   buildCustomSignDemo,
   CUSTOM_SEQ_DIM,
@@ -72,7 +81,9 @@ const { SignTranslationSession, translateSignSequence, UNCERTAIN_MESSAGE } = awa
 const { normalizeEnglish, translateEnglishToSign } = await import(
   '../src/translation/english-to-sign.ts'
 );
-const { findVocabById } = await import('../src/content/vocabulary.ts');
+const { findVocabById, getAllVocabulary, getSuggestedPhrases } = await import(
+  '../src/content/vocabulary.ts'
+);
 
 // 1. Streak logic
 assert.equal(nextStreak(0, null, '2026-12-03'), 1);
@@ -794,6 +805,136 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   } finally {
     setActiveCustomSigns([]);
   }
+}
+
+// 9. Pre-built sign enable/disable toggles & label/media overrides
+{
+  try {
+    setActiveBuiltInSignSettings([
+      {
+        language: 'fsl',
+        sign_id: 'hello',
+        is_enabled: false,
+        filipino_override: null,
+        english_override: null,
+        gloss_override: null,
+        instructions_override: null,
+        media_url_override: null,
+      },
+      {
+        language: 'fsl',
+        sign_id: 'A',
+        is_enabled: false,
+        filipino_override: null,
+        english_override: null,
+        gloss_override: null,
+        instructions_override: null,
+        media_url_override: null,
+      },
+    ]);
+
+    assert.equal(findVocabById('fsl', 'hello'), null);
+    assert.ok(findVocabById('fsl', 'hello', { includeDisabled: true }) !== null);
+    assert.equal(findVocabById('fsl', 'A'), null);
+
+    const vocabIds = new Set(getAllVocabulary('fsl').map((v) => v.id));
+    assert.equal(vocabIds.has('hello'), false);
+    assert.equal(vocabIds.has('A'), false);
+
+    assert.equal(translateEnglishToSign('fsl', 'Kumusta').status, 'unsupported');
+    assert.equal(getSuggestedPhrases('fsl').includes('Kumusta'), false);
+
+    const sess = new SignTranslationSession('fsl', { mode: 'word' });
+    assert.equal(sess.appendManual('hello').committed, null);
+
+    setActiveBuiltInSignSettings([
+      {
+        language: 'fsl',
+        sign_id: 'hello',
+        is_enabled: true,
+        filipino_override: 'Kamusta po',
+        english_override: 'Polite hello',
+        gloss_override: 'KUMUSTA-PO',
+        instructions_override: 'Custom tip',
+        media_url_override: 'https://youtu.be/dQw4w9WgXcQ',
+      },
+    ]);
+
+    const overridden = findVocabById('fsl', 'hello');
+    assert.ok(overridden !== null);
+    assert.equal(overridden.filipino, 'Kamusta po');
+    assert.equal(overridden.english, 'Polite hello');
+    assert.equal(overridden.gloss, 'KUMUSTA-PO');
+    assert.equal(overridden.instructions, 'Custom tip');
+    assert.equal(overridden.previewMediaUrl, 'https://youtu.be/dQw4w9WgXcQ');
+
+    const tr = translateEnglishToSign('fsl', 'Kamusta po');
+    assert.equal(tr.status, 'matched');
+    assert.equal(tr.steps[0]?.id, 'hello');
+  } finally {
+    setActiveBuiltInSignSettings([]);
+  }
+}
+
+// 10. Granular Admin Studio permissions & App Manager rules
+{
+  const appManager = { is_app_manager: true, is_admin: false, permissions: {} };
+  assert.deepEqual(resolvePermissions(appManager), {
+    manage_resources: true,
+    manage_categories: true,
+    manage_lessons: true,
+    manage_builtin_signs: true,
+    manage_custom_signs: true,
+  });
+  assert.equal(getRoleLabel(appManager), 'App Manager');
+  assert.equal(hasAnyAdminAccess(appManager), true);
+  assert.equal(getAllowedAdminTabs(appManager).includes('accounts'), true);
+
+  const legacyAdmin = { is_admin: true, is_app_manager: false, permissions: {} };
+  assert.deepEqual(resolvePermissions(legacyAdmin), {
+    manage_resources: true,
+    manage_categories: true,
+    manage_lessons: true,
+    manage_builtin_signs: true,
+    manage_custom_signs: true,
+  });
+  assert.equal(getRoleLabel(legacyAdmin), 'Admin');
+  assert.equal(getAllowedAdminTabs(legacyAdmin).includes('accounts'), false);
+
+  const customStaff = {
+    is_admin: false,
+    is_app_manager: false,
+    permissions: { manage_resources: true, manage_lessons: true },
+  };
+  assert.deepEqual(resolvePermissions(customStaff), {
+    manage_resources: true,
+    manage_categories: false,
+    manage_lessons: true,
+    manage_builtin_signs: false,
+    manage_custom_signs: false,
+  });
+  assert.equal(getRoleLabel(customStaff), 'Staff');
+  assert.equal(hasAnyAdminAccess(customStaff), true);
+  assert.deepEqual(getAllowedAdminTabs(customStaff), ['resources', 'lessons']);
+
+  const restrictedAdmin = {
+    is_admin: true,
+    is_app_manager: false,
+    permissions: { manage_custom_signs: false },
+  };
+  assert.deepEqual(resolvePermissions(restrictedAdmin), {
+    manage_resources: true,
+    manage_categories: true,
+    manage_lessons: true,
+    manage_builtin_signs: true,
+    manage_custom_signs: false,
+  });
+  assert.equal(getAllowedAdminTabs(restrictedAdmin).includes('signs'), false);
+
+  const learner = { is_admin: false, is_app_manager: false, permissions: {} };
+  assert.equal(getRoleLabel(learner), 'Learner');
+  assert.equal(hasAnyAdminAccess(learner), false);
+  assert.deepEqual(getAllowedAdminTabs(learner), []);
 }
 
 console.log('All core TypeScript tests passed!');

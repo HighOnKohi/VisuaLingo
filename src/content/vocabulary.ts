@@ -7,6 +7,7 @@
  * Keep free of React/Expo imports so Node (`npm run test:core`) can import directly.
  */
 import type { CustomSign, SignLanguage } from '../lib/types';
+import { getBuiltInSignSetting } from '../recognition/built-in-signs';
 import { getActiveCustomSigns, getCustomSignById } from '../recognition/custom-signs';
 
 export type VocabCategory =
@@ -505,57 +506,121 @@ export function customSignToVocabEntry(sign: CustomSign): VocabEntry {
   };
 }
 
-export function findVocabById(language: SignLanguage, id: string): VocabEntry | null {
+export function getRawBuiltInVocabulary(language: SignLanguage): VocabEntry[] {
+  return VOCABULARY[language];
+}
+
+export function findVocabById(
+  language: SignLanguage,
+  id: string,
+  opts: { includeDisabled?: boolean } = {},
+): VocabEntry | null {
   const normalizedId = id === 'excuse-me' ? 'excuse' : id;
   const builtIn =
     VOCABULARY[language].find((v) => v.id === normalizedId) ??
     VOCABULARY[language].find((v) => v.id.toUpperCase() === normalizedId.toUpperCase()) ??
     null;
 
+  const setting = getBuiltInSignSetting(language, builtIn?.id ?? normalizedId);
   const custom = getCustomSignById(language, normalizedId);
+
+  if (!opts.includeDisabled && setting && !setting.is_enabled && !custom) {
+    return null;
+  }
+
+  let resolvedBuiltIn = builtIn;
+  if (builtIn && setting) {
+    const extraAliases = [
+      setting.filipino_override?.trim().toLowerCase(),
+      setting.english_override?.trim().toLowerCase(),
+    ].filter((x): x is string => Boolean(x));
+
+    resolvedBuiltIn = {
+      ...builtIn,
+      gloss: setting.gloss_override?.trim() || builtIn.gloss,
+      filipino: setting.filipino_override?.trim() || builtIn.filipino,
+      english: setting.english_override?.trim() || builtIn.english,
+      instructions: setting.instructions_override?.trim() || builtIn.instructions,
+      previewMediaUrl: setting.media_url_override?.trim() || builtIn.previewMediaUrl,
+      referenceLabel: setting.media_url_override?.trim()
+        ? 'Tutorial video link'
+        : builtIn.referenceLabel,
+      aliases: Array.from(new Set([...builtIn.aliases, ...extraAliases])),
+      needsVideoDemo:
+        builtIn.needsVideoDemo && !(setting.media_url_override?.trim() || builtIn.previewMediaUrl),
+    };
+  }
+
   if (custom) {
     const customEntry = customSignToVocabEntry(custom);
-    if (!builtIn) return customEntry;
+    if (!resolvedBuiltIn) return customEntry;
     return {
-      ...builtIn,
-      gloss: custom.gloss || builtIn.gloss,
-      filipino: custom.english || builtIn.filipino,
-      english: custom.english || builtIn.english,
+      ...resolvedBuiltIn,
+      gloss: custom.gloss || resolvedBuiltIn.gloss,
+      filipino: custom.english || resolvedBuiltIn.filipino,
+      english: custom.english || resolvedBuiltIn.english,
       motion: custom.motion,
       hands: custom.hands,
-      instructions: custom.instructions?.trim() || builtIn.instructions,
-      previewMediaUrl: custom.preview_url ?? builtIn.previewMediaUrl,
-      referenceLabel: custom.preview_url ? 'Tutorial video link' : builtIn.referenceLabel,
-      aliases: Array.from(new Set([...builtIn.aliases, ...customEntry.aliases])),
+      instructions: custom.instructions?.trim() || resolvedBuiltIn.instructions,
+      previewMediaUrl: custom.preview_url ?? resolvedBuiltIn.previewMediaUrl,
+      referenceLabel: custom.preview_url ? 'Tutorial video link' : resolvedBuiltIn.referenceLabel,
+      aliases: Array.from(new Set([...resolvedBuiltIn.aliases, ...customEntry.aliases])),
       needsVideoDemo: false,
     };
   }
-  return builtIn;
+  return resolvedBuiltIn;
 }
 
-export function getAllVocabulary(language: SignLanguage): VocabEntry[] {
+export function getAllVocabulary(
+  language: SignLanguage,
+  opts: { includeDisabled?: boolean } = {},
+): VocabEntry[] {
   const map = new Map<string, VocabEntry>();
   for (const v of VOCABULARY[language]) {
-    map.set(v.id, v);
+    const resolved = findVocabById(language, v.id, opts);
+    if (resolved) map.set(resolved.id, resolved);
   }
   for (const custom of getActiveCustomSigns(language)) {
-    const merged = findVocabById(language, custom.slug);
+    const merged = findVocabById(language, custom.slug, opts);
     if (merged) map.set(merged.id, merged);
   }
   return Array.from(map.values());
 }
 
-export function getSuggestedPhrases(_language: SignLanguage = 'fsl'): string[] {
-  return [
-    'Kumusta',
-    'Salamat',
-    'Paki',
-    'Kumusta ka?',
-    'Ang pangalan ko ay Alex',
-    'Magandang umaga',
-    'Ikinagagalak kitang makilala',
-    'Hindi ko maintindihan',
-    'Nag-aaral ako ng FSL',
-    'Saan ang banyo?',
-  ];
+const DEFAULT_SUGGESTIONS = [
+  'Kumusta',
+  'Salamat',
+  'Paki',
+  'Kumusta ka?',
+  'Ang pangalan ko ay Alex',
+  'Magandang umaga',
+  'Ikinagagalak kitang makilala',
+  'Hindi ko maintindihan',
+  'Nag-aaral ako ng FSL',
+  'Saan ang banyo?',
+];
+
+export function getSuggestedPhrases(language: SignLanguage = 'fsl'): string[] {
+  const vocab = getAllVocabulary(language);
+  const phrases = PHRASES[language];
+
+  return DEFAULT_SUGGESTIONS.filter((phraseText) => {
+    const norm = phraseText
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (norm === 'ang pangalan ko ay alex') {
+      return Boolean(findVocabById(language, 'my') && findVocabById(language, 'name'));
+    }
+
+    const phraseMatch = phrases.find((p) => p.inputs.includes(norm));
+    if (phraseMatch) {
+      return phraseMatch.signSequence.every((sid) => Boolean(findVocabById(language, sid)));
+    }
+
+    return vocab.some((v) => v.aliases.includes(norm));
+  });
 }

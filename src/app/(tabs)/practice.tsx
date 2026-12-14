@@ -29,7 +29,7 @@ function parseMode(raw?: string): CameraMode | null {
 export default function PracticeScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ mode?: string }>();
-  const { language, lessons, progress, customSigns } = useApp();
+  const { language, lessons, progress, customSigns, builtInSignSettings } = useApp();
 
   const paramMode = parseMode(params.mode);
   const [selectedMode, setSelectedMode] = useState<{ fromParam: CameraMode | null; active: CameraMode }>({
@@ -57,16 +57,22 @@ export default function PracticeScreen() {
 
   const practiceCatalog = useMemo(() => {
     void customSigns;
+    void builtInSignSettings;
     return getSupportedSignCatalog(language, 'practice');
-  }, [language, customSigns]);
+  }, [language, customSigns, builtInSignSettings]);
+  const effectiveTarget = useMemo(
+    () => (target && practiceCatalog.some((c) => c.id === target) ? target : null),
+    [practiceCatalog, target],
+  );
   const targetVocab = useMemo(() => {
     void customSigns;
-    return target ? findVocabById(language, target) : null;
-  }, [language, target, customSigns]);
+    void builtInSignSettings;
+    return effectiveTarget ? findVocabById(language, effectiveTarget) : null;
+  }, [language, effectiveTarget, customSigns, builtInSignSettings]);
   const targetDemo = useMemo(() => {
     void customSigns;
-    return target ? getSignDemo(language, target) : null;
-  }, [language, target, customSigns]);
+    return effectiveTarget ? getSignDemo(language, effectiveTarget) : null;
+  }, [language, effectiveTarget, customSigns]);
 
   // Map sign_label -> lesson item for showing meaning + instructions.
   const itemMap = useMemo(() => {
@@ -97,7 +103,7 @@ export default function PracticeScreen() {
       : null;
   };
 
-  const activeInfo = lookupInfo(target) ?? lookupInfo(detected.label);
+  const activeInfo = lookupInfo(effectiveTarget) ?? lookupInfo(detected.label);
 
   const handleMatch = (label: string) => {
     setLastMatched(label);
@@ -187,7 +193,7 @@ export default function PracticeScreen() {
 
               <HandScanner
                 language={language}
-                targetLabel={target}
+                targetLabel={effectiveTarget}
                 paused={guideOpen}
                 enableDynamic
                 height={360}
@@ -209,7 +215,7 @@ export default function PracticeScreen() {
               />
 
               {/* Compact live readout / match banner */}
-              {target && lastMatched === target ? (
+              {effectiveTarget && lastMatched === effectiveTarget ? (
                 <Card
                   style={[
                     styles.matchCard,
@@ -218,7 +224,7 @@ export default function PracticeScreen() {
                   <Ionicons name="checkmark-circle" size={26} color={theme.accentGreen} />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.matchTitle, { color: theme.accentGreen }]}>
-                      Signed “{lookupInfo(target)?.primary ?? target}”
+                      Signed “{lookupInfo(effectiveTarget)?.primary ?? effectiveTarget}”
                     </Text>
                     <Text style={[styles.matchSub, { color: theme.textSecondary }]}>
                       Pick another sign below or switch to Free mode.
@@ -234,11 +240,11 @@ export default function PracticeScreen() {
                   <View style={styles.readoutTop}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.readoutLabel, { color: theme.textSecondary }]}>
-                        {target ? 'Target sign' : 'Detected'}
+                        {effectiveTarget ? 'Target sign' : 'Detected'}
                       </Text>
                       <Text style={[styles.readoutBig, { color: theme.text }]}>
-                        {target
-                          ? lookupInfo(target)?.primary ?? target
+                        {effectiveTarget
+                          ? lookupInfo(effectiveTarget)?.primary ?? effectiveTarget
                           : detected.label
                             ? lookupInfo(detected.label)?.primary ?? detected.label
                             : 'Waiting for hand…'}
@@ -249,7 +255,7 @@ export default function PracticeScreen() {
                         </Text>
                       )}
                     </View>
-                    {target && (
+                    {effectiveTarget && (
                       <Pressable
                         hitSlop={8}
                         onPress={() => {
@@ -262,14 +268,14 @@ export default function PracticeScreen() {
                     )}
                   </View>
 
-                  {target && (
+                  {effectiveTarget && (
                     <>
                       <SignPreview
                         demo={targetDemo}
                         videoUrl={targetVocab?.previewMediaUrl}
                         referenceUrl={targetVocab?.referenceUrl}
                         referenceLabel={targetVocab?.referenceLabel}
-                        title={lookupInfo(target)?.primary ?? target ?? undefined}
+                        title={lookupInfo(effectiveTarget)?.primary ?? effectiveTarget ?? undefined}
                         demoSize={180}
                         videoHeight={195}
                         compact
@@ -290,7 +296,7 @@ export default function PracticeScreen() {
                 <View style={styles.chipGrid}>
                   <Chip
                     label="Free mode"
-                    active={target === null}
+                    active={effectiveTarget === null}
                     color={Palette.green}
                     onPress={() => {
                       setTarget(null);
@@ -301,7 +307,7 @@ export default function PracticeScreen() {
                     <Chip
                       key={item.id}
                       label={item.id.length <= 2 ? item.id : item.filipino}
-                      active={target === item.id}
+                      active={effectiveTarget === item.id}
                       color={Palette.green}
                       onPress={() => {
                         setTarget(item.id);
@@ -317,7 +323,7 @@ export default function PracticeScreen() {
                 onClose={() => setGuideOpen(false)}
                 language={language}
                 mode="practice"
-                initialSignId={target}
+                initialSignId={effectiveTarget}
                 onPracticeSign={(lbl) => {
                   setTarget(lbl);
                   setLastMatched(null);

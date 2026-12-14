@@ -241,7 +241,9 @@ export default function QuizScreen() {
                 <HandScanner
                   language={lesson.language}
                   targetLabel={q.answer}
-                  allowedLabels={lesson.items.map((it) => it.sign_label)}
+                  allowedLabels={lesson.items
+                    .filter((it) => it.is_published !== false)
+                    .map((it) => it.sign_label)}
                   paused={status !== 'answering'}
                   height={320}
                   onMatch={handleCameraMatch}

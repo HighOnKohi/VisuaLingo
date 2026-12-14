@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SignPreview } from '@/components/SignPreview';
@@ -20,7 +20,7 @@ import { isSignRecognizable } from '@/recognition/models';
 export default function LessonScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
-  const { lessons } = useApp();
+  const { lessons, builtInSignSettings, customSigns } = useApp();
   const [lesson, setLesson] = useState<Lesson | null>(
     () => lessons.find((l) => l.id === id) ?? null,
   );
@@ -29,6 +29,11 @@ export default function LessonScreen() {
   const [phraseStepIdx, setPhraseStepIdx] = useState(0);
   const [showCamera, setShowCamera] = useState(false);
   const [practicedIds, setPracticedIds] = useState<Record<string, boolean>>({});
+
+  const activeItems = useMemo(
+    () => (lesson?.items ?? []).filter((it) => it.is_published !== false),
+    [lesson],
+  );
 
   useEffect(() => {
     if (!id) return;
@@ -53,21 +58,26 @@ export default function LessonScreen() {
     );
   }
 
-  if (!lesson || lesson.items.length === 0) {
+  if (!lesson || activeItems.length === 0) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <Text style={[styles.notFound, { color: theme.text }]}>Lesson not found.</Text>
+        <Text style={[styles.notFound, { color: theme.text }]}>
+          {lesson ? 'No active signs in this lesson.' : 'Lesson not found.'}
+        </Text>
         <ChunkyButton title="Back to Learn" onPress={() => router.back()} />
       </View>
     );
   }
 
-  const item = lesson.items[index];
-  const isLast = index === lesson.items.length - 1;
+  const safeIndex = Math.min(index, activeItems.length - 1);
+  const item = activeItems[safeIndex];
+  const isLast = safeIndex === activeItems.length - 1;
   const catMeta = CATEGORIES[lesson.category];
+  void builtInSignSettings;
+  void customSigns;
   const canCamera = item.recognizable && isSignRecognizable(lesson.language, item.sign_label);
   const practiced = Boolean(practicedIds[item.id]);
-  const directVocab = findVocabById(lesson.language, item.sign_label);
+  const directVocab = findVocabById(lesson.language, item.sign_label, { includeDisabled: true });
   const directMediaUrl = item.media_url ?? directVocab?.previewMediaUrl ?? null;
   const itemDemo = getSignDemo(lesson.language, item.sign_label);
 
@@ -112,12 +122,12 @@ export default function LessonScreen() {
           <View style={styles.progressRow}>
             <View style={{ flex: 1 }}>
               <ProgressBar
-                progress={(index + 1) / lesson.items.length}
+                progress={(safeIndex + 1) / activeItems.length}
                 color={catMeta.color}
               />
             </View>
             <Text style={[styles.stepText, { color: theme.textSecondary }]}>
-              {index + 1} / {lesson.items.length}
+              {safeIndex + 1} / {activeItems.length}
             </Text>
           </View>
 
@@ -223,7 +233,7 @@ export default function LessonScreen() {
                   <HandScanner
                     language={lesson.language}
                     targetLabel={item.sign_label}
-                    allowedLabels={lesson.items.map((it) => it.sign_label)}
+                    allowedLabels={activeItems.map((it) => it.sign_label)}
                     height={300}
                     onMatch={onMatch}
                   />
@@ -237,8 +247,8 @@ export default function LessonScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pillRow}>
-            {lesson.items.map((it, i) => {
-              const active = i === index;
+            {activeItems.map((it, i) => {
+              const active = i === safeIndex;
               const done = practicedIds[it.id];
               return (
                 <Pressable
@@ -265,11 +275,11 @@ export default function LessonScreen() {
 
           {/* Navigation buttons */}
           <View style={styles.navRow}>
-            {index > 0 ? (
+            {safeIndex > 0 ? (
               <ChunkyButton
                 title="Back"
                 variant="outline"
-                onPress={() => go(index - 1)}
+                onPress={() => go(safeIndex - 1)}
                 style={{ flex: 1 }}
               />
             ) : null}
@@ -289,7 +299,7 @@ export default function LessonScreen() {
                 title="Next Sign"
                 variant="green"
                 icon="arrow-forward"
-                onPress={() => go(index + 1)}
+                onPress={() => go(safeIndex + 1)}
                 style={{ flex: 2 }}
               />
             )}

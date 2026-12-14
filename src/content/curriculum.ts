@@ -191,4 +191,57 @@ export const SEED_RESOURCE_CATEGORIES: SeedResourceCategory[] = [
   { slug: 'dictionaries', name: 'Dictionaries', description: 'Look up Filipino Sign Language signs.', icon: 'book', color: '#1CB0F6' },
 ];
 
-export const SEED_RESOURCES: SeedResource[] = [];
+export const SEED_RESOURCES: SeedResource[] = [
+  {
+    category_slug: 'dictionaries',
+    title: 'SpreadTheSign International Sign Dictionary',
+    description: 'Searchable multi-language visual sign dictionary with FSL and international signs.',
+    url: 'https://www.spreadthesign.com/',
+    resource_type: 'link',
+    display_mode: 'link',
+    language: 'fsl',
+    tags: ['dictionary', 'fsl', 'signs'],
+    is_featured: true,
+  },
+  {
+    category_slug: 'culture',
+    title: 'Republic Act No. 11106 — The Filipino Sign Language Act',
+    description: 'Official Philippine law recognizing FSL as the national sign language of the Filipino Deaf.',
+    url: 'https://lawphil.net/statutes/repacts/ra2018/ra_11106_2018.html',
+    resource_type: 'article',
+    display_mode: 'link',
+    language: 'fsl',
+    tags: ['ra-11106', 'law', 'deaf-rights'],
+    is_featured: true,
+  },
+  {
+    category_slug: 'culture',
+    title: 'Filipino Sign Language Overview (Wikipedia)',
+    description: 'History, linguistic background, and community context of Filipino Sign Language.',
+    url: 'https://en.wikipedia.org/wiki/Filipino_Sign_Language',
+    resource_type: 'article',
+    display_mode: 'link',
+    language: 'fsl',
+    tags: ['history', 'linguistics', 'fsl'],
+  },
+  {
+    category_slug: 'videos',
+    title: 'DLS-CSB School of Deaf Education & Applied Studies (SDEAS)',
+    description: 'Programs, advocacy, and Filipino Deaf education resources from Benilde SDEAS.',
+    url: 'https://www.benilde.edu.ph/undergraduate-deaf-studies/',
+    resource_type: 'link',
+    display_mode: 'link',
+    language: 'fsl',
+    tags: ['benilde', 'education', 'community'],
+  },
+  {
+    category_slug: 'fingerspelling',
+    title: 'Manual Alphabet & Fingerspelling Guide',
+    description: 'Reference overview of one-handed manual alphabet fingerspelling used in FSL.',
+    url: 'https://en.wikipedia.org/wiki/Fingerspelling',
+    resource_type: 'article',
+    display_mode: 'link',
+    language: 'fsl',
+    tags: ['alphabet', 'fingerspelling'],
+  },
+];

@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import {
+  fetchBuiltInSignSettings,
   fetchCustomSigns,
   fetchLessons,
   fetchProfile,
@@ -13,14 +14,21 @@ import {
 } from '@/lib/api';
 import {
   DEFAULT_SETTINGS,
+  loadCachedBuiltInSignSettings,
   loadCachedCustomSigns,
   loadSettings,
   resetLocalProgress,
   saveSettings,
   type LocalSettings,
 } from '@/lib/local-store';
+import {
+  hasAnyAdminAccess,
+  resolvePermissions,
+  type AccountPermissions,
+} from '@/lib/permissions';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type {
+  BuiltInSignSetting,
   CustomSign,
   Lesson,
   Profile,
@@ -30,6 +38,7 @@ import type {
   ResourceCategory,
   SignLanguage,
 } from '@/lib/types';
+import { setActiveBuiltInSignSettings } from '@/recognition/built-in-signs';
 import { setActiveCustomSigns } from '@/recognition/custom-signs';
 
 interface AppContextValue {
@@ -38,6 +47,9 @@ interface AppContextValue {
   session: Session | null;
   profile: Profile | null;
   isAdmin: boolean;
+  isAppManager: boolean;
+  permissions: AccountPermissions;
+  hasAdminAccess: boolean;
   language: SignLanguage;
   settings: LocalSettings;
   lessons: Lesson[];
@@ -45,10 +57,12 @@ interface AppContextValue {
   categories: ResourceCategory[];
   resources: Resource[];
   customSigns: CustomSign[];
+  builtInSignSettings: BuiltInSignSetting[];
   updateSettings: (patch: Partial<LocalSettings>) => Promise<void>;
   refreshAll: () => Promise<void>;
   refreshResources: () => Promise<void>;
   refreshCustomSigns: () => Promise<void>;
+  refreshBuiltInSignSettings: () => Promise<void>;
   completeQuiz: (lesson: Lesson, score: number, total: number) => Promise<QuizResult>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<{ needsConfirm: boolean }>;
@@ -75,26 +89,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [categories, setCategories] = useState<ResourceCategory[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [customSigns, setCustomSigns] = useState<CustomSign[]>([]);
+  const [builtInSignSettings, setBuiltInSignSettings] = useState<BuiltInSignSetting[]>([]);
 
   const language: SignLanguage = 'fsl';
   const userId = session?.user?.id ?? null;
-  const isAdmin = Boolean(profile?.is_admin);
+  const isAppManager = Boolean(profile?.is_app_manager);
+  const permissions = useMemo(() => resolvePermissions(profile), [profile]);
+  const hasAdminAccess = hasAnyAdminAccess(profile);
+  const isAdmin = Boolean(profile?.is_admin || isAppManager);
 
   const loadData = useCallback(
-    async (lang: SignLanguage, uid: string | null, goal: number, admin: boolean) => {
-      const [ls, prog, cats, res, signs] = await Promise.all([
-        fetchLessons(lang, admin),
+    async (lang: SignLanguage, uid: string | null, goal: number, perms: AccountPermissions) => {
+      const [ls, prog, cats, res, signs, builtIn] = await Promise.all([
+        fetchLessons(lang, perms.manage_lessons),
         fetchProgress(uid, goal),
-        fetchResourceCategories(),
-        fetchResources({ language: admin ? undefined : lang, includeUnpublished: admin }),
-        fetchCustomSigns({ includeUnpublished: admin }),
+        fetchResourceCategories({
+          includeUnpublished: perms.manage_categories || perms.manage_resources,
+        }),
+        fetchResources({
+          language: perms.manage_resources ? undefined : lang,
+          includeUnpublished: perms.manage_resources,
+        }),
+        fetchCustomSigns({ includeUnpublished: perms.manage_custom_signs }),
+        fetchBuiltInSignSettings(),
       ]);
       setActiveCustomSigns(signs);
+      setActiveBuiltInSignSettings(builtIn);
       setLessons(ls);
       setProgress(prog);
       setCategories(cats);
       setResources(res);
       setCustomSigns(signs);
+      setBuiltInSignSettings(builtIn);
     },
     [],
   );
@@ -103,12 +129,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [local, cachedSigns] = await Promise.all([loadSettings(), loadCachedCustomSigns()]);
+      const [local, cachedSigns, cachedBuiltIn] = await Promise.all([
+        loadSettings(),
+        loadCachedCustomSigns(),
+        loadCachedBuiltInSignSettings(),
+      ]);
       if (!active) return;
       setSettings(local);
       if (cachedSigns.length > 0) {
         setActiveCustomSigns(cachedSigns);
         setCustomSigns(cachedSigns);
+      }
+      if (cachedBuiltIn.length > 0) {
+        setActiveBuiltInSignSettings(cachedBuiltIn);
+        setBuiltInSignSettings(cachedBuiltIn);
       }
 
       if (supabase) {
@@ -128,12 +162,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setProfile(prof);
         const goal = prof?.daily_goal_xp ?? local.daily_goal_xp;
         try {
-          await loadData('fsl', sess?.user?.id ?? null, goal, Boolean(prof?.is_admin));
+          await loadData('fsl', sess?.user?.id ?? null, goal, resolvePermissions(prof));
         } catch (err) {
           console.warn('Initial load failed:', err);
         }
       } else {
-        await loadData('fsl', null, local.daily_goal_xp, false);
+        await loadData('fsl', null, local.daily_goal_xp, resolvePermissions(null));
       }
       if (active) setReady(true);
     })();
@@ -150,7 +184,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             'fsl',
             nextSession.user.id,
             prof?.daily_goal_xp ?? local.daily_goal_xp,
-            Boolean(prof?.is_admin),
+            resolvePermissions(prof),
           );
         } catch (err) {
           console.warn('Auth sync error:', err);
@@ -158,7 +192,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         setProfile(null);
         const local = await loadSettings();
-        await loadData('fsl', null, local.daily_goal_xp, false);
+        await loadData('fsl', null, local.daily_goal_xp, resolvePermissions(null));
       }
     });
 
@@ -169,23 +203,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadData]);
 
   const refreshAll = useCallback(async () => {
-    await loadData(language, userId, profile?.daily_goal_xp ?? settings.daily_goal_xp, isAdmin);
-  }, [isAdmin, language, loadData, profile?.daily_goal_xp, settings.daily_goal_xp, userId]);
+    let activePerms = permissions;
+    let goal = profile?.daily_goal_xp ?? settings.daily_goal_xp;
+    if (userId && supabase) {
+      try {
+        const freshProf = await fetchProfile(userId);
+        if (freshProf) {
+          setProfile(freshProf);
+          activePerms = resolvePermissions(freshProf);
+          goal = freshProf.daily_goal_xp ?? goal;
+        }
+      } catch {
+        // ignore transient profile fetch errors; fall back to cached profile
+      }
+    }
+    await loadData(language, userId, goal, activePerms);
+  }, [language, loadData, permissions, profile?.daily_goal_xp, settings.daily_goal_xp, userId]);
 
   const refreshResources = useCallback(async () => {
     const [cats, res] = await Promise.all([
-      fetchResourceCategories(),
-      fetchResources({ language: isAdmin ? undefined : language, includeUnpublished: isAdmin }),
+      fetchResourceCategories({
+        includeUnpublished: permissions.manage_categories || permissions.manage_resources,
+      }),
+      fetchResources({
+        language: permissions.manage_resources ? undefined : language,
+        includeUnpublished: permissions.manage_resources,
+      }),
     ]);
     setCategories(cats);
     setResources(res);
-  }, [isAdmin, language]);
+  }, [language, permissions.manage_categories, permissions.manage_resources]);
 
   const refreshCustomSigns = useCallback(async () => {
-    const signs = await fetchCustomSigns({ includeUnpublished: isAdmin });
+    const signs = await fetchCustomSigns({ includeUnpublished: permissions.manage_custom_signs });
     setActiveCustomSigns(signs);
     setCustomSigns(signs);
-  }, [isAdmin]);
+  }, [permissions.manage_custom_signs]);
+
+  const refreshBuiltInSignSettings = useCallback(async () => {
+    const settingsRows = await fetchBuiltInSignSettings();
+    setActiveBuiltInSignSettings(settingsRows);
+    setBuiltInSignSettings(settingsRows);
+  }, []);
 
   const updateSettings = useCallback(
     async (patch: Partial<LocalSettings>) => {
@@ -242,7 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetGuestProgress = useCallback(async () => {
     await resetLocalProgress();
-    await loadData(language, null, settings.daily_goal_xp, false);
+    await loadData(language, null, settings.daily_goal_xp, resolvePermissions(null));
   }, [language, loadData, settings.daily_goal_xp]);
 
   const contextValue = useMemo<AppContextValue>(
@@ -252,6 +311,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       session,
       profile,
       isAdmin,
+      isAppManager,
+      permissions,
+      hasAdminAccess,
       language,
       settings,
       lessons,
@@ -259,10 +321,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       resources,
       customSigns,
+      builtInSignSettings,
       updateSettings,
       refreshAll,
       refreshResources,
       refreshCustomSigns,
+      refreshBuiltInSignSettings,
       completeQuiz,
       signIn,
       signUp,
@@ -274,6 +338,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       session,
       profile,
       isAdmin,
+      isAppManager,
+      permissions,
+      hasAdminAccess,
       language,
       settings,
       lessons,
@@ -281,10 +348,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       resources,
       customSigns,
+      builtInSignSettings,
       updateSettings,
       refreshAll,
       refreshResources,
       refreshCustomSigns,
+      refreshBuiltInSignSettings,
       completeQuiz,
       signIn,
       signUp,

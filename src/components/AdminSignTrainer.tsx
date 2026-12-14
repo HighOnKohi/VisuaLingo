@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 
 import { isNativeHandTrackerAvailable } from '../../modules/visualingo-hand-tracker';
+import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/AdminBulkBar';
 import AdminSignTrainerDom, { type CapturedSignTake } from '@/components/AdminSignTrainerDom';
 import { NativeAdminSignTrainer } from '@/components/NativeAdminSignTrainer';
 import { SignDemoPlayer } from '@/components/SignDemoPlayer';
@@ -24,7 +25,12 @@ import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
-import { deleteCustomSign, saveCustomSign } from '@/lib/api';
+import {
+  bulkToggleCustomSignsPublished,
+  deleteCustomSign,
+  saveCustomSign,
+  toggleCustomSignPublished,
+} from '@/lib/api';
 import { isSafeHttpUrl } from '@/lib/embeds';
 import type {
   CustomSign,
@@ -129,6 +135,9 @@ export function AdminSignTrainer() {
 
   // Save/list UI state
   const [busy, setBusy] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSignIds, setSelectedSignIds] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<{ text: string; tone: 'ok' | 'err' | 'info' } | null>(
     null,
   );
@@ -779,74 +788,184 @@ export function AdminSignTrainer() {
           <Text style={[styles.heading, { color: theme.text }]}>
             Saved FSL Custom Signs ({filteredSigns.length})
           </Text>
+          {filteredSigns.length > 0 && (
+            <AdminBulkTrigger
+              active={selectMode}
+              onPress={() => {
+                setSelectMode((m) => !m);
+                setSelectedSignIds([]);
+              }}
+            />
+          )}
         </View>
+
+        <AdminBulkBar
+          active={selectMode}
+          selectedCount={selectedSignIds.length}
+          totalCount={filteredSigns.length}
+          busy={busy}
+          enableLabel="Publish"
+          disableLabel="Draft"
+          onSelectAll={() => setSelectedSignIds(filteredSigns.map((s) => s.id))}
+          onClear={() => setSelectedSignIds([])}
+          onBulkEnable={async () => {
+            if (selectedSignIds.length === 0) return;
+            setBusy(true);
+            setStatusMsg(null);
+            try {
+              await bulkToggleCustomSignsPublished(selectedSignIds, true);
+              await refreshCustomSigns();
+              setStatusMsg({
+                text: `Published ${selectedSignIds.length} custom ${selectedSignIds.length === 1 ? 'sign' : 'signs'}.`,
+                tone: 'ok',
+              });
+              setSelectedSignIds([]);
+              setSelectMode(false);
+            } catch (err) {
+              setStatusMsg({
+                text: err instanceof Error ? err.message : 'Bulk publish failed.',
+                tone: 'err',
+              });
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onBulkDisable={async () => {
+            if (selectedSignIds.length === 0) return;
+            setBusy(true);
+            setStatusMsg(null);
+            try {
+              await bulkToggleCustomSignsPublished(selectedSignIds, false);
+              await refreshCustomSigns();
+              setStatusMsg({
+                text: `Moved ${selectedSignIds.length} custom ${selectedSignIds.length === 1 ? 'sign' : 'signs'} to Draft.`,
+                tone: 'info',
+              });
+              setSelectedSignIds([]);
+              setSelectMode(false);
+            } catch (err) {
+              setStatusMsg({
+                text: err instanceof Error ? err.message : 'Bulk draft update failed.',
+                tone: 'err',
+              });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
 
         {filteredSigns.length === 0 ? (
           <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
             No custom signs saved yet. Record 3–5 takes above and tap “Save &amp; Publish Sign” to add one live for all users.
           </Text>
         ) : (
-          filteredSigns.map((sign) => (
-            <View key={sign.id} style={[styles.savedRow, { borderColor: theme.border }]}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <View style={styles.savedTitleRow}>
-                  <Text style={[styles.savedName, { color: theme.text }]}>
-                    {LANGUAGES[sign.language].flag} {sign.english}
-                  </Text>
-                  <View
-                    style={[
-                      styles.pubBadge,
-                      {
-                        backgroundColor: sign.is_published
-                          ? 'rgba(88, 204, 2, 0.16)'
-                          : 'rgba(255, 150, 0, 0.16)',
-                      },
-                    ]}>
-                    <Text
-                      style={[
-                        styles.pubBadgeText,
-                        { color: sign.is_published ? Palette.greenDark : Palette.orangeDark },
-                      ]}>
-                      {sign.is_published ? 'Live' : 'Draft'}
+          filteredSigns.map((sign) => {
+            const checked = selectedSignIds.includes(sign.id);
+            return (
+              <View key={sign.id} style={[styles.savedRow, { borderColor: theme.border }]}>
+                {selectMode && (
+                  <BulkCheckbox
+                    checked={checked}
+                    onPress={() =>
+                      setSelectedSignIds((prev) =>
+                        prev.includes(sign.id) ? prev.filter((x) => x !== sign.id) : [...prev, sign.id],
+                      )
+                    }
+                    label={`Select ${sign.english}`}
+                  />
+                )}
+                <Pressable
+                  disabled={!selectMode}
+                  onPress={() =>
+                    setSelectedSignIds((prev) =>
+                      prev.includes(sign.id) ? prev.filter((x) => x !== sign.id) : [...prev, sign.id],
+                    )
+                  }
+                  style={{ flex: 1, gap: 2 }}>
+                  <View style={styles.savedTitleRow}>
+                    <Text style={[styles.savedName, { color: theme.text }]}>
+                      {LANGUAGES[sign.language].flag} {sign.english}
                     </Text>
+                    <View
+                      style={[
+                        styles.pubBadge,
+                        {
+                          backgroundColor: sign.is_published
+                            ? 'rgba(88, 204, 2, 0.16)'
+                            : 'rgba(255, 150, 0, 0.16)',
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.pubBadgeText,
+                          { color: sign.is_published ? Palette.greenDark : Palette.orangeDark },
+                        ]}>
+                        {sign.is_published ? 'Live' : 'Draft'}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
-                  {sign.gloss} · {sign.motion === 'dynamic' ? 'Motion' : 'Static'} · {sign.hands}H ·{' '}
-                  {sign.sample_count} takes
-                  {sign.consistency_score !== null
-                    ? ` · ${Math.round(sign.consistency_score * 100)}% consistency`
-                    : ''}
-                </Text>
-              </View>
-              <Pressable onPress={() => loadForEdit(sign)} style={styles.iconBtn}>
-                <Ionicons name="create-outline" size={20} color={Palette.blue} />
-              </Pressable>
-              <Pressable
-                onPress={() =>
-                  confirmDelete(
-                    'Delete custom sign',
-                    `Remove "${sign.english}" (${sign.language.toUpperCase()}) from VisuaLingo for all users?`,
-                    async () => {
-                      try {
-                        await deleteCustomSign(sign.id);
-                        await refreshCustomSigns();
-                        if (editId === sign.id) resetForm();
-                        setStatusMsg({ text: `Deleted "${sign.english}".`, tone: 'info' });
-                      } catch (err) {
-                        setStatusMsg({
-                          text: err instanceof Error ? err.message : 'Delete failed.',
-                          tone: 'err',
-                        });
+                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+                    {sign.gloss} · {sign.motion === 'dynamic' ? 'Motion' : 'Static'} · {sign.hands}H ·{' '}
+                    {sign.sample_count} takes
+                    {sign.consistency_score !== null
+                      ? ` · ${Math.round(sign.consistency_score * 100)}% consistency`
+                      : ''}
+                  </Text>
+                </Pressable>
+                {!selectMode && (
+                  <>
+                    <Switch
+                      value={sign.is_published}
+                      disabled={togglingId === sign.id}
+                      onValueChange={async (next) => {
+                        setTogglingId(sign.id);
+                        setStatusMsg(null);
+                        try {
+                          await toggleCustomSignPublished(sign.id, next);
+                          await refreshCustomSigns();
+                          if (editId === sign.id) setIsPublished(next);
+                        } catch (err) {
+                          setStatusMsg({
+                            text: err instanceof Error ? err.message : 'Could not update sign status.',
+                            tone: 'err',
+                          });
+                        } finally {
+                          setTogglingId(null);
+                        }
+                      }}
+                      trackColor={{ true: Palette.green }}
+                    />
+                    <Pressable onPress={() => loadForEdit(sign)} style={styles.iconBtn}>
+                      <Ionicons name="create-outline" size={20} color={Palette.blue} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        confirmDelete(
+                          'Delete custom sign',
+                          `Remove "${sign.english}" (${sign.language.toUpperCase()}) from VisuaLingo for all users?`,
+                          async () => {
+                            try {
+                              await deleteCustomSign(sign.id);
+                              await refreshCustomSigns();
+                              if (editId === sign.id) resetForm();
+                              setStatusMsg({ text: `Deleted "${sign.english}".`, tone: 'info' });
+                            } catch (err) {
+                              setStatusMsg({
+                                text: err instanceof Error ? err.message : 'Delete failed.',
+                                tone: 'err',
+                              });
+                            }
+                          },
+                        )
                       }
-                    },
-                  )
-                }
-                style={styles.iconBtn}>
-                <Ionicons name="trash-outline" size={20} color={Palette.red} />
-              </Pressable>
-            </View>
-          ))
+                      style={styles.iconBtn}>
+                      <Ionicons name="trash-outline" size={20} color={Palette.red} />
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            );
+          })
         )}
       </Card>
     </View>

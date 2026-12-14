@@ -1,6 +1,22 @@
 # VisuaLingo Admin Studio Guide
 
-Admin Studio lets instructors and content managers upload, categorize, customize, and embed learning resources directly inside the VisuaLingo mobile app and website, as well as attach demo media links to individual FSL lesson signs.
+Admin Studio lets instructors and content managers upload, categorize, customize, toggle, and embed learning resources directly inside the VisuaLingo mobile app and website, as well as manage pre-built FSL lessons, categories, lesson signs, and built-in recognition vocabulary.
+
+---
+
+## Database Migrations & Roles
+
+1. Run [`supabase/migrations/20261209000000_prebuilt_management.sql`](../supabase/migrations/20261209000000_prebuilt_management.sql) once in the **Supabase SQL Editor** for pre-built categories, lesson sign visibility toggles, and built-in FSL sign management. (To seed the 5 starter FSL resources, run `supabase/seed.sql` or tap **Restore starter** inside Admin Studio → **Resources**.)
+2. Run [`supabase/migrations/20261210000000_app_manager_permissions.sql`](../supabase/migrations/20261210000000_app_manager_permissions.sql) to enable **App Manager** status (`is_app_manager`) and granular per-account Admin Studio permissions (`manage_resources`, `manage_categories`, `manage_lessons`, `manage_builtin_signs`, `manage_custom_signs`).
+3. **App Manager** is database-only — it can never be granted, edited, or viewed from the app UI. To promote an App Manager in the Supabase SQL Editor:
+   ```sql
+   update public.profiles set is_app_manager = true, is_admin = true
+   where id = (select id from auth.users where email = 'you@example.com');
+   ```
+
+### Bulk Multi-Select Toggles
+
+Every list in Admin Studio (**Resources**, **Categories**, **Lessons**, **Lesson Signs**, **Built-in FSL Signs**, and **Saved Custom Signs**) has a **Select** button that lets you check multiple items (or **Select all**) and toggle them live/hidden in a single tap.
 
 ---
 
@@ -46,23 +62,41 @@ In the **Resources** tab of Admin Studio:
 
 In the **Categories** tab:
 
-- Create custom categories with a **Name**, **Slug** (auto-generated if blank), **Description**, **Icon**, and **Color**.
-- Edit or delete existing categories. Deleting a category keeps its resources intact (`category_id` is safely set to `null`).
+- Create custom categories with a **Name**, **Slug** (auto-generated if blank), **Description**, **Icon**, **Color**, and **Visible to learners** toggle.
+- Toggle any pre-built or custom category on/off directly from the list, restore missing default categories, or delete categories (keeping their resources intact with `category_id = null`).
 
 ---
 
-## 3. Attaching Demo Media to Lesson Signs
+## 3. Managing Pre-built Lessons & Lesson Signs
 
-In the **Lesson Media** tab:
+In the **Lessons** tab:
 
-1. Pick an FSL lesson from the list.
-2. Tap the edit icon next to any sign (e.g. *Kumusta / Hello* or *Salamat / Thank you*).
-3. Paste a **Demo Media URL** (YouTube clip, GIF, video, or reference diagram), refine the written **Instructions**, and toggle whether the sign is **Recognizable by camera model**.
-4. Save — learners immediately see the embedded media inside that lesson card!
+1. Create new FSL lessons, edit any pre-built lesson's title, unit category, XP reward, pass percentage, or order, and toggle any lesson **Visible** / **Hidden** directly from the list.
+2. Select a lesson to add new signs or edit any existing lesson sign's **Meaning**, **Sign label**, **Demo media URL**, written **Instructions**, **Recognizable by camera model**, and **Visible to learners** switch.
+3. Changes take effect immediately across Learn, Lesson walkthroughs, Quizzes, and Progress.
 
 ---
 
-## 4. Training & Publishing Custom Signs Live (Zero-Video Privacy Architecture)
+## 4. Managing Pre-built FSL Signs
+
+In the **Built-in signs** tab:
+
+- Search and filter every pre-built FSL alphabet, number, word, and phrase sign.
+- Flip any sign's inline switch to enable or disable it across **Camera Recognition**, **Sign Guide**, **Type → Sign**, and **Practice**.
+- Edit any pre-built sign to customize its **Filipino label**, **English label**, **Gloss**, **Demo / tutorial URL**, or **Instructions** (or tap **Reset default** to revert overrides).
+
+---
+
+## 5. Account & Permission Management (App Manager Only)
+
+In the **Accounts** tab (visible exclusively to **App Manager** accounts):
+
+- Search registered learners, staff, and admins (App Manager accounts are hidden and protected at the database level).
+- Apply a quick preset (**Learner**, **Content editor**, **Sign trainer**, **Full admin**) or customize any user's **Admin status** and individual permissions across **Resources**, **Categories**, **Lessons & signs**, **Built-in FSL signs**, and **Train custom signs**.
+
+---
+
+## 6. Training & Publishing Custom Signs Live (Zero-Video Privacy Architecture)
 
 In the **Train Signs** tab of Admin Studio, admins can teach VisuaLingo brand-new **FSL** signs directly from the browser or mobile app and roll them out live to every user with **zero app redeployment** and **zero video storage**.
 

@@ -8,8 +8,9 @@ import {
   type NativeTrackerReadyEvent,
 } from '../../modules/visualingo-hand-tracker';
 import { findVocabById } from '@/content/vocabulary';
-import type { CustomSign, SignLanguage } from '@/lib/types';
+import type { BuiltInSignSetting, CustomSign, SignLanguage } from '@/lib/types';
 
+import { builtInSignSettingsSignature } from './built-in-signs';
 import { customSignsSignature } from './custom-signs';
 import type {
   DynamicResultPayload,
@@ -52,6 +53,7 @@ export interface NativeHandScannerProps {
   targetLabel: string | null;
   allowedLabels: string[] | null;
   customSigns: CustomSign[];
+  builtInSignSettings?: BuiltInSignSetting[];
   paused: boolean;
   suspended: boolean;
   compactHud?: boolean;
@@ -86,6 +88,7 @@ function NativeHandScannerInner({
   targetLabel,
   allowedLabels,
   customSigns,
+  builtInSignSettings = [],
   paused,
   suspended,
   compactHud = false,
@@ -114,9 +117,14 @@ function NativeHandScannerInner({
   // Direct Animated.Value drives hold progress bar with zero React re-renders per frame.
   const [holdAnim] = useState(() => new Animated.Value(0));
 
+  const disabledSignIds = useMemo(
+    () => builtInSignSettings.filter((s) => !s.is_enabled).map((s) => s.sign_id),
+    [builtInSignSettings],
+  );
+
   const recognizer = useMemo(
-    () => getRecognizer(language, customSigns),
-    [language, customSigns],
+    () => getRecognizer(language, customSigns, disabledSignIds),
+    [language, customSigns, disabledSignIds],
   );
 
   // Use 1-hand tracking whenever 2 hands are not needed (skips per-frame palm re-detection!)
@@ -186,7 +194,7 @@ function NativeHandScannerInner({
 
   // Persistent temporal recognition engine configured cleanly when language/mode/signs change.
   const engineRef = useRef<TemporalRecognitionEngine | null>(null);
-  const configKey = `${language}|${effectiveMode}|${targetLabel ?? ''}|${enableDynamic}|${allowedLabels?.join(',') ?? ''}|${customSignsSignature(customSigns)}`;
+  const configKey = `${language}|${effectiveMode}|${targetLabel ?? ''}|${enableDynamic}|${allowedLabels?.join(',') ?? ''}|${customSignsSignature(customSigns)}|${builtInSignSettingsSignature(builtInSignSettings)}`;
   const prevConfigKeyRef = useRef<string>('');
 
   const matchedForTargetRef = useRef<string | null>(null);
@@ -223,7 +231,7 @@ function NativeHandScannerInner({
   // Sync engine configuration & reset match/hold state whenever inputs change
   useEffect(() => {
     const dynCls = enableDynamic
-      ? getDynamicClassifier(language, customSigns)
+      ? getDynamicClassifier(language, customSigns, disabledSignIds)
       : {
           source: 'none' as const,
           labels: [],
@@ -258,6 +266,7 @@ function NativeHandScannerInner({
     effectiveMode,
     recognizer,
     customSigns,
+    disabledSignIds,
     enableDynamic,
     allowedLabels,
     targetLabel,

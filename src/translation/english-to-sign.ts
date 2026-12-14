@@ -132,21 +132,20 @@ export function translateEnglishToSign(
     const prettyName = rawName[0].toUpperCase() + rawName.slice(1);
     const myEntry = findVocabById(language, 'my');
     const nameEntry = findVocabById(language, 'name');
-    const steps: SignDemoStep[] = [];
-    if (myEntry) steps.push(buildStep(myEntry, mediaByLabel));
-    if (nameEntry) steps.push(buildStep(nameEntry, mediaByLabel));
-    steps.push(...buildFingerspellSteps(language, rawName, mediaByLabel));
-    return {
-      status: 'matched',
-      language,
-      normalizedInput: normalized,
-      matchedTitle: `My name is ${prettyName}.`,
-      matchedFilipinoTitle: `Ang pangalan ko ay ${prettyName}.`,
-      steps,
-      grammarNote: `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
-      message: null,
-      suggestions,
-    };
+    const spellSteps = buildFingerspellSteps(language, rawName, mediaByLabel);
+    if (myEntry && nameEntry && spellSteps.length > 0) {
+      return {
+        status: 'matched',
+        language,
+        normalizedInput: normalized,
+        matchedTitle: `My name is ${prettyName}.`,
+        matchedFilipinoTitle: `Ang pangalan ko ay ${prettyName}.`,
+        steps: [buildStep(myEntry, mediaByLabel), buildStep(nameEntry, mediaByLabel), ...spellSteps],
+        grammarNote: `FSL signs AKIN + PANGALAN, then fingerspells ${rawName.toUpperCase()}.`,
+        message: null,
+        suggestions,
+      };
+    }
   }
 
   // 2. Explicit "baybayin <word>" / "spell <word>" helper for fingerspelling practice
@@ -171,7 +170,11 @@ export function translateEnglishToSign(
 
   // 3. Exact verified phrase match for the chosen language
   const phrases = PHRASES[language];
-  const matchedPhrase = phrases.find((p) => p.inputs.includes(normalized));
+  const matchedPhrase = phrases.find(
+    (p) =>
+      p.inputs.includes(normalized) &&
+      p.signSequence.every((sid) => Boolean(findVocabById(language, sid))),
+  );
   if (matchedPhrase) {
     const steps: SignDemoStep[] = [];
     for (const signId of matchedPhrase.signSequence) {

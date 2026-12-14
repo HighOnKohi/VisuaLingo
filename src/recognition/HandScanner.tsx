@@ -6,9 +6,10 @@ import { AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from '
 
 import { useApp } from '@/context/AppContext';
 import { Palette, Radius, Spacing } from '@/constants/theme';
-import type { CustomSign, SignLanguage } from '@/lib/types';
+import type { BuiltInSignSetting, CustomSign, SignLanguage } from '@/lib/types';
 
 import { isNativeHandTrackerAvailable } from '../../modules/visualingo-hand-tracker';
+import { isBuiltInSignCustomized } from './built-in-signs';
 import HandScannerDom, {
   type DynamicResultPayload,
   type EngineTelemetryPayload,
@@ -77,7 +78,7 @@ function HandScannerInner({
   onEngineState,
 }: HandScannerProps) {
   const [permission, requestPermission] = useCameraPermissions();
-  const { customSigns: contextCustomSigns } = useApp();
+  const { customSigns: contextCustomSigns, builtInSignSettings: contextBuiltInSettings } = useApp();
   const isFocused = useIsFocused();
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
 
@@ -171,6 +172,15 @@ function HandScannerInner({
       .map((s) => ({ ...s, demo: null }));
   }, [customSignsProp, contextCustomSigns, language]);
 
+  // Only forward active language settings that actually disable a sign or override display text.
+  const activeBuiltInSignSettings = useMemo<BuiltInSignSetting[]>(
+    () =>
+      contextBuiltInSettings.filter(
+        (s) => s.language === language && (!s.is_enabled || isBuiltInSignCustomized(s)),
+      ),
+    [contextBuiltInSettings, language],
+  );
+
   // Release camera tracks completely when the screen loses focus or the app goes to background.
   const suspended = !isFocused || !appActive;
 
@@ -212,6 +222,7 @@ function HandScannerInner({
           targetLabel={targetLabel}
           allowedLabels={stableAllowedLabels}
           customSigns={activeCustomSigns}
+          builtInSignSettings={activeBuiltInSignSettings}
           paused={paused}
           suspended={suspended}
           compactHud={compactHud}
@@ -236,6 +247,7 @@ function HandScannerInner({
         targetLabel={targetLabel}
         allowedLabels={stableAllowedLabels}
         customSigns={activeCustomSigns}
+        builtInSignSettings={activeBuiltInSignSettings}
         paused={paused}
         suspended={suspended}
         compactHud={compactHud}

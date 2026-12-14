@@ -25,7 +25,8 @@ const AUTOPLAY_INTERVAL_MS = 2800;
 
 export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
   const theme = useTheme();
-  const { language, lessons, customSigns, isAdmin } = useApp();
+  const { language, lessons, customSigns, builtInSignSettings, permissions } = useApp();
+  const canAttachMedia = permissions.manage_lessons || permissions.manage_builtin_signs;
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('Kumusta');
@@ -48,8 +49,9 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
 
   const result: EnglishToSignResult = useMemo(() => {
     void customSigns;
+    void builtInSignSettings;
     return translateEnglishToSign(language, submittedQuery, mediaByLabel);
-  }, [language, submittedQuery, mediaByLabel, customSigns]);
+  }, [language, submittedQuery, mediaByLabel, customSigns, builtInSignSettings]);
 
   const customExamples = useMemo(
     () =>
@@ -60,7 +62,11 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
     [customSigns, language],
   );
 
-  const suggestions = useMemo(() => getSuggestedPhrases(language), [language]);
+  const suggestions = useMemo(() => {
+    void builtInSignSettings;
+    void customSigns;
+    return getSuggestedPhrases(language);
+  }, [language, builtInSignSettings, customSigns]);
   const safeStepIndex =
     result.steps.length > 0 ? Math.min(stepIndex, result.steps.length - 1) : 0;
   const activeStep = result.steps[safeStepIndex] ?? null;
@@ -270,7 +276,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                 {result.grammarNote}
               </Text>
             )}
-            {isAdmin && activeStep.needsVideoDemo && (
+            {canAttachMedia && activeStep.needsVideoDemo && (
               <Pressable hitSlop={6} onPress={() => router.push('/admin')}>
                 <Text style={[styles.adminLink, { color: theme.accentPurple }]}>
                   Attach tutorial video in Admin Studio →

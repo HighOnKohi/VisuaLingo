@@ -50,12 +50,17 @@ export default function ProgressScreen() {
     });
   }, [activityByDate, today]);
 
+  const activeLessons = useMemo(
+    () => lessons.filter((l) => l.is_published),
+    [lessons],
+  );
+
   const lessonById = useMemo(
     () => Object.fromEntries(lessons.map((l) => [l.id, l])),
     [lessons],
   );
 
-  const completedLessons = lessons.filter(
+  const completedLessons = activeLessons.filter(
     (l) => progress.progress[l.id]?.status === 'completed',
   ).length;
 
@@ -100,7 +105,7 @@ export default function ProgressScreen() {
               </View>
               <View style={[styles.summaryItem, { backgroundColor: theme.muted }]}>
                 <Text style={[styles.statBig, { color: theme.text }]}>
-                  {completedLessons}/{lessons.length}
+                  {completedLessons}/{activeLessons.length}
                 </Text>
                 <Text style={[styles.statLbl, { color: theme.textSecondary }]}>
                   {LANGUAGES[language].short} lessons
@@ -167,7 +172,7 @@ export default function ProgressScreen() {
           <Card style={styles.sectionCard}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Mastery by unit</Text>
             {CATEGORY_ORDER.map((cat) => {
-              const unit = lessons.filter((l) => l.category === cat);
+              const unit = activeLessons.filter((l) => l.category === cat);
               const done = unit.filter((l) => progress.progress[l.id]?.status === 'completed').length;
               const meta = CATEGORIES[cat];
               return (

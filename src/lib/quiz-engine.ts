@@ -45,7 +45,9 @@ export function buildQuiz(
   allLanguageItems: LessonItem[],
   opts: { cameraEnabled: boolean; maxQuestions?: number },
 ): QuizQuestion[] {
-  const maxQ = opts.maxQuestions ?? Math.min(8, Math.max(4, lesson.items.length));
+  const activeLessonItems = lesson.items.filter((it) => it.is_published !== false);
+  const activePool = allLanguageItems.filter((it) => it.is_published !== false);
+  const maxQ = opts.maxQuestions ?? Math.min(8, Math.max(4, activeLessonItems.length));
   const out: QuizQuestion[] = [];
 
   for (const q of lesson.quiz_questions) {
@@ -62,14 +64,14 @@ export function buildQuiz(
     });
   }
 
-  const sameCatPool = allLanguageItems.filter(
-    (it) => it.lesson_id === lesson.id || it.sign_label.length === lesson.items[0]?.sign_label.length,
+  const sameCatPool = activePool.filter(
+    (it) => it.lesson_id === lesson.id || it.sign_label.length === activeLessonItems[0]?.sign_label.length,
   );
-  const distractorSource = sameCatPool.length >= 4 ? sameCatPool : allLanguageItems;
+  const distractorSource = sameCatPool.length >= 4 ? sameCatPool : activePool;
   const meaningPool = distractorSource.map((it) => it.meaning);
   const instrPool = distractorSource.map((it) => it.instructions).filter((x): x is string => Boolean(x));
 
-  const items = shuffle(lesson.items);
+  const items = shuffle(activeLessonItems);
 
   for (let i = 0; i < items.length && out.length < maxQ; i++) {
     const item = items[i];
