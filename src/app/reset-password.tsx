@@ -240,7 +240,7 @@ export default function ResetPasswordScreen() {
                   />
                 </View>
 
-                {formError && <Text style={styles.error}>{formError}</Text>}
+                {formError && <Text style={[styles.error, { color: theme.accentRed }]}>{formError}</Text>}
 
                 <ChunkyButton
                   title={busy ? 'Updating password…' : 'Update Password'}
@@ -253,7 +253,7 @@ export default function ResetPasswordScreen() {
 
             {stage === 'done' && (
               <View style={styles.centerBlock}>
-                <Ionicons name="checkmark-circle" size={46} color={Palette.green} />
+                <Ionicons name="checkmark-circle" size={46} color={theme.accentGreen} />
                 <Text style={[styles.title, { color: theme.text }]}>Password Updated!</Text>
                 <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                   Your VisuaLingo password has been changed successfully.
@@ -269,7 +269,7 @@ export default function ResetPasswordScreen() {
 
             {stage === 'error' && (
               <View style={styles.centerBlock}>
-                <Ionicons name="alert-circle" size={46} color={Palette.red} />
+                <Ionicons name="alert-circle" size={46} color={theme.accentRed} />
                 <Text style={[styles.title, { color: theme.text }]}>Reset Link Expired</Text>
                 <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                   {stageError || 'Please request a new password reset email.'}
@@ -298,14 +298,15 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '900', textAlign: 'center' },
   subtitle: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   field: { gap: 6 },
-  label: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
+  label: { fontSize: 13, fontWeight: '700' },
   input: {
-    borderWidth: 2,
+    borderWidth: 1,
     borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
+    minHeight: 48,
+    paddingHorizontal: Spacing.md + 2,
     paddingVertical: 12,
     fontSize: 15,
     fontWeight: '600',
   },
-  error: { color: Palette.red, fontSize: 13, fontWeight: '700' },
+  error: { fontSize: 13, fontWeight: '700' },
 });

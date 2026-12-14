@@ -3,10 +3,11 @@
 import type { HandLandmarker as HandLandmarkerInstance } from '@mediapipe/tasks-vision';
 import React, { useEffect, useRef, useState } from 'react';
 
-import type { CustomSign } from '../lib/types';
+import { findVocabById } from '../content/vocabulary';
+import type { CustomSign, SignLanguage } from '../lib/types';
 import { customSignsSignature } from './custom-signs';
-import { getDynamicClassifier, getDynamicSource, getRecognizer } from './models';
-import { MODE_CONFIGS, type RecognitionMode } from './modes';
+import { getDynamicClassifier, getRecognizer } from './models';
+import { type RecognitionMode } from './modes';
 import type { HandObservation } from './sequence';
 import {
   TemporalRecognitionEngine,
@@ -124,6 +125,7 @@ export interface HandScannerDomProps {
   paused?: boolean;
   /** True when the screen loses focus or the app goes to background (releases camera hardware). */
   suspended?: boolean;
+  compactHud?: boolean;
   enableDynamic?: boolean;
   onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => Promise<void>;
   onMatch?: (label: string) => Promise<void>;
@@ -204,6 +206,11 @@ async function openCameraStream(
   throw lastErr instanceof Error ? lastErr : new Error('Unable to open camera stream.');
 }
 
+function formatHudLabel(language: SignLanguage, label: string): string {
+  if (!label || label.length <= 2) return label;
+  return findVocabById(language, label)?.filipino ?? label;
+}
+
 export default function HandScannerDom({
   language,
   mode = 'practice',
@@ -212,6 +219,7 @@ export default function HandScannerDom({
   customSigns = [],
   paused = false,
   suspended = false,
+  compactHud = false,
   enableDynamic = true,
   onPrediction,
   onMatch,
@@ -224,7 +232,6 @@ export default function HandScannerDom({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const holdFillRef = useRef<HTMLDivElement | null>(null);
-  const perfBadgeRef = useRef<HTMLSpanElement | null>(null);
   const loopControlRef = useRef<{ pause: () => void; resume: () => void } | null>(null);
 
   const [status, setStatus] = useState<Status>('loading');
@@ -334,7 +341,6 @@ export default function HandScannerDom({
   const flashRef = useRef<{ until: number; banner: HudBanner } | null>(null);
 
   const recognizer = getRecognizer(language, customSigns);
-  const dynSource = getDynamicSource(language, customSigns);
 
   useEffect(() => {
     matchedForTargetRef.current = null;
@@ -655,10 +661,6 @@ export default function HandScannerDom({
           if (now - lastPerfReportAt >= 1000) {
             lastFps = Math.round((frameCounter * 1000) / (now - lastPerfReportAt));
             lastAvgInferMs = Math.round(inferMsSum / Math.max(1, frameCounter));
-            if (perfBadgeRef.current) {
-              perfBadgeRef.current.textContent = `${lastFps} fps · ${lastAvgInferMs}ms`;
-              perfBadgeRef.current.style.display = 'inline-block';
-            }
             frameCounter = 0;
             inferMsSum = 0;
             lastPerfReportAt = now;
@@ -720,7 +722,7 @@ export default function HandScannerDom({
               flashRef.current = {
                 until: now + EVENT_FLASH_MS,
                 banner: {
-                  text: ev.label ?? '',
+                  text: formatHudLabel(curProps.language, ev.label ?? ''),
                   confidence: ev.confidence,
                   tone: 'match',
                   stateLabel: 'Confirmed',
@@ -832,7 +834,7 @@ export default function HandScannerDom({
             });
           } else if (tick.liveStaticLabel) {
             setHudIfChanged({
-              text: tick.liveStaticLabel,
+              text: formatHudLabel(curProps.language, tick.liveStaticLabel),
               confidence: tick.liveStaticConfidence,
               tone: isMatchHighlight ? 'match' : 'neutral',
               stateLabel,
@@ -906,11 +908,6 @@ export default function HandScannerDom({
   }, [facingMode, retryKey, suspended]);
 
   const mirrored = facingMode === 'user';
-  const modeLabel = MODE_CONFIGS[mode].shortLabel;
-  const modelBadge =
-    recognizer.source === 'model' || dynSource === 'model'
-      ? `${language.toUpperCase()} Model · ${modeLabel}`
-      : `${language.toUpperCase()} · ${modeLabel}`;
 
   const pillBorder =
     hud.tone === 'match'
@@ -949,13 +946,11 @@ export default function HandScannerDom({
       {/* Top HUD */}
       <div style={styles.topHud}>
         <div style={styles.badgeGroup}>
-          <span style={styles.badge}>{modelBadge}</span>
-          {status === 'ready' && !suspended && (
+          {status === 'ready' && !suspended && (paused || handCount > 0) && (
             <span style={styles.handBadge}>
-              {handCount === 0 ? 'No hand' : handCount === 1 ? '1 hand' : '2 hands'} · {hud.stateLabel}
+              {paused ? 'Paused' : handCount === 1 ? '1 hand' : '2 hands'}
             </span>
           )}
-          <span ref={perfBadgeRef} style={{ ...styles.perfBadge, display: 'none' }} />
         </div>
         <button
           type="button"
@@ -969,25 +964,27 @@ export default function HandScannerDom({
       {/* Bottom detection pill + direct-DOM hold progress */}
       {status === 'ready' && (
         <div style={styles.bottomHud}>
-          <div style={{ ...styles.pill, border: pillBorder }}>
-            <span
-              style={{
-                ...styles.pillLabel,
-                color:
-                  hud.tone === 'uncertain'
-                    ? '#FFC800'
-                    : hud.tone === 'motion'
-                      ? '#FFB84D'
-                      : hud.tone === 'cooldown'
-                        ? '#A6B4BF'
-                        : '#FFFFFF',
-              }}>
-              {hud.text}
-            </span>
-            {hud.confidence !== null && (
-              <span style={styles.pillConf}>{Math.round(hud.confidence * 100)}%</span>
-            )}
-          </div>
+          {!compactHud && (
+            <div style={{ ...styles.pill, border: pillBorder }}>
+              <span
+                style={{
+                  ...styles.pillLabel,
+                  color:
+                    hud.tone === 'uncertain'
+                      ? '#FFC800'
+                      : hud.tone === 'motion'
+                        ? '#FFB84D'
+                        : hud.tone === 'cooldown'
+                          ? '#A6B4BF'
+                          : '#FFFFFF',
+                }}>
+                {hud.text}
+              </span>
+              {hud.confidence !== null && (
+                <span style={styles.pillConf}>{Math.round(hud.confidence * 100)}%</span>
+              )}
+            </div>
+          )}
           {showHoldTrack && (
             <div style={styles.holdTrack}>
               <div ref={holdFillRef} style={styles.holdFill} />
@@ -1054,37 +1051,21 @@ const styles: Record<string, React.CSSProperties> = {
     flexWrap: 'wrap',
     gap: 6,
   },
-  badge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.88)',
-    color: '#F1F7FB',
+  handBadge: {
+    backgroundColor: 'rgba(13, 21, 27, 0.72)',
+    color: '#F2F7FA',
     fontSize: 12,
     fontWeight: 700,
-    padding: '5px 10px',
-    borderRadius: 999,
-  },
-  handBadge: {
-    backgroundColor: 'rgba(15, 48, 66, 0.88)',
-    color: '#DDF4FF',
-    border: '1px solid rgba(28, 176, 246, 0.5)',
-    fontSize: 11,
-    fontWeight: 700,
-    padding: '4px 9px',
-    borderRadius: 999,
-  },
-  perfBadge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.78)',
-    color: '#A6B4BF',
-    fontSize: 10,
-    fontWeight: 700,
-    padding: '3px 7px',
+    padding: '6px 11px',
     borderRadius: 999,
   },
   flipBtn: {
-    backgroundColor: 'rgba(19, 31, 36, 0.88)',
+    backgroundColor: 'rgba(13, 21, 27, 0.78)',
     color: '#FFFFFF',
     border: '1px solid rgba(255,255,255,0.2)',
     borderRadius: 999,
-    padding: '5px 12px',
+    minHeight: 38,
+    padding: '7px 14px',
     fontSize: 12,
     fontWeight: 700,
     cursor: 'pointer',

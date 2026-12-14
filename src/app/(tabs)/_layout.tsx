@@ -19,12 +19,12 @@ export default function TabsLayout() {
         tabBarActiveTintColor: theme.accentGreen,
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: {
-          backgroundColor: theme.card,
+          backgroundColor: theme.background,
           borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: 58 + bottomPad,
+          height: 56 + bottomPad,
           paddingBottom: bottomPad,
-          paddingTop: 8,
+          paddingTop: 6,
         },
         tabBarLabelStyle: {
           fontSize: 11,

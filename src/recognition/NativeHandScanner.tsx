@@ -16,8 +16,8 @@ import type {
   EngineTelemetryPayload,
   HandStatePayload,
 } from './HandScannerDom';
-import { getDynamicClassifier, getDynamicSource, getRecognizer } from './models';
-import { MODE_CONFIGS, type RecognitionMode } from './modes';
+import { getDynamicClassifier, getRecognizer } from './models';
+import { type RecognitionMode } from './modes';
 import type { Landmark } from './recognizer';
 import type { HandObservation } from './sequence';
 import {
@@ -54,6 +54,7 @@ export interface NativeHandScannerProps {
   customSigns: CustomSign[];
   paused: boolean;
   suspended: boolean;
+  compactHud?: boolean;
   enableDynamic: boolean;
   onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => void;
   onMatch?: (label: string) => void;
@@ -74,6 +75,11 @@ function pointsToLandmarks(flat: number[]): Landmark[] | null {
   return pts;
 }
 
+function formatHudLabel(language: SignLanguage, label: string): string {
+  if (!label || label.length <= 2) return label;
+  return findVocabById(language, label)?.filipino ?? label;
+}
+
 function NativeHandScannerInner({
   language,
   mode,
@@ -82,6 +88,7 @@ function NativeHandScannerInner({
   customSigns,
   paused,
   suspended,
+  compactHud = false,
   enableDynamic,
   onPrediction,
   onMatch,
@@ -95,7 +102,6 @@ function NativeHandScannerInner({
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [handCount, setHandCount] = useState(0);
-  const [perfText, setPerfText] = useState<string | null>(null);
   const [accentTone, setAccentTone] = useState<'idle' | 'motion' | 'match' | 'cooldown'>('idle');
   const [hud, setHud] = useState<HudBanner>({
     text: 'Show your hand…',
@@ -110,10 +116,6 @@ function NativeHandScannerInner({
 
   const recognizer = useMemo(
     () => getRecognizer(language, customSigns),
-    [language, customSigns],
-  );
-  const dynSource = useMemo(
-    () => getDynamicSource(language, customSigns),
     [language, customSigns],
   );
 
@@ -217,7 +219,6 @@ function NativeHandScannerInner({
     liveLabel: null,
     holdBucket: -1,
   });
-  const lastPerfAtRef = useRef<number>(0);
 
   // Sync engine configuration & reset match/hold state whenever inputs change
   useEffect(() => {
@@ -343,13 +344,6 @@ function NativeHandScannerInner({
         setAccentTone(nextAccent);
       }
 
-      // Update perf badge at ~1 Hz
-      if (payload.fps > 0 && now - lastPerfAtRef.current >= 900) {
-        lastPerfAtRef.current = now;
-        const ms = Math.round(payload.inferMs || 0);
-        setPerfText(`${payload.fps} fps · ${ms}ms · ${payload.delegate}`);
-      }
-
       // Report hand count / motion transitions
       if (
         lastHandStateRef.current.handCount !== tick.handCount ||
@@ -367,7 +361,7 @@ function NativeHandScannerInner({
           flashRef.current = {
             until: now + EVENT_FLASH_MS,
             banner: {
-              text: recEv.label ?? '',
+              text: formatHudLabel(cur.language, recEv.label ?? ''),
               confidence: recEv.confidence,
               tone: 'match',
               stateLabel: 'Confirmed',
@@ -469,7 +463,7 @@ function NativeHandScannerInner({
         };
       } else if (tick.liveStaticLabel) {
         nextHud = {
-          text: tick.liveStaticLabel,
+          text: formatHudLabel(cur.language, tick.liveStaticLabel),
           confidence: tick.liveStaticConfidence,
           tone: isMatchHighlight ? 'match' : 'neutral',
           stateLabel,
@@ -511,12 +505,6 @@ function NativeHandScannerInner({
   );
 
   if (!NativeHandTrackerView) return null;
-
-  const modeLabel = MODE_CONFIGS[effectiveMode].shortLabel;
-  const modelBadge =
-    recognizer.source === 'model' || dynSource === 'model'
-      ? `${language.toUpperCase()} Model · ${modeLabel}`
-      : `${language.toUpperCase()} · ${modeLabel}`;
 
   const displayHud: HudBanner = paused
     ? { text: 'Camera paused', confidence: null, tone: 'neutral', stateLabel: 'Paused' }
@@ -564,21 +552,11 @@ function NativeHandScannerInner({
       {/* Top HUD */}
       <View style={styles.topHud} pointerEvents="box-none">
         <View style={styles.badgeGroup} pointerEvents="none">
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{modelBadge}</Text>
-          </View>
-          {status === 'ready' && !suspended && (
+          {status === 'ready' && !suspended && (paused || handCount > 0) && (
             <View style={styles.handBadge}>
               <Text style={styles.handBadgeText}>
-                {paused
-                  ? 'Paused'
-                  : `${handCount === 0 ? 'No hand' : handCount === 1 ? '1 hand' : '2 hands'} · ${displayHud.stateLabel}`}
+                {paused ? 'Paused' : handCount === 1 ? '1 hand' : '2 hands'}
               </Text>
-            </View>
-          )}
-          {status === 'ready' && !suspended && !paused && perfText && (
-            <View style={styles.perfBadge}>
-              <Text style={styles.perfBadgeText}>{perfText}</Text>
             </View>
           )}
         </View>
@@ -586,6 +564,7 @@ function NativeHandScannerInner({
         <Pressable
           onPress={() => setFacing((f) => (f === 'front' ? 'back' : 'front'))}
           style={styles.flipBtn}
+          hitSlop={6}
           accessibilityLabel="Flip camera">
           <Text style={styles.flipBtnText}>Flip</Text>
         </Pressable>
@@ -594,14 +573,16 @@ function NativeHandScannerInner({
       {/* Bottom HUD */}
       {status === 'ready' && !suspended && (
         <View style={styles.bottomHud} pointerEvents="none">
-          <View style={[styles.pill, { borderColor: pillBorderColor }]}>
-            <Text style={[styles.pillLabel, { color: pillLabelColor }]} numberOfLines={1}>
-              {displayHud.text}
-            </Text>
-            {displayHud.confidence !== null && (
-              <Text style={styles.pillConf}>{Math.round(displayHud.confidence * 100)}%</Text>
-            )}
-          </View>
+          {!compactHud && (
+            <View style={[styles.pill, { borderColor: pillBorderColor }]}>
+              <Text style={[styles.pillLabel, { color: pillLabelColor }]} numberOfLines={1}>
+                {displayHud.text}
+              </Text>
+              {displayHud.confidence !== null && (
+                <Text style={styles.pillConf}>{Math.round(displayHud.confidence * 100)}%</Text>
+              )}
+            </View>
+          )}
           {showHoldTrack && (
             <View style={styles.holdTrack}>
               <Animated.View
@@ -668,48 +649,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  badge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.86)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  badgeText: {
-    color: '#F1F7FB',
-    fontSize: 12,
-    fontWeight: '700',
-  },
   handBadge: {
-    backgroundColor: 'rgba(15, 48, 66, 0.86)',
-    borderWidth: 1,
-    borderColor: 'rgba(28, 176, 246, 0.5)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    backgroundColor: 'rgba(13, 21, 27, 0.72)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 999,
   },
   handBadgeText: {
-    color: '#DDF4FF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  perfBadge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.78)',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  perfBadgeText: {
-    color: '#A6B4BF',
-    fontSize: 10,
+    color: '#F2F7FA',
+    fontSize: 12,
     fontWeight: '700',
   },
   flipBtn: {
-    backgroundColor: 'rgba(19, 31, 36, 0.86)',
+    backgroundColor: 'rgba(13, 21, 27, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
   },
   flipBtnText: {
     color: '#FFFFFF',

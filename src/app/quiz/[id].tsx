@@ -225,7 +225,7 @@ export default function QuizScreen() {
                 color={isCameraQ ? theme.accentPurple : theme.accentBlue}
               />
               <Text style={[styles.typeLabel, { color: isCameraQ ? theme.accentPurple : theme.accentBlue }]}>
-                {isCameraQ ? 'CAMERA SIGN CHALLENGE' : 'MULTIPLE CHOICE'}
+                {isCameraQ ? 'Camera challenge' : 'Multiple choice'}
               </Text>
             </View>
 
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
   stepText: { fontSize: 13, fontWeight: '800' },
   qCard: { gap: Spacing.md },
   typeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  typeLabel: { fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  typeLabel: { fontSize: 13, fontWeight: '700' },
   prompt: { fontSize: 19, fontWeight: '800', lineHeight: 26 },
   hint: { fontSize: 13, lineHeight: 19 },
   cameraWrap: { gap: Spacing.sm },
@@ -385,9 +385,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.md,
     minHeight: 54,
-    borderWidth: 1.5,
-    borderBottomWidth: 3.5,
-    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderBottomWidth: 3,
+    borderRadius: Radius.md,
     paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
   },

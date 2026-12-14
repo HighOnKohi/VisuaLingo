@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo, Card, Centered, Chip, ChunkyButton } from '@/components/ui';
@@ -30,6 +30,15 @@ export default function SettingsScreen() {
   const langInfo = LANGUAGES[language];
 
   const confirmReset = () => {
+    if (Platform.OS === 'web') {
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm('Reset local progress?\n\nThis clears your guest XP, streak, and quiz history on this device.')
+      ) {
+        resetGuestProgress();
+      }
+      return;
+    }
     Alert.alert(
       'Reset local progress?',
       'This clears your guest XP, streak, and quiz history on this device.',
@@ -44,63 +53,98 @@ export default function SettingsScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          <View style={styles.brandHeader}>
-            <BrandLogo size={50} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: theme.text }]}>VisuaLingo</Text>
-              <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                Profile &amp; Settings
-              </Text>
-            </View>
-          </View>
-
-          {/* Active Sign Language (FSL) */}
-          <Card style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Sign Language</Text>
-            <View
-              style={[
-                styles.langOption,
-                {
-                  borderColor: Palette.green,
-                  backgroundColor: theme.greenSoft,
-                },
-              ]}>
-              <Text style={styles.langFlag}>{langInfo.flag}</Text>
+          {/* Compact account / brand header */}
+          {session ? (
+            <Card style={styles.card}>
+              <View style={styles.userRow}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {(profile?.display_name || session.user.email || 'U')[0].toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.userName, { color: theme.text }]}>
+                    {profile?.display_name || 'Learner'}
+                  </Text>
+                  <Text style={[styles.userEmail, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {session.user.email}
+                  </Text>
+                </View>
+                {isAdmin && (
+                  <View style={[styles.adminPill, { backgroundColor: theme.purpleSoft }]}>
+                    <Text style={[styles.adminPillText, { color: theme.accentPurple }]}>Admin</Text>
+                  </View>
+                )}
+              </View>
+              {isAdmin && (
+                <ChunkyButton
+                  title="Open Admin Studio"
+                  variant="purple"
+                  icon="construct"
+                  fullWidth
+                  onPress={() => router.push('/admin')}
+                />
+              )}
+            </Card>
+          ) : (
+            <View style={styles.brandHeader}>
+              <BrandLogo size={42} />
               <View style={{ flex: 1 }}>
-                <Text style={[styles.langName, { color: theme.text }]}>{langInfo.name}</Text>
-                <Text style={[styles.langShort, { color: theme.textSecondary }]}>
-                  {langInfo.short} lessons, alphabet &amp; on-device recognizer
+                <Text style={[styles.title, { color: theme.text }]}>VisuaLingo</Text>
+                <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
+                  {supabaseEnabled
+                    ? 'Sign in to sync your streaks across devices'
+                    : 'Offline guest mode — progress is saved on this device.'}
                 </Text>
               </View>
-              <Ionicons name="checkmark-circle" size={24} color={theme.accentGreen} />
             </View>
-          </Card>
+          )}
 
-          {/* Daily XP Goal */}
+          {supabaseEnabled && !session && (
+            <ChunkyButton
+              title="Sign in or create account"
+              variant="blue"
+              icon="log-in-outline"
+              fullWidth
+              onPress={() => router.push('/auth')}
+            />
+          )}
+
+          {/* Preferences */}
           <Card style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Daily XP Goal</Text>
-            <View style={styles.chipRow}>
-              {GOALS.map((g) => (
-                <Chip
-                  key={g}
-                  label={`${g} XP`}
-                  active={activeGoal === g}
-                  color={Palette.orange}
-                  onPress={() => updateSettings({ daily_goal_xp: g })}
-                />
-              ))}
+            <View style={styles.langRow}>
+              <Text style={styles.langFlag}>{langInfo.flag}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.rowTitle, { color: theme.text }]}>Language</Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>{langInfo.name}</Text>
+              </View>
+              <Ionicons name="checkmark-circle" size={22} color={theme.accentGreen} />
             </View>
-          </Card>
 
-          {/* Camera in quizzes */}
-          <Card style={styles.card}>
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            <View style={styles.prefBlock}>
+              <Text style={[styles.rowTitle, { color: theme.text }]}>Daily goal</Text>
+              <View style={styles.chipRow}>
+                {GOALS.map((g) => (
+                  <Chip
+                    key={g}
+                    label={`${g} XP`}
+                    active={activeGoal === g}
+                    color={Palette.green}
+                    onPress={() => updateSettings({ daily_goal_xp: g })}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                  Camera challenges in quizzes
-                </Text>
-                <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                  Ask you to sign with the camera during lessons when supported.
+                <Text style={[styles.rowTitle, { color: theme.text }]}>Camera in quizzes</Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                  Practice signing directly during lesson quizzes
                 </Text>
               </View>
               <Switch
@@ -111,94 +155,24 @@ export default function SettingsScreen() {
             </View>
           </Card>
 
-          {/* Account / Supabase */}
-          <Card style={styles.card}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Account &amp; Sync</Text>
-            {!supabaseEnabled ? (
-              <>
-                <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                  Running in local Guest mode. Add{' '}
-                  <Text style={{ fontWeight: '700', color: theme.text }}>
-                    EXPO_PUBLIC_SUPABASE_URL
-                  </Text>{' '}
-                  and{' '}
-                  <Text style={{ fontWeight: '700', color: theme.text }}>
-                    EXPO_PUBLIC_SUPABASE_ANON_KEY
-                  </Text>{' '}
-                  in .env to enable cloud sync, sign-in, and Admin Studio.
-                </Text>
-                <ChunkyButton
-                  title="Reset guest progress"
-                  variant="outline"
-                  compact
-                  fullWidth
-                  onPress={confirmReset}
-                />
-              </>
-            ) : session ? (
-              <>
-                <View style={styles.userRow}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
-                      {(profile?.display_name || session.user.email || 'U')[0].toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.userName, { color: theme.text }]}>
-                      {profile?.display_name || 'Learner'}
-                    </Text>
-                    <Text style={[styles.userEmail, { color: theme.textSecondary }]} numberOfLines={1}>
-                      {session.user.email}
-                    </Text>
-                  </View>
-                  {isAdmin && (
-                    <View style={[styles.adminPill, { backgroundColor: theme.purpleSoft }]}>
-                      <Text style={[styles.adminPillText, { color: theme.accentPurple }]}>ADMIN</Text>
-                    </View>
-                  )}
-                </View>
-
-                {isAdmin && (
-                  <ChunkyButton
-                    title="Open Admin Studio"
-                    variant="purple"
-                    icon="construct"
-                    fullWidth
-                    onPress={() => router.push('/admin')}
-                  />
-                )}
-
-                <ChunkyButton
-                  title="Sign out"
-                  variant="outline"
-                  compact
-                  fullWidth
-                  onPress={signOut}
-                />
-              </>
-            ) : (
-              <>
-                <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-                  Sign in to sync your streaks across devices and access Admin Studio (if your
-                  account has admin privileges).
-                </Text>
-                <ChunkyButton
-                  title="Sign in or create account"
-                  variant="blue"
-                  icon="log-in-outline"
-                  fullWidth
-                  onPress={() => router.push('/auth')}
-                />
-                <ChunkyButton
-                  title="Reset guest progress"
-                  variant="outline"
-                  compact
-                  fullWidth
-                  onPress={confirmReset}
-                />
-              </>
-            )}
-          </Card>
+          {/* Subtle bottom account action */}
+          {session ? (
+            <ChunkyButton
+              title="Sign out"
+              variant="outline"
+              compact
+              fullWidth
+              onPress={signOut}
+            />
+          ) : (
+            <ChunkyButton
+              title="Reset guest progress"
+              variant="outline"
+              compact
+              fullWidth
+              onPress={confirmReset}
+            />
+          )}
         </Centered>
       </ScrollView>
     </SafeAreaView>
@@ -208,41 +182,35 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
-  content: { gap: Spacing.lg },
+  content: { gap: Spacing.md + 2 },
   brandHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.4 },
+  title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
   card: { gap: Spacing.md },
-  sectionTitle: { fontSize: 17, fontWeight: '800' },
-  sectionSub: { fontSize: 13, lineHeight: 20 },
-  langOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    borderRadius: Radius.lg,
-    borderWidth: 1.5,
-  },
-  langFlag: { fontSize: 28 },
-  langName: { fontSize: 15, fontWeight: '800' },
-  langShort: { fontSize: 12, marginTop: 2 },
+  sectionSub: { fontSize: 13, lineHeight: 19, marginTop: 2 },
+  langRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  langFlag: { fontSize: 26 },
+  prefBlock: { gap: Spacing.sm },
+  rowTitle: { fontSize: 15, fontWeight: '800' },
+  rowSub: { fontSize: 13, marginTop: 2, lineHeight: 18 },
+  divider: { height: 1, width: '100%' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 44 },
   userRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: Palette.blue,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
   userName: { fontSize: 16, fontWeight: '800' },
-  userEmail: { fontSize: 13 },
+  userEmail: { fontSize: 13, marginTop: 1 },
   adminPill: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  adminPillText: { fontSize: 11, fontWeight: '900', letterSpacing: 0.4 },
+  adminPillText: { fontSize: 12, fontWeight: '800' },
 });

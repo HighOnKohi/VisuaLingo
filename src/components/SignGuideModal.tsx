@@ -38,8 +38,8 @@ export interface SignGuideModalProps {
 
 /**
  * User-facing "What Can I Sign?" guide showing every recognizable FSL sign for the active
- * mode with Filipino primary label, gloss, secondary English meaning, Trained AI vs. Starter
- * badge, offline animated 21-point hand-skeleton demo, tutorial video, and instructions.
+ * mode with Filipino primary label, gloss, secondary English meaning, animated hand demo,
+ * tutorial video (when available), and instructions.
  */
 export function SignGuideModal(props: SignGuideModalProps) {
   if (!props.visible) return null;
@@ -83,10 +83,19 @@ function SignGuideModalContent({
     () => catalog.filter((c) => c.backing === 'trained' || c.backing === 'custom').length,
     [catalog],
   );
-  const customCount = useMemo(
-    () => catalog.filter((c) => c.backing === 'custom').length,
-    [catalog],
-  );
+  const hasStarterSigns = trainedCount < catalog.length;
+
+  const filterOptions = useMemo(() => {
+    const opts: { id: GuideFilter; label: string }[] = [
+      { id: 'all', label: `All (${catalog.length})` },
+      { id: 'dynamic', label: 'Motion' },
+      { id: 'static', label: 'Static' },
+    ];
+    if (hasStarterSigns && trainedCount > 0) {
+      opts.splice(1, 0, { id: 'trained', label: `Trained (${trainedCount})` });
+    }
+    return opts;
+  }, [catalog.length, hasStarterSigns, trainedCount]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -114,15 +123,13 @@ function SignGuideModalContent({
       onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
         {/* Top bar */}
-        <View style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.card }]}>
+        <View style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.topTitle, { color: theme.text }]}>
-              {LANGUAGES[language].flag} {LANGUAGES[language].short} {modeCfg.label} Sign Guide
+              {LANGUAGES[language].flag} {modeCfg.label} sign guide
             </Text>
             <Text style={[styles.topSub, { color: theme.textSecondary }]}>
-              {catalog.length} recognizable signs ({trainedCount} AI-trained
-              {customCount > 0 ? ` incl. ${customCount} Custom` : ''} ·{' '}
-              {catalog.length - trainedCount} Starter)
+              {catalog.length} recognizable signs
             </Text>
           </View>
           <Pressable
@@ -132,7 +139,7 @@ function SignGuideModalContent({
               styles.closeBtn,
               {
                 borderColor: theme.border,
-                backgroundColor: theme.muted,
+                backgroundColor: theme.card,
                 opacity: pressed ? 0.8 : 1,
               },
             ]}
@@ -141,7 +148,7 @@ function SignGuideModalContent({
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Centered style={styles.content}>
             {/* Selected Sign Visual Demo Card */}
             {selectedSign && (
@@ -180,31 +187,9 @@ function SignGuideModalContent({
                               : 'Starter'}
                         </Text>
                       </View>
-                      <View
-                        style={[
-                          styles.pill,
-                          {
-                            backgroundColor:
-                              selectedSign.motion === 'dynamic'
-                                ? theme.purpleSoft
-                                : theme.muted,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.pillText,
-                            {
-                              color:
-                                selectedSign.motion === 'dynamic'
-                                  ? theme.accentPurple
-                                  : theme.textSecondary,
-                            },
-                          ]}>
-                          {selectedSign.motion === 'dynamic' ? 'Motion' : 'Hold steady'}
-                        </Text>
-                      </View>
                       <View style={[styles.pill, { backgroundColor: theme.muted }]}>
                         <Text style={[styles.pillText, { color: theme.textSecondary }]}>
+                          {selectedSign.motion === 'dynamic' ? 'Motion' : 'Hold steady'} ·{' '}
                           {selectedSign.hands === 2 ? '2 hands' : '1 hand'}
                         </Text>
                       </View>
@@ -212,8 +197,8 @@ function SignGuideModalContent({
                     <Text style={[styles.detailTitle, { color: theme.text }]}>
                       {selectedSign.filipino}
                     </Text>
-                    <Text style={[styles.detailGloss, { color: theme.accentBlue }]}>
-                      Gloss: {selectedSign.gloss}
+                    <Text style={[styles.detailGloss, { color: theme.textSecondary }]}>
+                      {selectedSign.gloss}
                       {selectedSign.english &&
                       selectedSign.english.toLowerCase() !== selectedSign.filipino.toLowerCase()
                         ? ` · ${selectedSign.english}`
@@ -222,52 +207,50 @@ function SignGuideModalContent({
                   </View>
                 </View>
 
-                {/* Unified consistent Hand Preview (default) with optional real Video Tutorial toggle */}
                 <SignPreview
                   demo={selectedSign.demo}
                   videoUrl={selectedSign.previewMediaUrl}
                   referenceUrl={selectedSign.referenceUrl}
                   referenceLabel={selectedSign.referenceLabel}
                   title={`${selectedSign.gloss} · ${selectedSign.filipino}`}
-                  demoSize={215}
+                  demoSize={210}
                   videoHeight={220}
                 />
 
-                <View style={[styles.tipBox, { backgroundColor: theme.muted }]}>
-                  <Ionicons name="hand-left-outline" size={17} color={theme.accentBlue} />
-                  <Text style={[styles.tipText, { color: theme.text }]}>
-                    {selectedSign.instructions}
-                  </Text>
-                </View>
+                <Text style={[styles.tipText, { color: theme.text }]}>
+                  {selectedSign.instructions}
+                </Text>
 
-                <View style={styles.detailActions}>
-                  {onPracticeSign && (
-                    <ChunkyButton
-                      title="Practice"
-                      variant="green"
-                      compact
-                      icon="camera"
-                      onPress={() => {
-                        onPracticeSign(selectedSign.id);
-                        onClose();
-                      }}
-                      style={{ flex: 1 }}
-                    />
-                  )}
-                  {onTestDecode && (
-                    <ChunkyButton
-                      title="Test Decode"
-                      variant="outline"
-                      compact
-                      icon="flash-outline"
-                      onPress={() => {
-                        onTestDecode(selectedSign.id);
-                        onClose();
-                      }}
-                      style={{ flex: 1 }}
-                    />
-                  )}
-                </View>
+                {(onPracticeSign || onTestDecode) && (
+                  <View style={styles.detailActions}>
+                    {onPracticeSign && (
+                      <ChunkyButton
+                        title="Practice"
+                        variant="green"
+                        compact
+                        icon="camera"
+                        onPress={() => {
+                          onPracticeSign(selectedSign.id);
+                          onClose();
+                        }}
+                        style={{ flex: 1 }}
+                      />
+                    )}
+                    {onTestDecode && (
+                      <ChunkyButton
+                        title="Test decode"
+                        variant="outline"
+                        compact
+                        icon="flash-outline"
+                        onPress={() => {
+                          onTestDecode(selectedSign.id);
+                          onClose();
+                        }}
+                        style={{ flex: 1 }}
+                      />
+                    )}
+                  </View>
+                )}
               </Card>
             )}
 
@@ -284,19 +267,12 @@ function SignGuideModalContent({
                 ]}
               />
               <View style={styles.filterRow}>
-                {(
-                  [
-                    { id: 'all', label: `All (${catalog.length})` },
-                    { id: 'trained', label: `Trained AI (${trainedCount})` },
-                    { id: 'dynamic', label: 'Motion' },
-                    { id: 'static', label: 'Static' },
-                  ] as const
-                ).map((f) => (
+                {filterOptions.map((f) => (
                   <Chip
                     key={f.id}
                     label={f.label}
                     active={filter === f.id}
-                    color={f.id === 'trained' ? Palette.green : Palette.blue}
+                    color={Palette.green}
                     onPress={() => setFilter(f.id)}
                   />
                 ))}
@@ -315,8 +291,8 @@ function SignGuideModalContent({
                     style={({ pressed }) => [
                       styles.rowCard,
                       {
-                        backgroundColor: isSelected ? theme.blueSoft : theme.card,
-                        borderColor: isSelected ? Palette.blue : theme.border,
+                        backgroundColor: isSelected ? theme.greenSoft : theme.card,
+                        borderColor: isSelected ? Palette.green : theme.border,
                         opacity: pressed ? 0.88 : 1,
                       },
                     ]}>
@@ -328,50 +304,14 @@ function SignGuideModalContent({
                         {item.gloss}
                         {item.english && item.english.toLowerCase() !== item.filipino.toLowerCase()
                           ? ` · ${item.english}`
-                          : ''}{' '}
-                        · {item.hands === 2 ? '2H' : '1H'} ·{' '}
-                        {item.motion === 'dynamic' ? 'Motion' : 'Hold'}
+                          : ''}
                       </Text>
                     </View>
-                    <View style={styles.rowRight}>
-                      {item.previewMediaUrl && (
-                        <Ionicons name="videocam-outline" size={16} color={theme.accentBlue} />
-                      )}
-                      {item.demo && (
-                        <Ionicons name="hand-left-outline" size={16} color={theme.accentPurple} />
-                      )}
-                      <View
-                        style={[
-                          styles.miniBadge,
-                          {
-                            backgroundColor:
-                              item.backing === 'custom'
-                                ? theme.purpleSoft
-                                : item.backing === 'trained'
-                                  ? theme.greenSoft
-                                  : theme.muted,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.miniBadgeText,
-                            {
-                              color:
-                                item.backing === 'custom'
-                                  ? theme.accentPurple
-                                  : item.backing === 'trained'
-                                    ? theme.accentGreen
-                                    : theme.textSecondary,
-                            },
-                          ]}>
-                          {item.backing === 'custom'
-                            ? 'Custom'
-                            : item.backing === 'trained'
-                              ? 'AI'
-                              : 'Starter'}
-                        </Text>
-                      </View>
-                    </View>
+                    <Ionicons
+                      name={isSelected ? 'checkmark-circle' : 'chevron-forward'}
+                      size={18}
+                      color={isSelected ? theme.accentGreen : theme.textSecondary}
+                    />
                   </Pressable>
                 );
               })}
@@ -398,13 +338,13 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     borderBottomWidth: 1,
   },
-  topTitle: { fontSize: 18, fontWeight: '900' },
+  topTitle: { fontSize: 18, fontWeight: '800' },
   topSub: { fontSize: 12, marginTop: 2 },
   closeBtn: {
     width: 44,
     height: 44,
     borderRadius: Radius.pill,
-    borderWidth: 1.5,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -418,21 +358,14 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  pillText: { fontSize: 11, fontWeight: '800' },
+  pillText: { fontSize: 11, fontWeight: '700' },
   detailTitle: { fontSize: 23, fontWeight: '900', letterSpacing: -0.3 },
-  detailGloss: { fontSize: 13, fontWeight: '800', marginTop: 3 },
-  tipBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    borderRadius: Radius.md,
-  },
-  tipText: { flex: 1, fontSize: 13, lineHeight: 20 },
+  detailGloss: { fontSize: 13, fontWeight: '600', marginTop: 2 },
+  tipText: { fontSize: 14, lineHeight: 20 },
   detailActions: { flexDirection: 'row', gap: Spacing.sm },
   filterBlock: { gap: Spacing.sm },
   searchInput: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: Radius.md,
     minHeight: 48,
     paddingHorizontal: Spacing.md,
@@ -446,20 +379,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 60,
+    minHeight: 56,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
-    borderRadius: Radius.lg,
-    borderWidth: 1.5,
+    paddingVertical: 11,
+    borderRadius: Radius.md,
+    borderWidth: 1,
   },
-  rowTitle: { fontSize: 15, fontWeight: '800' },
+  rowTitle: { fontSize: 15, fontWeight: '700' },
   rowGloss: { fontSize: 12, lineHeight: 17 },
-  rowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  miniBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-  },
-  miniBadgeText: { fontSize: 11, fontWeight: '800' },
   emptyText: { textAlign: 'center', paddingVertical: Spacing.lg, fontSize: 14 },
 });

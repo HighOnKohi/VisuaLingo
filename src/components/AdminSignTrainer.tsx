@@ -405,7 +405,7 @@ export function AdminSignTrainer() {
           )}
         </View>
 
-        <Text style={[styles.label, { color: theme.textSecondary }]}>SIGN MOTION TYPE</Text>
+        <Text style={[styles.label, { color: theme.textSecondary }]}>Sign motion type</Text>
         <View style={styles.chipRow}>
           <Chip
             label="Movement (Dynamic)"
@@ -423,7 +423,7 @@ export function AdminSignTrainer() {
           />
         </View>
 
-        <Text style={[styles.label, { color: theme.textSecondary }]}>SIGN WORD OR PHRASE *</Text>
+        <Text style={[styles.label, { color: theme.textSecondary }]}>Sign word or phrase *</Text>
         <TextInput
           value={english}
           onChangeText={handleEnglishChange}
@@ -434,27 +434,27 @@ export function AdminSignTrainer() {
 
         <View style={styles.twoCol}>
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[styles.label, { color: theme.textSecondary }]}>GLOSS</Text>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>Gloss</Text>
             <TextInput
               value={gloss}
               onChangeText={(v) => {
                 setGloss(v);
                 setGlossTouched(true);
               }}
-              placeholder="COFFEE"
+              placeholder="KAPE"
               placeholderTextColor={theme.textSecondary}
               style={inputStyle}
             />
           </View>
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={[styles.label, { color: theme.textSecondary }]}>SLUG ID</Text>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>Slug ID</Text>
             <TextInput
               value={slug}
               onChangeText={(v) => {
                 setSlug(v);
                 setSlugTouched(true);
               }}
-              placeholder="coffee"
+              placeholder="kape"
               autoCapitalize="none"
               placeholderTextColor={theme.textSecondary}
               style={inputStyle}
@@ -462,7 +462,7 @@ export function AdminSignTrainer() {
           </View>
         </View>
 
-        <Text style={[styles.label, { color: theme.textSecondary }]}>CATEGORY</Text>
+        <Text style={[styles.label, { color: theme.textSecondary }]}>Category</Text>
         <View style={styles.chipRow}>
           {CATEGORIES.map((c) => (
             <Chip
@@ -476,7 +476,7 @@ export function AdminSignTrainer() {
         </View>
 
         <Text style={[styles.label, { color: theme.textSecondary }]}>
-          SIGNING INSTRUCTIONS (SHOWN TO LEARNERS)
+          Signing instructions (shown to learners)
         </Text>
         <TextInput
           value={instructions}
@@ -488,7 +488,7 @@ export function AdminSignTrainer() {
         />
 
         <Text style={[styles.label, { color: theme.textSecondary }]}>
-          OPTIONAL TUTORIAL VIDEO LINK (YOUTUBE / MP4 — NOT STORED AS FILE)
+          Optional tutorial video link (YouTube / MP4)
         </Text>
         <TextInput
           value={previewUrl}
@@ -716,7 +716,7 @@ export function AdminSignTrainer() {
         {activeDemo && (
           <View style={{ gap: 6 }}>
             <Text style={[styles.label, { color: theme.textSecondary }]}>
-              SAVED LANDMARK PREVIEW (WHAT LEARNERS SEE — ZERO VIDEO STORED)
+              Saved landmark preview (what learners see)
             </Text>
             <SignDemoPlayer
               demo={activeDemo}
@@ -858,12 +858,12 @@ const styles = StyleSheet.create({
   card: { gap: Spacing.sm },
   heading: { fontSize: 17, fontWeight: '900' },
   sub: { fontSize: 12, lineHeight: 18, marginTop: 2 },
-  label: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginTop: 4 },
+  label: { fontSize: 13, fontWeight: '700', marginTop: 4 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   twoCol: { flexDirection: 'row', gap: Spacing.sm },
   input: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: Radius.md,
     minHeight: 48,
     paddingHorizontal: Spacing.md,
@@ -913,7 +913,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
     paddingVertical: 9,

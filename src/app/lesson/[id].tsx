@@ -130,8 +130,8 @@ export default function LessonScreen() {
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.catKicker, { color: catMeta.color }]}>
-                  {lesson.language.toUpperCase()} · {catMeta.title}
+                <Text style={[styles.catLabel, { color: catMeta.color }]}>
+                  {catMeta.title}
                 </Text>
                 <Text style={[styles.meaning, { color: theme.text }]}>{item.meaning}</Text>
                 {practiced && (
@@ -195,7 +195,6 @@ export default function LessonScreen() {
             )}
 
             <View style={[styles.instrBox, { backgroundColor: theme.muted }]}>
-              <Text style={[styles.instrLabel, { color: theme.textSecondary }]}>HOW TO SIGN</Text>
               <Text style={[styles.instrText, { color: theme.text }]}>
                 {item.instructions || 'Watch the demonstration and copy the handshape.'}
               </Text>
@@ -325,43 +324,42 @@ const styles = StyleSheet.create({
   signCard: { gap: Spacing.lg },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   signTile: {
-    width: 72,
-    height: 72,
+    width: 68,
+    height: 68,
     borderRadius: Radius.lg,
-    borderWidth: 1.5,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 6,
   },
-  signTileText: { fontSize: 34, fontWeight: '900' },
-  catKicker: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-  meaning: { fontSize: 24, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
+  signTileText: { fontSize: 32, fontWeight: '900' },
+  catLabel: { fontSize: 13, fontWeight: '700' },
+  meaning: { fontSize: 23, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
   practicedBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   practicedText: { fontSize: 13, fontWeight: '800' },
-  instrBox: { padding: Spacing.md, borderRadius: Radius.md, gap: 4 },
-  instrLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+  instrBox: { padding: Spacing.md, borderRadius: Radius.md },
   instrText: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
   cameraSection: { gap: Spacing.sm },
   cameraToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 50,
+    minHeight: 48,
     padding: Spacing.md,
-    borderRadius: Radius.lg,
-    borderWidth: 1.5,
+    borderRadius: Radius.md,
+    borderWidth: 1,
   },
-  cameraToggleText: { flex: 1, fontSize: 14, fontWeight: '800' },
+  cameraToggleText: { flex: 1, fontSize: 14, fontWeight: '700' },
   pillRow: { gap: Spacing.sm, paddingVertical: 2 },
   pill: {
-    minHeight: 42,
+    minHeight: 40,
     justifyContent: 'center',
-    paddingHorizontal: 15,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: Radius.pill,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
-  pillText: { fontSize: 13, fontWeight: '800' },
+  pillText: { fontSize: 13, fontWeight: '700' },
   phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
   phraseStepPill: {
     minHeight: 38,
@@ -369,7 +367,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: Radius.pill,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   phraseStepText: { fontSize: 12, fontWeight: '800' },
   navRow: { flexDirection: 'row', gap: Spacing.md },

@@ -19,7 +19,7 @@ import type { SignLanguage, Stats } from '@/lib/types';
 
 const LOGO_SOURCE = require('@/assets/images/logo.png');
 
-export function BrandLogo({ size = 32 }: { size?: number }) {
+export function BrandLogo({ size = 28 }: { size?: number }) {
   return (
     <Image
       source={LOGO_SOURCE}
@@ -38,7 +38,7 @@ const VARIANT_STYLES: Record<ButtonVariant, { bg: string; border: string; text: 
   orange: { bg: Palette.orange, border: Palette.orangeDark, text: '#FFFFFF' },
   red: { bg: Palette.red, border: Palette.redDark, text: '#FFFFFF' },
   purple: { bg: Palette.purple, border: Palette.purpleDark, text: '#FFFFFF' },
-  outline: { bg: 'transparent', border: '#D4D4D4', text: '#1B2933' },
+  outline: { bg: 'transparent', border: '#D4D4D4', text: '#16232C' },
 };
 
 export function ChunkyButton({
@@ -75,20 +75,27 @@ export function ChunkyButton({
         styles.btn,
         compact && styles.btnCompact,
         fullWidth && styles.btnFullWidth,
-        {
-          backgroundColor: isOutline ? theme.card : v.bg,
-          borderColor: isOutline ? theme.border : v.border,
-          borderWidth: isOutline ? 1.5 : 0,
-          borderBottomWidth: pressed ? 2 : 4,
-          transform: [{ translateY: pressed ? 2 : 0 }],
-          opacity: disabled ? 0.48 : 1,
-        },
+        isOutline
+          ? {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+              borderWidth: 1,
+              opacity: disabled ? 0.48 : pressed ? 0.8 : 1,
+            }
+          : {
+              backgroundColor: v.bg,
+              borderColor: v.border,
+              borderWidth: 0,
+              borderBottomWidth: pressed ? 1 : 3,
+              transform: [{ translateY: pressed ? 1 : 0 }],
+              opacity: disabled ? 0.48 : 1,
+            },
         style,
       ]}>
       {icon && (
         <Ionicons
           name={icon}
-          size={compact ? 17 : 20}
+          size={compact ? 17 : 19}
           color={isOutline ? theme.text : v.text}
         />
       )}
@@ -142,7 +149,7 @@ export function Centered({
 export function ProgressBar({
   progress,
   color = Palette.green,
-  height = 10,
+  height = 8,
 }: {
   progress: number;
   color?: string;
@@ -185,9 +192,9 @@ export function Chip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: active ? color : theme.muted,
+          backgroundColor: active ? color : theme.card,
           borderColor: active ? color : theme.border,
-          opacity: pressed ? 0.86 : 1,
+          opacity: pressed ? 0.85 : 1,
           transform: [{ scale: pressed ? 0.98 : 1 }],
         },
       ]}>
@@ -224,29 +231,21 @@ export function TopStatsBar({
       ]}>
       <Centered style={styles.statsBarInner}>
         <View style={styles.brandLeft}>
-          <BrandLogo size={34} />
-          <View
-            style={[
-              styles.langPill,
-              { backgroundColor: theme.muted, borderColor: theme.border },
-            ]}>
-            <Text style={styles.langFlag}>{langInfo.flag}</Text>
-            <Text style={[styles.langCode, { color: theme.text }]}>{langInfo.short}</Text>
-          </View>
+          <BrandLogo size={28} />
+          <Text style={[styles.langCode, { color: theme.text }]}>
+            {langInfo.flag} {langInfo.short}
+          </Text>
         </View>
 
         <View style={styles.statGroup}>
           <View
             style={[
               styles.statPill,
-              {
-                backgroundColor: streak > 0 ? theme.orangeSoft : theme.muted,
-                borderColor: streak > 0 ? 'transparent' : theme.border,
-              },
+              { backgroundColor: streak > 0 ? theme.orangeSoft : theme.muted },
             ]}>
             <Ionicons
               name="flame"
-              size={18}
+              size={16}
               color={streak > 0 ? theme.accentOrange : theme.textSecondary}
             />
             <Text
@@ -257,12 +256,8 @@ export function TopStatsBar({
               {streak}
             </Text>
           </View>
-          <View
-            style={[
-              styles.statPill,
-              { backgroundColor: theme.greenSoft, borderColor: 'transparent' },
-            ]}>
-            <Ionicons name="flash" size={17} color={theme.accentGreen} />
+          <View style={[styles.statPill, { backgroundColor: theme.greenSoft }]}>
+            <Ionicons name="flash" size={15} color={theme.accentGreen} />
             <Text style={[styles.statVal, { color: theme.accentGreen }]}>{stats.xp}</Text>
           </View>
         </View>
@@ -277,10 +272,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
-    minHeight: 50,
-    paddingVertical: 13,
+    minHeight: 48,
+    paddingVertical: 12,
     paddingHorizontal: Spacing.xl,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.md,
   },
   btnCompact: {
     minHeight: 44,
@@ -293,30 +288,29 @@ const styles = StyleSheet.create({
   },
   btnText: {
     fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
+    fontWeight: '700',
+    letterSpacing: 0.1,
     flexShrink: 1,
   },
   btnTextCompact: {
-    fontSize: 13,
-    letterSpacing: 0.25,
+    fontSize: 14,
+    letterSpacing: 0.1,
   },
   card: {
-    borderRadius: Radius.xl,
-    borderWidth: 1.5,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
     padding: Spacing.lg,
   },
   cardLightShadow: Platform.select({
     ios: {
-      shadowColor: '#0E171D',
-      shadowOpacity: 0.05,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 3 },
+      shadowColor: '#0D151B',
+      shadowOpacity: 0.04,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 2 },
     },
-    android: { elevation: 2 },
+    android: { elevation: 1 },
     default: {
-      boxShadow: '0 2px 12px rgba(14, 23, 29, 0.05)',
+      boxShadow: '0 2px 10px rgba(13, 21, 27, 0.04)',
     },
   }) as ViewStyle,
   centered: {
@@ -338,11 +332,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 42,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: Radius.pill,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   chipText: {
     fontSize: 13,
@@ -351,39 +345,28 @@ const styles = StyleSheet.create({
   statsBar: {
     borderBottomWidth: 1,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   statsBarInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 38,
+    minHeight: 32,
   },
   brandLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  langPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-  },
-  langFlag: { fontSize: 15 },
-  langCode: { fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
+  langCode: { fontSize: 14, fontWeight: '800', letterSpacing: 0.3 },
   statGroup: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   statPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
-    borderWidth: 1,
   },
-  statVal: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statVal: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

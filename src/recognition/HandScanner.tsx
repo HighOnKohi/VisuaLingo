@@ -34,6 +34,7 @@ export interface HandScannerProps {
   allowedLabels?: string[] | null;
   customSigns?: CustomSign[];
   paused?: boolean;
+  compactHud?: boolean;
   enableDynamic?: boolean;
   height?: number;
   onPrediction?: (label: string | null, confidence: number, source: 'model' | 'starter') => void;
@@ -64,6 +65,7 @@ function HandScannerInner({
   allowedLabels = null,
   customSigns: customSignsProp,
   paused = false,
+  compactHud = false,
   enableDynamic = true,
   height = 320,
   onPrediction,
@@ -212,6 +214,7 @@ function HandScannerInner({
           customSigns={activeCustomSigns}
           paused={paused}
           suspended={suspended}
+          compactHud={compactHud}
           enableDynamic={enableDynamic}
           onPrediction={onPrediction ? handlePrediction : undefined}
           onMatch={onMatch ? handleMatch : undefined}
@@ -235,6 +238,7 @@ function HandScannerInner({
         customSigns={activeCustomSigns}
         paused={paused}
         suspended={suspended}
+        compactHud={compactHud}
         enableDynamic={enableDynamic}
         onPrediction={onPrediction ? handlePrediction : undefined}
         onMatch={onMatch ? handleMatch : undefined}
@@ -254,35 +258,38 @@ export const HandScanner = React.memo(HandScannerInner);
 const styles = StyleSheet.create({
   wrap: {
     width: '100%',
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     overflow: 'hidden',
     backgroundColor: '#131F24',
   },
   gate: {
     width: '100%',
-    borderRadius: Radius.lg,
-    backgroundColor: '#1B2B32',
+    borderRadius: Radius.xl,
+    backgroundColor: '#142028',
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.xl,
     gap: Spacing.sm,
   },
   gateTitle: {
-    color: '#F1F7FB',
-    fontSize: 16,
+    color: '#F2F7FA',
+    fontSize: 17,
     fontWeight: '800',
   },
   gateBody: {
-    color: '#A6B4BF',
+    color: '#94A8B7',
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
+    maxWidth: 320,
   },
   gateBtn: {
     marginTop: Spacing.sm,
     backgroundColor: Palette.green,
+    minHeight: 46,
+    justifyContent: 'center',
     paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
+    paddingVertical: 11,
     borderRadius: Radius.md,
   },
   gateBtnText: {

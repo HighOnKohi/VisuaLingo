@@ -1,13 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { SignGuideModal } from '@/components/SignGuideModal';
-import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
+import { Chip, ChunkyButton } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
-import { LANGUAGES } from '@/content/curriculum';
-import { getSupportedSignCatalog } from '@/content/sign-demos';
 import { findVocabById } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -17,11 +15,7 @@ import {
   type EngineTelemetryPayload,
   type RecognitionEvent,
 } from '@/recognition/HandScanner';
-import { getDynamicLabels, getDynamicSource, getRecognizer } from '@/recognition/models';
-import {
-  filterStaticLabelsForMode,
-  MODE_CONFIGS,
-} from '@/recognition/modes';
+import { MODE_CONFIGS } from '@/recognition/modes';
 import {
   SignTranslationSession,
   type SessionUpdate,
@@ -40,7 +34,11 @@ function makeEmptyUpdate(mode: TranslatorMode): SessionUpdate {
   };
 }
 
-const MODE_ORDER: TranslatorMode[] = ['word', 'phrase', 'alphabet'];
+const MODE_ORDER: { id: TranslatorMode; label: string }[] = [
+  { id: 'word', label: 'Words' },
+  { id: 'phrase', label: 'Phrases' },
+  { id: 'alphabet', label: 'A–Z' },
+];
 
 export interface SignToEnglishViewProps {
   onPracticeSign?: (label: string) => void;
@@ -48,7 +46,8 @@ export interface SignToEnglishViewProps {
 
 export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
   const theme = useTheme();
-  const { language, customSigns } = useApp();
+  const { height: windowHeight } = useWindowDimensions();
+  const { language } = useApp();
 
   const [recMode, setRecMode] = useState<TranslatorMode>('word');
   const sessionRef = useRef<SignTranslationSession | null>(null);
@@ -63,30 +62,8 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
     inferMs: 0,
   });
   const [paused, setPaused] = useState(false);
-  const [showSupported, setShowSupported] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideInitialId, setGuideInitialId] = useState<string | null>(null);
-
-  const staticRec = useMemo(
-    () => getRecognizer(language, customSigns),
-    [language, customSigns],
-  );
-  const dynSource = useMemo(
-    () => getDynamicSource(language, customSigns),
-    [language, customSigns],
-  );
-  const dynamicLabels = useMemo(
-    () => (recMode === 'alphabet' ? [] : getDynamicLabels(language, customSigns)),
-    [language, recMode, customSigns],
-  );
-  const staticLabels = useMemo(
-    () => filterStaticLabelsForMode(recMode, staticRec.labels).sort(),
-    [recMode, staticRec],
-  );
-  const signCatalog = useMemo(() => {
-    void customSigns;
-    return getSupportedSignCatalog(language, recMode);
-  }, [language, recMode, customSigns]);
 
   const openGuide = (signId: string | null = null) => {
     setGuideInitialId(signId);
@@ -148,45 +125,12 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
     setState(getSession(language, recMode).appendManual(label));
   };
 
-  const modeCfg = MODE_CONFIGS[recMode];
   const isHolding =
     telemetry.state === 'HAND_DETECTED' && telemetry.holdProgress > 0 && telemetry.holdProgress < 1;
 
   const liveVocabName = telemetry.liveLabel
     ? findVocabById(language, telemetry.liveLabel)?.filipino ?? telemetry.liveLabel
     : null;
-
-  const statusColor =
-    state.status === 'uncertain'
-      ? theme.accentOrange
-      : state.status === 'recognized'
-        ? theme.accentGreen
-        : telemetry.isMoving
-          ? theme.accentOrange
-          : isHolding
-            ? theme.accentBlue
-            : theme.textSecondary;
-
-  const liveStatusText = telemetry.isMoving
-    ? 'Collecting sign movement… finish gesture to classify'
-    : telemetry.state === 'COOLDOWN'
-      ? 'Sign recorded — relax hand before next sign'
-      : isHolding && liveVocabName
-        ? `Hold "${liveVocabName}" steady…`
-        : state.statusMessage;
-
-  const translationBadge =
-    state.translation.kind === 'phrase'
-      ? 'Phrase Translation'
-      : state.translation.kind === 'phrase-in-progress'
-        ? 'Building Phrase'
-        : state.translation.kind === 'fingerspell'
-          ? 'Fingerspelling'
-          : state.translation.kind === 'single'
-            ? 'Recognized Sign'
-            : state.translation.kind === 'gloss-sequence'
-              ? 'Sign Sequence'
-              : `${modeCfg.label} Mode`;
 
   const primaryOutput = state.translation.filipino || state.translation.english;
   const secondaryGloss =
@@ -197,335 +141,202 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
       ? state.translation.english
       : null;
 
+  // Determine floating caption overlay content
+  let overlayMain = '';
+  let overlaySub: string | null = null;
+  let overlayAccent = '#F2F7FA';
+
+  if (paused) {
+    overlayMain = 'Camera paused';
+    overlayAccent = '#94A8B7';
+  } else if (isHolding && liveVocabName) {
+    overlayMain = `Hold "${liveVocabName}" steady…`;
+    overlayAccent = '#56C7FF';
+  } else if (telemetry.isMoving) {
+    overlayMain = 'Signing…';
+    overlayAccent = '#FFB647';
+  } else if (state.status === 'uncertain') {
+    overlayMain = 'Not recognized — try again';
+    overlayAccent = '#FFB647';
+  } else if (primaryOutput) {
+    overlayMain = primaryOutput;
+    overlaySub = secondaryGloss;
+    overlayAccent = '#FFFFFF';
+  } else {
+    overlayMain =
+      recMode === 'alphabet'
+        ? 'Hold a letter A–Z'
+        : recMode === 'phrase'
+          ? 'Sign a phrase'
+          : 'Show a sign to translate';
+    overlayAccent = '#CBD7E0';
+  }
+
+  const cameraHeight = Math.min(420, Math.max(320, Math.round(windowHeight * 0.46)));
+
   return (
     <View style={styles.container}>
-      {/* Header + Sign Guide shortcut */}
-      <View style={styles.headerRow}>
-        <View style={{ flex: 1, minWidth: 200 }}>
-          <Text style={[styles.title, { color: theme.text }]}>Sign to Filipino</Text>
-          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            {modeCfg.description}
+      {/* 1. Immersive camera stage with floating translation caption */}
+      <View style={styles.cameraStage}>
+        <HandScanner
+          language={language}
+          mode={recMode}
+          paused={paused || guideOpen}
+          compactHud
+          enableDynamic={recMode !== 'alphabet'}
+          height={cameraHeight}
+          onRecognitionEvent={handleRecognitionEvent}
+          onEngineState={handleEngineState}
+        />
+
+        <View pointerEvents="none" style={styles.floatingCaption}>
+          <Text style={[styles.floatingMain, { color: overlayAccent }]} numberOfLines={2}>
+            {overlayMain}
           </Text>
+          {overlaySub ? (
+            <Text style={styles.floatingSub} numberOfLines={1}>
+              {overlaySub}
+            </Text>
+          ) : null}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => openGuide(null)}
-          style={({ pressed }) => [
-            styles.guideBtn,
-            {
-              borderColor: theme.accentBlue,
-              backgroundColor: theme.blueSoft,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}>
-          <Ionicons name="book-outline" size={16} color={theme.accentBlue} />
-          <Text style={[styles.guideBtnText, { color: theme.accentBlue }]}>
-            Sign Guide ({signCatalog.length})
-          </Text>
-        </Pressable>
       </View>
 
-      {/* Recognition Mode Selector: Words | Phrases | Alphabet + Pause */}
-      <View style={styles.modeRow}>
+      {/* 2. Compact mode switcher + Pause toggle */}
+      <View style={styles.controlStrip}>
         <View style={styles.modeChipsWrap}>
           {MODE_ORDER.map((m) => (
             <Chip
-              key={m}
-              label={MODE_CONFIGS[m].label}
-              active={recMode === m}
-              color={
-                m === 'alphabet' ? Palette.blue : m === 'phrase' ? Palette.purple : Palette.green
-              }
-              onPress={() => handleModeSwitch(m)}
+              key={m.id}
+              label={m.label}
+              active={recMode === m.id}
+              color={Palette.green}
+              onPress={() => handleModeSwitch(m.id)}
             />
           ))}
         </View>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={paused ? 'Resume camera' : 'Pause camera'}
+          hitSlop={6}
           onPress={() => setPaused((p) => !p)}
           style={({ pressed }) => [
             styles.pauseBtn,
             {
               borderColor: paused ? Palette.green : theme.border,
               backgroundColor: paused ? theme.greenSoft : theme.card,
-              opacity: pressed ? 0.85 : 1,
+              opacity: pressed ? 0.8 : 1,
             },
           ]}>
           <Ionicons
             name={paused ? 'play' : 'pause'}
-            size={16}
+            size={18}
             color={paused ? theme.accentGreen : theme.text}
           />
-          <Text style={[styles.pauseText, { color: paused ? theme.accentGreen : theme.text }]}>
-            {paused ? 'Resume' : 'Pause'}
-          </Text>
         </Pressable>
       </View>
 
-      {/* Live 2-hand temporal camera scanner */}
-      <HandScanner
-        language={language}
-        mode={recMode}
-        paused={paused || guideOpen}
-        enableDynamic={recMode !== 'alphabet'}
-        height={330}
-        onRecognitionEvent={handleRecognitionEvent}
-        onEngineState={handleEngineState}
-      />
-
-      {/* Temporal engine status & hold stability bar */}
-      <Card
-        style={[
-          styles.statusCard,
-          state.status === 'uncertain' && {
-            borderColor: Palette.orange,
-            backgroundColor: theme.orangeSoft,
-          },
-          state.status === 'recognized' && {
-            borderColor: Palette.green,
-            backgroundColor: theme.greenSoft,
-          },
-        ]}>
-        <View style={styles.statusHeader}>
-          <View style={styles.statusLeft}>
-            <Ionicons
-              name={
-                state.status === 'uncertain'
-                  ? 'alert-circle'
-                  : state.status === 'recognized'
-                    ? 'checkmark-circle'
-                    : telemetry.isMoving
-                      ? 'pulse'
-                      : telemetry.state === 'COOLDOWN'
-                        ? 'time-outline'
-                        : 'hand-left-outline'
-              }
-              size={19}
-              color={statusColor}
-            />
-            <Text style={[styles.statusText, { color: statusColor }]}>{liveStatusText}</Text>
-          </View>
-          <View style={[styles.handPill, { backgroundColor: theme.muted }]}>
-            <Text style={[styles.handMeta, { color: theme.textSecondary }]}>
-              {telemetry.handCount === 0
-                ? 'No hand'
-                : telemetry.handCount === 1
-                  ? '1 hand'
-                  : '2 hands'}
-            </Text>
-          </View>
-        </View>
-        {isHolding && (
-          <ProgressBar progress={telemetry.holdProgress} color={Palette.blue} height={8} />
-        )}
-        {state.status === 'uncertain' && (
-          <Pressable
-            onPress={() => openGuide(null)}
-            style={styles.uncertainGuideLink}
-            hitSlop={6}>
-            <Ionicons name="help-circle-outline" size={15} color={theme.accentBlue} />
-            <Text style={[styles.uncertainGuideText, { color: theme.accentBlue }]}>
-              Not sure how to sign it? Open Sign Guide ({signCatalog.length} demos) →
-            </Text>
-          </Pressable>
-        )}
-      </Card>
-
-      {/* Filipino Translation Output Card */}
-      <Card style={styles.outputCard}>
-        <View style={styles.outputTop}>
-          <Text style={[styles.outputKicker, { color: theme.accentBlue }]}>{translationBadge}</Text>
+      {/* 3. Clean translation output & history strip */}
+      {(state.tokens.length > 0 || state.status === 'uncertain' || Boolean(state.translation.grammarNote)) && (
+        <View
+          style={[
+            styles.outputStrip,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}>
           {state.tokens.length > 0 && (
-            <View style={styles.outputActions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleUndo}
-                style={({ pressed }) => [
-                  styles.actionPill,
-                  { backgroundColor: theme.blueSoft, opacity: pressed ? 0.8 : 1 },
-                ]}>
-                <Ionicons name="arrow-undo-outline" size={15} color={theme.accentBlue} />
-                <Text style={[styles.actionLinkText, { color: theme.accentBlue }]}>Undo</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleClear}
-                style={({ pressed }) => [
-                  styles.actionPill,
-                  { backgroundColor: theme.redSoft, opacity: pressed ? 0.8 : 1 },
-                ]}>
-                <Ionicons name="trash-outline" size={15} color={theme.accentRed} />
-                <Text style={[styles.actionLinkText, { color: theme.accentRed }]}>Clear</Text>
-              </Pressable>
+            <View style={styles.outputHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.outputText, { color: theme.text }]}>
+                  {primaryOutput}
+                </Text>
+                {secondaryGloss ? (
+                  <Text style={[styles.outputSecondary, { color: theme.textSecondary }]}>
+                    {secondaryGloss}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={styles.outputActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo last sign"
+                  hitSlop={6}
+                  onPress={handleUndo}
+                  style={({ pressed }) => [
+                    styles.iconAction,
+                    { backgroundColor: theme.muted, opacity: pressed ? 0.75 : 1 },
+                  ]}>
+                  <Ionicons name="arrow-undo-outline" size={18} color={theme.text} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear translation"
+                  hitSlop={6}
+                  onPress={handleClear}
+                  style={({ pressed }) => [
+                    styles.iconAction,
+                    { backgroundColor: theme.redSoft, opacity: pressed ? 0.75 : 1 },
+                  ]}>
+                  <Ionicons name="trash-outline" size={18} color={theme.accentRed} />
+                </Pressable>
+              </View>
             </View>
           )}
-        </View>
 
-        <Text
-          style={[
-            styles.translationBig,
-            { color: primaryOutput ? theme.text : theme.textSecondary },
-          ]}>
-          {primaryOutput ||
-            (recMode === 'alphabet'
-              ? 'Hold a letter handshape to fingerspell…'
-              : recMode === 'phrase'
-                ? 'Perform a sign sequence (e.g. MAGANDANG UMAGA)…'
-                : 'Perform a supported FSL vocabulary sign…')}
-        </Text>
-
-        {secondaryGloss && (
-          <Text style={[styles.secondaryGloss, { color: theme.textSecondary }]}>
-            {secondaryGloss}
-          </Text>
-        )}
-
-        {state.translation.grammarNote && (
-          <Text style={[styles.grammarNote, { color: theme.textSecondary }]}>
-            {state.translation.grammarNote}
-          </Text>
-        )}
-
-        {state.translation.nextExpected && state.translation.nextExpected.length > 0 && (
-          <View style={styles.nextRow}>
-            <Text style={[styles.nextLabel, { color: theme.accentPurple }]}>Next sign:</Text>
-            {state.translation.nextExpected.map((g) => (
-              <View key={g} style={[styles.nextBadge, { backgroundColor: theme.purpleSoft }]}>
-                <Text style={[styles.nextBadgeText, { color: theme.accentPurple }]}>{g}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {/* Recognized gloss chips */}
-        {state.tokens.length > 0 && (
-          <View style={styles.tokenRow}>
-            {state.tokens.map((tok, i) => (
-              <View
-                key={`${tok.id}-${tok.at}-${i}`}
-                style={[
-                  styles.tokenChip,
-                  {
-                    backgroundColor: tok.kind === 'dynamic' ? theme.purpleSoft : theme.greenSoft,
-                    borderColor: tok.kind === 'dynamic' ? Palette.purple : Palette.green,
-                  },
-                ]}>
-                <Text style={[styles.tokenGloss, { color: theme.text }]}>{tok.gloss}</Text>
-                <Text style={[styles.tokenConf, { color: theme.textSecondary }]}>
-                  {Math.round(tok.confidence * 100)}%
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </Card>
-
-      {/* Supported vocabulary & model status for active mode */}
-      <Card style={styles.supportedCard}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowSupported((s) => !s)}
-          style={styles.supportedHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              Active {LANGUAGES[language].short} {modeCfg.label} Signs
+          {state.translation.nextExpected && state.translation.nextExpected.length > 0 && (
+            <Text style={[styles.nextHint, { color: theme.accentGreen }]}>
+              Next: {state.translation.nextExpected.join(' / ')}
             </Text>
-            <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-              {staticLabels.length} static ({staticRec.source}) · {dynamicLabels.length} dynamic (
-              {recMode === 'alphabet'
-                ? 'disabled in Alphabet mode'
-                : dynSource === 'none'
-                  ? 'train FSL model'
-                  : dynSource}
-              )
-            </Text>
-          </View>
-          <View style={[styles.chevronWrap, { backgroundColor: theme.muted }]}>
-            <Ionicons
-              name={showSupported ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color={theme.text}
-            />
-          </View>
-        </Pressable>
+          )}
 
-        {showSupported && (
-          <View style={styles.supportedBody}>
-            {signCatalog.filter((s) => s.motion === 'dynamic').length > 0 && (
-              <View style={styles.groupBlock}>
-                <Text style={[styles.groupLabel, { color: theme.accentPurple }]}>
-                  Dynamic signs ({dynSource === 'model' ? 'trained AI model' : 'starter motion'})
-                </Text>
-                <View style={styles.chipWrap}>
-                  {signCatalog
-                    .filter((s) => s.motion === 'dynamic')
-                    .map((item) => (
-                      <Chip
-                        key={item.id}
-                        label={`${item.filipino}${item.hands === 2 ? ' (2H)' : ''}`}
-                        active={false}
-                        color={Palette.purple}
-                        onPress={() => openGuide(item.id)}
-                      />
-                    ))}
-                </View>
-              </View>
-            )}
-
-            {signCatalog.filter((s) => s.motion === 'static').length > 0 && (
-              <View style={styles.groupBlock}>
-                <Text style={[styles.groupLabel, { color: theme.accentGreen }]}>
-                  Static {recMode === 'alphabet' ? 'letters' : 'word signs'} ({staticRec.source})
-                </Text>
-                <View style={styles.chipWrap}>
-                  {signCatalog
-                    .filter((s) => s.motion === 'static')
-                    .map((item) => (
-                      <Chip
-                        key={item.id}
-                        label={recMode === 'alphabet' ? item.id : item.filipino}
-                        active={false}
-                        color={Palette.green}
-                        onPress={() => openGuide(item.id)}
-                      />
-                    ))}
-                </View>
-              </View>
-            )}
-
-            <Text style={[styles.tapTip, { color: theme.textSecondary }]}>
-              Tap any sign above to see its animated hand demo, gloss, and instructions. Mode isolation ensures{' '}
-              {recMode === 'alphabet'
-                ? 'words/phrases never interrupt fingerspelling'
-                : 'stray alphabet letters never override words or phrases'}
-              .
-            </Text>
-
-            {dynSource === 'none' && recMode !== 'alphabet' && (
-              <View style={[styles.fslNotice, { backgroundColor: theme.muted }]}>
-                <Ionicons name="information-circle-outline" size={18} color={theme.accentBlue} />
-                <Text style={[styles.fslNoticeText, { color: theme.textSecondary }]}>
-                  Train or update the FSL dynamic model from FSL-105 or webcam clips with{' '}
-                  <Text style={{ fontWeight: '700', color: theme.text }}>
-                    ml/train_sequences.py --language fsl --group-by-source --install
+          {state.tokens.length > 1 && (
+            <View style={styles.glossRow}>
+              {state.tokens.map((tok, i) => (
+                <View
+                  key={`${tok.id}-${tok.at}-${i}`}
+                  style={[styles.glossPill, { backgroundColor: theme.muted }]}>
+                  <Text style={[styles.glossText, { color: theme.textSecondary }]}>
+                    {tok.gloss}
                   </Text>
-                  .
-                </Text>
-              </View>
-            )}
+                </View>
+              ))}
+            </View>
+          )}
 
-            {state.tokens.length > 0 && (
-              <ChunkyButton
-                title="Clear Translation"
-                variant="outline"
-                compact
-                icon="refresh"
-                onPress={handleClear}
-              />
-            )}
-          </View>
-        )}
-      </Card>
+          {state.translation.grammarNote && (
+            <Text style={[styles.grammarNote, { color: theme.textSecondary }]}>
+              {state.translation.grammarNote}
+            </Text>
+          )}
+
+          {state.status === 'uncertain' && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openGuide(null)}
+              hitSlop={6}
+              style={styles.guideHintRow}>
+              <Text style={[styles.guideHintText, { color: theme.accentGreen }]}>
+                Unsure how to sign it? Open sign guide →
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {/* Quiet subtitle for active mode if nothing decoded yet */}
+      {state.tokens.length === 0 && state.status !== 'uncertain' && (
+        <Text style={[styles.modeHint, { color: theme.textSecondary }]}>
+          {MODE_CONFIGS[recMode].description}
+        </Text>
+      )}
+
+      {/* 4. Bottom Sign guide button */}
+      <ChunkyButton
+        title="Sign guide"
+        variant="outline"
+        compact
+        icon="book-outline"
+        fullWidth
+        onPress={() => openGuide(null)}
+      />
 
       <SignGuideModal
         visible={guideOpen}
@@ -542,134 +353,88 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
 
 const styles = StyleSheet.create({
   container: { gap: Spacing.md },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
+  cameraStage: {
+    position: 'relative',
+    borderRadius: Radius.xl,
+    overflow: 'hidden',
   },
-  guideBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 44,
-    borderWidth: 1.5,
-    borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.md + 2,
+  floatingCaption: {
+    position: 'absolute',
+    bottom: 22,
+    left: 12,
+    right: 12,
+    backgroundColor: 'rgba(13, 21, 27, 0.84)',
+    borderRadius: Radius.lg,
+    paddingHorizontal: 14,
     paddingVertical: 10,
+    alignItems: 'center',
+    gap: 2,
   },
-  guideBtnText: { fontSize: 13, fontWeight: '800' },
-  uncertainGuideLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
-  uncertainGuideText: { fontSize: 13, fontWeight: '800', flex: 1 },
-  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.3 },
-  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 3 },
-  modeRow: {
+  floatingMain: {
+    fontSize: 18,
+    fontWeight: '800',
+    textAlign: 'center',
+    lineHeight: 23,
+  },
+  floatingSub: {
+    color: '#A9BAC6',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  controlStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   modeChipsWrap: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: Spacing.sm,
+    gap: Spacing.xs + 2,
   },
   pauseBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 42,
-    borderWidth: 1.5,
-    borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.md + 2,
-    paddingVertical: 9,
-  },
-  pauseText: { fontSize: 13, fontWeight: '800' },
-  statusCard: { gap: Spacing.sm, paddingVertical: Spacing.md },
-  statusHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  statusLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flex: 1 },
-  statusText: { fontSize: 14, fontWeight: '800', flex: 1, lineHeight: 20 },
-  handPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-  },
-  handMeta: { fontSize: 12, fontWeight: '700' },
-  outputCard: { gap: Spacing.sm },
-  outputTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  outputKicker: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.7 },
-  outputActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  actionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 38,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radius.pill,
-  },
-  actionLinkText: { fontSize: 13, fontWeight: '800' },
-  translationBig: { fontSize: 25, fontWeight: '900', lineHeight: 32, letterSpacing: -0.3 },
-  secondaryGloss: { fontSize: 14, fontWeight: '600', marginTop: -2 },
-  grammarNote: { fontSize: 13, lineHeight: 20 },
-  nextRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  nextLabel: { fontSize: 12, fontWeight: '800' },
-  nextBadge: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  nextBadgeText: { fontSize: 12, fontWeight: '800' },
-  tokenRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2, marginTop: Spacing.xs },
-  tokenChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-    borderRadius: Radius.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-  },
-  tokenGloss: { fontSize: 12, fontWeight: '800' },
-  tokenConf: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  supportedCard: { gap: Spacing.sm },
-  supportedHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 44 },
-  chevronWrap: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 40,
+    borderWidth: 1,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
-  sectionSub: { fontSize: 12, marginTop: 2 },
-  supportedBody: { gap: Spacing.md, marginTop: Spacing.xs },
-  groupBlock: { gap: Spacing.sm },
-  groupLabel: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  tapTip: { fontSize: 13, lineHeight: 19 },
-  fslNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
+  outputStrip: {
+    borderWidth: 1,
+    borderRadius: Radius.lg,
     padding: Spacing.md,
-    borderRadius: Radius.md,
+    gap: Spacing.sm,
   },
-  fslNoticeText: { flex: 1, fontSize: 12, lineHeight: 18 },
+  outputHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  outputText: { fontSize: 20, fontWeight: '800', lineHeight: 26 },
+  outputSecondary: { fontSize: 13, fontWeight: '600', marginTop: 2 },
+  outputActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  iconAction: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nextHint: { fontSize: 13, fontWeight: '700' },
+  glossRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
+  glossPill: {
+    borderRadius: Radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  glossText: { fontSize: 12, fontWeight: '700' },
+  grammarNote: { fontSize: 13, lineHeight: 19 },
+  guideHintRow: { minHeight: 36, justifyContent: 'center' },
+  guideHintText: { fontSize: 13, fontWeight: '700' },
+  modeHint: { fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
 });

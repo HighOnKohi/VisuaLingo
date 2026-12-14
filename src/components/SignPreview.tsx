@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 3,
     borderRadius: Radius.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     gap: 4,
   },
   toggleBtn: {
@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   },
   videoCard: {
     borderRadius: Radius.lg,
-    borderWidth: 2,
+    borderWidth: 1,
     gap: Spacing.sm,
   },
   videoHeader: {

@@ -244,20 +244,17 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
           padding: compact ? Spacing.sm : Spacing.md,
         },
       ]}>
-      {/* Top badges */}
+      {/* Top metadata */}
       <View style={styles.topRow}>
-        <View style={styles.badgeRow}>
-          <View style={styles.badge}>
-            <Ionicons
-              name={demo.hands === 2 ? 'people-outline' : 'hand-left-outline'}
-              size={12}
-              color="#FFFFFF"
-            />
-            <Text style={styles.badgeText}>{demo.hands === 2 ? '2 hands' : '1 hand'}</Text>
-          </View>
-          <View style={[styles.badge, { backgroundColor: isDynamic ? 'rgba(206,130,255,0.28)' : 'rgba(88,204,2,0.28)' }]}>
-            <Text style={styles.badgeText}>{isDynamic ? 'Motion demo' : 'Hold shape'}</Text>
-          </View>
+        <View style={styles.badge}>
+          <Ionicons
+            name={demo.hands === 2 ? 'people-outline' : 'hand-left-outline'}
+            size={12}
+            color="#FFFFFF"
+          />
+          <Text style={styles.badgeText}>
+            {demo.hands === 2 ? '2 hands' : '1 hand'} · {isDynamic ? 'Motion' : 'Hold'}
+          </Text>
         </View>
         {title && (
           <Text style={styles.titleText} numberOfLines={1}>
@@ -306,13 +303,13 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
           </View>
           <View style={styles.btnRow}>
             <Pressable onPress={() => setPlaying((p) => !p)} style={styles.ctrlBtn}>
-              <Ionicons name={playing ? 'pause' : 'play'} size={13} color="#FFFFFF" />
+              <Ionicons name={playing ? 'pause' : 'play'} size={14} color="#FFFFFF" />
               <Text style={styles.ctrlText}>{playing ? 'Pause' : 'Play'}</Text>
             </Pressable>
             <Pressable
               onPress={() => setSlowMo((s) => !s)}
               style={[styles.ctrlBtn, slowMo && { backgroundColor: Palette.blue }]}>
-              <Ionicons name="speedometer-outline" size={13} color="#FFFFFF" />
+              <Ionicons name="speedometer-outline" size={14} color="#FFFFFF" />
               <Text style={styles.ctrlText}>{slowMo ? '0.5× Slow' : '1× Speed'}</Text>
             </Pressable>
             <View style={{ flex: 1 }} />
@@ -323,11 +320,6 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
           </View>
         </View>
       )}
-
-      {/* Attribution */}
-      <Text style={styles.sourceText}>
-        Landmark demo from {demo.source} · Instructor view (face-to-face)
-      </Text>
     </View>
   );
 }
@@ -337,7 +329,7 @@ export const SignDemoPlayer = React.memo(SignDemoPlayerInner);
 const styles = StyleSheet.create({
   wrapper: {
     borderRadius: Radius.lg,
-    borderWidth: 2,
+    borderWidth: 1,
     alignItems: 'center',
     gap: Spacing.sm,
   },
@@ -349,18 +341,17 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     flexWrap: 'wrap',
   },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: 'rgba(255,255,255,0.14)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  badgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  titleText: { color: '#DCE8F0', fontSize: 12, fontWeight: '700' },
+  badgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  titleText: { color: '#DCE8F0', fontSize: 12, fontWeight: '700', flexShrink: 1 },
   stage: {
     position: 'relative',
     backgroundColor: '#0D171E',
@@ -406,13 +397,14 @@ const styles = StyleSheet.create({
   ctrlBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 36,
     backgroundColor: 'rgba(255,255,255,0.14)',
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: Radius.pill,
   },
-  ctrlText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  ctrlText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   legendText: { color: '#9BB0BE', fontSize: 11, fontWeight: '700' },
-  sourceText: { color: '#869BA9', fontSize: 10, textAlign: 'center' },
 });
