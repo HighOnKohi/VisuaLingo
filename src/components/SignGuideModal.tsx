@@ -125,7 +125,7 @@ function SignGuideModalContent({
       <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
         {/* Top bar */}
         <View style={[styles.topBar, { borderBottomColor: theme.border, backgroundColor: theme.background }]}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.topTitle, { color: theme.text }]}>
               {LANGUAGES[language].flag} {modeCfg.label} sign guide
             </Text>
@@ -155,7 +155,7 @@ function SignGuideModalContent({
             {selectedSign && (
               <Card style={styles.detailCard}>
                 <View style={styles.detailHeader}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.pillRow}>
                       <View
                         style={[
@@ -234,7 +234,7 @@ function SignGuideModalContent({
                           onPracticeSign(selectedSign.id);
                           onClose();
                         }}
-                        style={{ flex: 1 }}
+                        style={{ flexGrow: 1, flexBasis: 120 }}
                       />
                     )}
                     {onTestDecode && (
@@ -247,7 +247,7 @@ function SignGuideModalContent({
                           onTestDecode(selectedSign.id);
                           onClose();
                         }}
-                        style={{ flex: 1 }}
+                        style={{ flexGrow: 1, flexBasis: 120 }}
                       />
                     )}
                   </View>
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   detailTitle: { fontSize: 23, fontWeight: '900', letterSpacing: -0.3 },
   detailGloss: { fontSize: 13, fontWeight: '600', marginTop: 2 },
   tipText: { fontSize: 14, lineHeight: 20 },
-  detailActions: { flexDirection: 'row', gap: Spacing.sm },
+  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   filterBlock: { gap: Spacing.sm },
   searchInput: {
     borderWidth: 1,

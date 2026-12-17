@@ -448,7 +448,7 @@ export function AdminAccountManager() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
-  flexOne: { flex: 1 },
+  flexOne: { flex: 1, minWidth: 0 },
   stackGap: { gap: Spacing.md },
   stackGapSm: { gap: Spacing.sm },
   noteBar: {
@@ -464,7 +464,9 @@ const styles = StyleSheet.create({
   noteText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
   listCard: { gap: Spacing.md },
   rowBetween: {
+    width: '100%',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,

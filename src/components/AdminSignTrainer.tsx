@@ -1199,7 +1199,7 @@ export function AdminSignTrainer({
                 icon="cloud-upload-outline"
                 disabled={busy || takes.length === 0}
                 onPress={handleSave}
-                style={styles.flexOne}
+                style={{ flexGrow: 1, flexBasis: 170 }}
               />
               {takes.length > 0 && (
                 <ChunkyButton
@@ -1218,12 +1218,13 @@ export function AdminSignTrainer({
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
-  flexOne: { flex: 1 },
+  flexOne: { flex: 1, minWidth: 0 },
   stackGap: { gap: Spacing.md },
   card: { gap: Spacing.md },
   heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
   sub: { fontSize: 12, lineHeight: 18, marginTop: 2, fontVariant: ['tabular-nums'] },
   rowBetween: {
+    width: '100%',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -1235,6 +1236,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
+    maxWidth: '100%',
+    flexShrink: 1,
+    minWidth: 0,
   },
   toolbarRowWide: {
     flexDirection: 'row',
@@ -1243,6 +1247,7 @@ const styles = StyleSheet.create({
   },
   stepperBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
@@ -1327,7 +1332,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     minHeight: 46,
   },
-  saveRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  saveRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm },
   itemRowWrap: {
     paddingTop: Spacing.md,
     borderTopWidth: 1,

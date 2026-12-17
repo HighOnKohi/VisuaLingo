@@ -326,7 +326,7 @@ export function AdminActionFooter({
         compact
         disabled={disabled}
         onPress={onCancel}
-        style={{ flex: 1 }}
+        style={{ flexGrow: 1, flexBasis: 110 }}
       />
       <ChunkyButton
         title={saveLabel}
@@ -335,7 +335,7 @@ export function AdminActionFooter({
         icon={saveIcon}
         disabled={disabled}
         onPress={onSave}
-        style={{ flex: 1.4 }}
+        style={{ flexGrow: 1.4, flexBasis: 140 }}
       />
     </View>
   );
@@ -376,6 +376,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     fontWeight: '600',
     paddingVertical: 8,
@@ -407,6 +408,8 @@ const styles = StyleSheet.create({
   },
   segBtn: {
     flexGrow: 1,
+    minWidth: 0,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -421,6 +424,7 @@ const styles = StyleSheet.create({
   segText: {
     fontSize: 12.5,
     fontWeight: '700',
+    flexShrink: 1,
   },
   segCount: {
     fontSize: 11,
@@ -477,7 +481,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm + 4,
     borderBottomWidth: 1,
   },
-  sheetHeaderCopy: { flex: 1, gap: 2 },
+  sheetHeaderCopy: { flex: 1, minWidth: 0, gap: 2 },
   sheetTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -515,6 +519,7 @@ const styles = StyleSheet.create({
   },
   footerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.sm,
     marginTop: 2,

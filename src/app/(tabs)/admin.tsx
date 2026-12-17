@@ -2701,7 +2701,7 @@ export default function AdminScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  flexOne: { flex: 1 },
+  flexOne: { flex: 1, minWidth: 0 },
   stackGap: { gap: Spacing.md },
   topBar: {
     borderBottomWidth: 1,
@@ -2729,6 +2729,7 @@ const styles = StyleSheet.create({
   backBtnText: { fontSize: 13.5, fontWeight: '700' },
   topBarCenter: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
   },
   topBarTitle: {
@@ -2741,7 +2742,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   topBarRight: {
-    minWidth: 74,
+    flexShrink: 0,
     alignItems: 'flex-end',
   },
   mobileNavWrap: {
@@ -2861,6 +2862,7 @@ const styles = StyleSheet.create({
   heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
   subText: { fontSize: 12, marginTop: 2 },
   rowBetween: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2872,6 +2874,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
+    maxWidth: '100%',
+    flexShrink: 1,
+    minWidth: 0,
   },
   toolbarRowWide: {
     flexDirection: 'row',

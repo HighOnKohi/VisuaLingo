@@ -662,11 +662,12 @@ export function AdminBuiltInSigns({
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
-  flexOne: { flex: 1 },
+  flexOne: { flex: 1, minWidth: 0 },
   stackGap: { gap: Spacing.md },
   twoCol: { flexDirection: 'row', gap: Spacing.sm },
   listCard: { gap: Spacing.md },
   rowBetween: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -678,6 +679,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
+    maxWidth: '100%',
+    flexShrink: 1,
+    minWidth: 0,
   },
   heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
   sub: { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },

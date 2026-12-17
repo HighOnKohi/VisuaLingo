@@ -8,7 +8,7 @@ import { useTheme } from '@/hooks/use-theme';
 export default function TabsLayout() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, 10);
+  const bottomPad = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -23,14 +23,20 @@ export default function TabsLayout() {
           backgroundColor: theme.card,
           borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: 56 + bottomPad,
+          height: 64 + bottomPad,
           paddingBottom: bottomPad,
           paddingTop: 6,
+        },
+        tabBarItemStyle: {
+          paddingVertical: 2,
+          justifyContent: 'center',
         },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
-          marginTop: 2,
+          lineHeight: 14,
+          marginTop: 1,
+          marginBottom: 0,
         },
       }}>
       <Tabs.Screen

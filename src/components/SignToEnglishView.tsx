@@ -275,7 +275,7 @@ export function SignToEnglishView({ onPracticeSign }: SignToEnglishViewProps) {
           ]}>
           {state.tokens.length > 0 && (
             <View style={styles.outputHeader}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.outputText, { color: theme.text }]}>
                   {primaryOutput}
                 </Text>
@@ -396,14 +396,18 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
   actionBtns: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.sm,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   outputStrip: {
     borderWidth: 1,

@@ -298,7 +298,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                   setAutoPlay(false);
                   setStepIndex((i) => Math.max(0, i - 1));
                 }}
-                style={{ flex: 1 }}
+                style={{ flexGrow: 1, flexBasis: 88 }}
               />
             )}
             <ChunkyButton
@@ -316,7 +316,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                 if (autoPlay) setAutoPlay(false);
                 else handleReplay();
               }}
-              style={{ flex: 1.3 }}
+              style={{ flexGrow: 1.3, flexBasis: 112 }}
             />
             {result.steps.length > 1 && (
               <ChunkyButton
@@ -329,7 +329,7 @@ export function EnglishToSignView({ onPracticeSign }: EnglishToSignViewProps) {
                   setAutoPlay(false);
                   setStepIndex((i) => Math.min(result.steps.length - 1, i + 1));
                 }}
-                style={{ flex: 1 }}
+                style={{ flexGrow: 1, flexBasis: 88 }}
               />
             )}
           </View>
@@ -429,7 +429,7 @@ const styles = StyleSheet.create({
   instructions: { fontSize: 14, lineHeight: 21, marginTop: 4 },
   grammarText: { fontSize: 13, lineHeight: 19, marginTop: 4 },
   adminLink: { fontSize: 13, fontWeight: '700', marginTop: 6 },
-  controlsRow: { flexDirection: 'row', gap: Spacing.sm },
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   unsupportedCard: { gap: Spacing.sm },
   unsupportedHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   unsupportedTitle: { fontSize: 16, fontWeight: '800', flex: 1 },

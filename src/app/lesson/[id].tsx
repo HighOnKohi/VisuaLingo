@@ -149,7 +149,7 @@ export default function LessonScreen() {
                   {item.sign_label.length <= 3 ? item.sign_label : item.meaning[0]}
                 </Text>
               </View>
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <Text style={[styles.catLabel, { color: catAccent.color }]}>
                   {catMeta.title}
                 </Text>
@@ -294,7 +294,7 @@ export default function LessonScreen() {
                 title="Previous"
                 variant="outline"
                 onPress={() => go(safeIndex - 1)}
-                style={{ flex: 1 }}
+                style={{ flexGrow: 1, flexBasis: 110 }}
               />
             ) : null}
 
@@ -306,7 +306,7 @@ export default function LessonScreen() {
                 onPress={() =>
                   router.replace({ pathname: '/quiz/[id]', params: { id: lesson.id } })
                 }
-                style={{ flex: 2 }}
+                style={{ flexGrow: 2, flexBasis: 160 }}
               />
             ) : (
               <ChunkyButton
@@ -314,7 +314,7 @@ export default function LessonScreen() {
                 variant="green"
                 icon="arrow-forward"
                 onPress={() => go(safeIndex + 1)}
-                style={{ flex: 2 }}
+                style={{ flexGrow: 2, flexBasis: 160 }}
               />
             )}
           </View>
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   phraseStepText: { fontSize: 12, fontWeight: '700' },
-  navRow: { flexDirection: 'row', gap: Spacing.md },
+  navRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   skipQuiz: { alignItems: 'center', minHeight: 42, justifyContent: 'center' },
   skipQuizText: { fontSize: 13.5, fontWeight: '600' },
 });

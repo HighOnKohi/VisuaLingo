@@ -186,6 +186,7 @@ const styles = StyleSheet.create({
   },
   toggleBtn: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

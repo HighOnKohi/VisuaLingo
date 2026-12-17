@@ -244,7 +244,7 @@ export default function PracticeScreen() {
           {mode === 'practice' && (
             <>
               <View style={styles.headerRow}>
-                <View>
+                <View style={styles.headerCopy}>
                   <Text style={[styles.title, { color: theme.text }]}>Practice Workspace</Text>
                   <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
                     Train individual FSL signs or test recognition modes freely.
@@ -315,7 +315,7 @@ export default function PracticeScreen() {
               ) : (
                 <Card style={styles.readoutStrip}>
                   <View style={styles.readoutTop}>
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={[styles.readoutLabel, { color: theme.textSecondary }]}>
                         {effectiveTarget ? 'Target sign' : 'Live recognition'}
                       </Text>
@@ -463,23 +463,29 @@ const styles = StyleSheet.create({
   },
   modeTab: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     minHeight: 40,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.xs + 2,
     paddingVertical: 8,
     borderRadius: Radius.sm + 1,
     borderWidth: 1,
     borderColor: 'transparent',
   },
-  modeTabText: { fontSize: 13.5, fontWeight: '700' },
+  modeTabText: { fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 180,
   },
   title: { fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
   subtitle: { fontSize: 12.5, lineHeight: 18, marginTop: 2 },
@@ -489,6 +495,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     minHeight: 38,
+    maxWidth: '100%',
+    flexShrink: 0,
     borderWidth: 1,
     borderRadius: Radius.pill,
     paddingHorizontal: 13,
@@ -503,6 +511,7 @@ const styles = StyleSheet.create({
   readoutStrip: { gap: Spacing.sm, padding: Spacing.md + 2 },
   readoutTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,

@@ -108,7 +108,7 @@ export default function SettingsScreen() {
                     {(profile?.display_name || session.user.email || 'U')[0].toUpperCase()}
                   </Text>
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.userName, { color: theme.text }]}>
                     {profile?.display_name || 'Learner'}
                   </Text>
@@ -136,7 +136,7 @@ export default function SettingsScreen() {
             <Card style={styles.card}>
               <View style={styles.brandHeader}>
                 <BrandLogo size={42} />
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.userName, { color: theme.text }]}>VisuaLingo</Text>
                   <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
                     {supabaseEnabled
@@ -162,7 +162,7 @@ export default function SettingsScreen() {
           <Card style={styles.card}>
             <View style={styles.langRow}>
               <Text style={styles.langFlag}>{langInfo.flag}</Text>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.rowTitle, { color: theme.text }]}>Active Language</Text>
                 <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
                   {langInfo.name} ({langInfo.short})
@@ -191,7 +191,7 @@ export default function SettingsScreen() {
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
             <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.rowTitle, { color: theme.text }]}>Camera in Quizzes</Text>
                 <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
                   Include live sign-it camera challenges during assessments
@@ -221,7 +221,7 @@ export default function SettingsScreen() {
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
             <View style={styles.switchRow}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.rowTitle, { color: theme.text }]}>Performance Monitor</Text>
                 <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
                   Show developer FPS, latency, buffer, and dropped-frame stats on Camera screens

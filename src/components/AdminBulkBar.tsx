@@ -121,7 +121,7 @@ export function AdminBulkBar({
             icon="eye-outline"
             disabled={busy}
             onPress={onBulkEnable}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1, flexBasis: 130 }}
           />
           <ChunkyButton
             title={busy ? 'Updating…' : `${disableLabel} (${selectedCount})`}
@@ -130,7 +130,7 @@ export function AdminBulkBar({
             icon="eye-off-outline"
             disabled={busy}
             onPress={onBulkDisable}
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1, flexBasis: 130 }}
           />
         </View>
       )}
@@ -169,9 +169,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     minHeight: 40,
+    maxWidth: '100%',
+    flexShrink: 1,
     borderWidth: 1,
     borderRadius: Radius.md,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
   triggerText: {
@@ -198,6 +200,7 @@ const styles = StyleSheet.create({
   },
   barLinks: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.sm,
   },
@@ -214,6 +217,7 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.sm,
   },
   checkboxBtn: {
