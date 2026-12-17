@@ -35,6 +35,8 @@ export interface Prediction {
   confidence: number;
   /** Labels considered a match (heuristic may return several equivalent shapes, e.g. "V" and "2"). */
   matches: string[];
+  /** Probability gap between top-1 and top-2 allowed classes (in [0..1]). */
+  margin?: number;
 }
 
 export function landmarksV1(points: Landmark[], handedness: string): number[] {
@@ -179,18 +181,27 @@ export function createRecognizer(model: unknown): Recognizer {
           const probs = mlpForward(model, features);
           let total = 0;
           let best = -1;
+          let secondBest = -1;
           for (let k = 0; k < probs.length; k++) {
             if (allowSet && !allowSet.has(labels[k])) continue;
             total += probs[k];
-            if (best < 0 || probs[k] > probs[best]) best = k;
+            if (best < 0 || probs[k] > probs[best]) {
+              secondBest = best;
+              best = k;
+            } else if (secondBest < 0 || probs[k] > probs[secondBest]) {
+              secondBest = k;
+            }
           }
           if (best >= 0) {
-            // Confidence is relative within the allowed set, but damped by the absolute probability
-            // so that random hand poses don't look confident when the allowed set is small.
-            const confidence = Math.sqrt((probs[best] / (total || 1)) * probs[best]);
+            // Confidence is relative within the allowed set, damped by absolute probability and
+            // narrow top-1/top-2 margins so confusable handshapes (e.g. M/N/S/T) do not flicker.
+            const rawConfidence = Math.sqrt((probs[best] / (total || 1)) * probs[best]);
+            const margin =
+              secondBest >= 0 ? Math.max(0, probs[best] - probs[secondBest]) / (total || 1) : 1;
+            const confidence = margin < 0.08 ? rawConfidence * 0.85 : rawConfidence;
             const label = confidence >= 0.5 ? labels[best] : null;
             if (label) {
-              return { label, confidence, matches: [label] };
+              return { label, confidence, matches: [label], margin };
             }
           }
         }

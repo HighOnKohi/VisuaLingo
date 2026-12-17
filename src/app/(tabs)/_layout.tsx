@@ -17,10 +17,10 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         lazy: true,
-        tabBarActiveTintColor: theme.accentGreen,
+        tabBarActiveTintColor: theme.tint,
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: {
-          backgroundColor: theme.background,
+          backgroundColor: theme.card,
           borderTopColor: theme.border,
           borderTopWidth: 1,
           height: 56 + bottomPad,
@@ -29,7 +29,7 @@ export default function TabsLayout() {
         },
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '800',
+          fontWeight: '700',
           marginTop: 2,
         },
       }}>
@@ -38,7 +38,7 @@ export default function TabsLayout() {
         options={{
           title: 'Learn',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'school' : 'school-outline'} size={24} color={String(color)} />
+            <Ionicons name={focused ? 'book' : 'book-outline'} size={22} color={String(color)} />
           ),
         }}
       />
@@ -47,7 +47,11 @@ export default function TabsLayout() {
         options={{
           title: 'Camera',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'hand-left' : 'hand-left-outline'} size={24} color={String(color)} />
+            <Ionicons
+              name={focused ? 'videocam' : 'videocam-outline'}
+              size={22}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -56,7 +60,11 @@ export default function TabsLayout() {
         options={{
           title: 'Resources',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'library' : 'library-outline'} size={24} color={String(color)} />
+            <Ionicons
+              name={focused ? 'folder-open' : 'folder-open-outline'}
+              size={22}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -65,7 +73,11 @@ export default function TabsLayout() {
         options={{
           title: 'Progress',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'flame' : 'flame-outline'} size={24} color={String(color)} />
+            <Ionicons
+              name={focused ? 'stats-chart' : 'stats-chart-outline'}
+              size={22}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -74,7 +86,11 @@ export default function TabsLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person-circle' : 'person-circle-outline'} size={24} color={String(color)} />
+            <Ionicons
+              name={focused ? 'person-circle' : 'person-circle-outline'}
+              size={22}
+              color={String(color)}
+            />
           ),
         }}
       />

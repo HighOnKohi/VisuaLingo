@@ -397,6 +397,129 @@ check('10. Repeated sign duplicate prevention & bundled FSL models', () => {
   return `held 2.6s -> 1 emission; fsl.json=${staticRec.labels.size} labels, fsl-seq.json=${seqRec.labels.size} labels`;
 });
 
+// 11. Mixed Mode (default) arbitrates static & dynamic seamlessly without letter leakage
+check('11. Mixed Mode arbitration (static hold + dynamic hello, 0 stray letters)', () => {
+  const mixedSeq: SimFrame[] = [
+    ...Array.from({ length: 34 }, (_, k) => ({
+      t: k * 33,
+      hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }],
+    })),
+    ...Array.from({ length: 95 }, (_, k) => {
+      let wx = 0.5;
+      if (k >= 25 && k < 55) wx = 0.5 + 0.18 * Math.sin(((k - 25) / 30) * Math.PI * 2);
+      return {
+        t: (34 + k) * 33,
+        hands: [{ landmarks: makeHand(wx, 0.5, 0.12, 'open'), handedness: 'Right' }],
+      };
+    }),
+  ];
+  const res = runScenario('mixed', mixedSeq);
+  assert.equal(res.tokens.includes('L'), true);
+  assert.equal(res.tokens.includes('hello'), true);
+  assert.equal(res.tokens.includes('A'), false);
+  return `tokens=${JSON.stringify(res.tokens)} (clean static->dynamic handoff)`;
+});
+
+// 12. Static Mode recognizes held pose even with gentle translation & ignores dynamic waving
+check('12. Static Mode (steady shape translation OK, waves ignored)', () => {
+  const gentleShift: SimFrame[] = Array.from({ length: 45 }, (_, k) => ({
+    t: k * 33,
+    hands: [{ landmarks: makeHand(0.42 + k * 0.0025, 0.5, 0.12, 'L'), handedness: 'Right' }],
+  }));
+  const rStatic = runScenario('static', gentleShift);
+  assert.deepEqual(rStatic.tokens, ['L']);
+
+  const wave: SimFrame[] = Array.from({ length: 95 }, (_, k) => {
+    const wx = k >= 20 && k < 55 ? 0.5 + 0.18 * Math.sin(((k - 20) / 35) * Math.PI * 2) : 0.5;
+    return { t: k * 33, hands: [{ landmarks: makeHand(wx, 0.5, 0.12, 'open'), handedness: 'Right' }] };
+  });
+  const rWave = runScenario('static', wave);
+  assert.equal(rWave.tokens.includes('hello'), false);
+  return `shiftTokens=${JSON.stringify(rStatic.tokens)} waveDynamicSuppressed=true`;
+});
+
+// 13. Dynamic Mode suppresses static poses & classifies movement sequences
+check('13. Dynamic Mode (ignores static L, recognizes PLEASE)', () => {
+  const combined: SimFrame[] = [
+    ...Array.from({ length: 40 }, (_, k) => ({
+      t: k * 33,
+      hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }],
+    })),
+    ...Array.from({ length: 45 }, (_, k) => {
+      const u = k < 10 ? 0 : k < 39 ? (k - 10) / 29 : 1;
+      const wx = 0.5 + 0.09 * (1 - Math.cos(u * Math.PI * 2));
+      const wy = 0.5 + 0.09 * Math.sin(u * Math.PI * 2);
+      return { t: (40 + k) * 33, hands: [{ landmarks: makeHand(wx, wy, 0.12, 'open'), handedness: 'Right' }] };
+    }),
+    ...Array.from({ length: 18 }, (_, k) => ({
+      t: (85 + k) * 33,
+      hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'open'), handedness: 'Right' }],
+    })),
+  ];
+  const res = runScenario('dynamic', combined);
+  assert.equal(res.tokens.includes('L'), false);
+  assert.deepEqual(res.tokens, ['please']);
+  return `tokens=${JSON.stringify(res.tokens)} (static L suppressed)`;
+});
+
+// 14. Live mode switching immediately resets temporal buffers & prevents stale events
+check('14. Live mode switching resets buffers cleanly (mixed -> static -> dynamic)', () => {
+  const engine = new TemporalRecognitionEngine({
+    language: 'fsl',
+    mode: 'mixed',
+    staticRecognizer: createRecognizer(null),
+    dynamicClassifier: {
+      source: 'model',
+      labels: TEST_FSL_DYNAMIC_SIGNS.map((s) => s.slug),
+      classify: (segment) => matchCustomDynamic(segment, TEST_FSL_DYNAMIC_SIGNS),
+    },
+  });
+  // Start moving in Mixed mode
+  for (let k = 0; k < 28; k++) {
+    const wx = k < 10 ? 0.5 : 0.5 + 0.18 * Math.sin(((k - 10) / 30) * Math.PI * 2);
+    engine.tick(k * 33, [{ landmarks: makeHand(wx, 0.5, 0.12, 'open'), handedness: 'Right' }]);
+  }
+  assert.equal(engine.getState(), 'COLLECTING_SEQUENCE');
+  // Switch to Static -> must reset immediately to IDLE and never emit stale dynamic event
+  engine.configure({ mode: 'static' });
+  assert.equal(engine.getState(), 'IDLE');
+  assert.equal(engine.getMode(), 'static');
+  const tickAfter = engine.tick(2000, [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Right' }]);
+  assert.equal(tickAfter.bufferFrames, 0);
+  assert.equal(tickAfter.event, null);
+  engine.configure({ mode: 'dynamic' });
+  assert.equal(engine.getState(), 'IDLE');
+  assert.equal(engine.getMode(), 'dynamic');
+  return 'buffer reset & zero stale emissions verified across switches';
+});
+
+// 15. Hand-entry grace + mirrored left/right consistency + dropped-frame timestamps
+check('15. Hand-entry grace & left-hand mirror invariance in Mixed mode', () => {
+  // Hand enters fast for 2 frames then settles directly on static 'L' -> zero spurious uncertain flash!
+  const entryFrames: SimFrame[] = [
+    { t: 0, hands: [{ landmarks: makeHand(0.25, 0.72, 0.12, 'L'), handedness: 'Left' }] },
+    { t: 33, hands: [{ landmarks: makeHand(0.38, 0.60, 0.12, 'L'), handedness: 'Left' }] },
+    ...Array.from({ length: 40 }, (_, k) => ({
+      t: (k + 2) * 33,
+      hands: [{ landmarks: makeHand(0.5, 0.5, 0.12, 'L'), handedness: 'Left' }],
+    })),
+  ];
+  const rEntry = runScenario('mixed', entryFrames);
+  assert.equal(rEntry.uncertainEvents, 0);
+  assert.deepEqual(rEntry.tokens, ['L']);
+
+  // Dropped-frame timestamps (~60-110ms jitter gaps) on Left-mirrored wave still match 'hello'
+  const mirroredHello: SimFrame[] = Array.from({ length: 48 }, (_, k) => {
+    const t = k * 66;
+    const wxR = k >= 12 && k < 28 ? 0.5 + 0.18 * Math.sin(((k - 12) / 16) * Math.PI * 2) : 0.5;
+    const ptsL = makeHand(wxR, 0.5, 0.12, 'open').map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }));
+    return { t, hands: [{ landmarks: ptsL, handedness: 'Left' }] };
+  });
+  const rMirrored = runScenario('mixed', mirroredHello);
+  assert.deepEqual(rMirrored.tokens, ['hello']);
+  return `entryTokens=${JSON.stringify(rEntry.tokens)} (uncertain=0), leftHello=${JSON.stringify(rMirrored.tokens)}`;
+});
+
 // Performance benchmark: 1000 frames through full TemporalRecognitionEngine
 const perfFrames: SimFrame[] = Array.from({ length: 1000 }, (_, k) => ({
   t: k * 33,
@@ -408,7 +531,7 @@ const perfFrames: SimFrame[] = Array.from({ length: 1000 }, (_, k) => ({
 const perf = runScenario('word', perfFrames);
 const maxEngineFps = Math.round(1000 / Math.max(0.001, perf.msPerFrame));
 
-console.log(`\nFSL Recognition Acceptance Suite: ${passed}/10 passed!`);
+console.log(`\nFSL Recognition Acceptance Suite: ${passed}/15 passed!`);
 for (const line of report) console.log(line);
 console.log(
   `Engine throughput (1000 dual-hand frames): ${perf.msPerFrame.toFixed(3)} ms/frame (~${maxEngineFps} fps ceiling)\n`,

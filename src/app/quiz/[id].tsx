@@ -2,11 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ResourceEmbed } from '@/components/ResourceEmbed';
-import { Card, Centered, ChunkyButton, ProgressBar } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import {
+  Card,
+  Centered,
+  ChunkyButton,
+  LoadingState,
+  ProgressBar,
+  StatusBadge,
+} from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchAllItems, fetchLesson } from '@/lib/api';
@@ -64,83 +71,81 @@ export default function QuizScreen() {
   }, [id]);
 
   if (loading) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <ActivityIndicator size="large" color={Palette.green} />
-      </View>
-    );
+    return <LoadingState label="Preparing assessment…" />;
   }
 
   if (!lesson || questions.length === 0) {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <Text style={[styles.heading, { color: theme.text }]}>Quiz unavailable.</Text>
+        <Text style={[styles.heading, { color: theme.text }]}>Assessment unavailable.</Text>
         <ChunkyButton title="Go back" onPress={() => router.back()} />
       </View>
     );
   }
 
-  // Completion summary screen
+  // Results summary
   if (result) {
     return (
       <View style={[styles.root, { backgroundColor: theme.background }]}>
-        <Stack.Screen options={{ title: 'Quiz Complete' }} />
+        <Stack.Screen options={{ title: 'Assessment Summary' }} />
         <ScrollView contentContainerStyle={styles.scroll}>
           <Centered style={styles.summaryWrap}>
-            <View
-              style={[
-                styles.trophyCircle,
-                { backgroundColor: result.passed ? 'rgba(88, 204, 2, 0.16)' : 'rgba(255, 150, 0, 0.16)' },
-              ]}>
-              <Ionicons
-                name={result.passed ? 'trophy' : 'refresh-circle'}
-                size={64}
-                color={result.passed ? Palette.yellow : Palette.orange}
-              />
-            </View>
+            <Card style={styles.summaryCard}>
+              <View
+                style={[
+                  styles.resultBadgeCircle,
+                  { backgroundColor: result.passed ? theme.greenSoft : theme.orangeSoft },
+                ]}>
+                <Ionicons
+                  name={result.passed ? 'checkmark-circle' : 'refresh-circle'}
+                  size={44}
+                  color={result.passed ? theme.accentGreen : theme.accentOrange}
+                />
+              </View>
 
-            <Text style={[styles.summaryTitle, { color: theme.text }]}>
-              {result.passed ? 'Lesson complete!' : 'Keep practicing!'}
-            </Text>
-            <Text style={[styles.summarySub, { color: theme.textSecondary }]}>
-              {result.passed
-                ? `You nailed ${lesson.title} and earned XP toward your daily goal.`
-                : `You need ${lesson.pass_percent}% to complete this lesson. Try again!`}
-            </Text>
+              <Text style={[styles.summaryTitle, { color: theme.text }]}>
+                {result.passed ? 'Assessment passed' : 'Needs more practice'}
+              </Text>
+              <Text style={[styles.summarySub, { color: theme.textSecondary }]}>
+                {result.passed
+                  ? `You completed ${lesson.title} and earned XP toward your study goal.`
+                  : `Score at least ${lesson.pass_percent}% to mark this lesson complete.`}
+              </Text>
 
-            <View style={styles.summaryStats}>
-              <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: theme.accentGreen }]}>
-                  {result.percent}%
-                </Text>
-                <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
-                  Score ({score}/{questions.length})
-                </Text>
-              </Card>
-              <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: theme.accentOrange }]}>
-                  +{result.xpEarned}
-                </Text>
-                <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>XP earned</Text>
-              </Card>
-              <Card style={styles.summaryStatCard}>
-                <Text style={[styles.summaryStatVal, { color: theme.accentOrange }]}>
-                  {result.stats.current_streak}
-                </Text>
-                <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
-                  {result.streakExtended ? 'Streak extended!' : 'Day streak'}
-                </Text>
-              </Card>
-            </View>
+              <View style={styles.summaryStats}>
+                <View style={[styles.summaryStatBox, { backgroundColor: theme.muted }]}>
+                  <Text style={[styles.summaryStatVal, { color: theme.tint }]}>
+                    {result.percent}%
+                  </Text>
+                  <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
+                    {score}/{questions.length} correct
+                  </Text>
+                </View>
+                <View style={[styles.summaryStatBox, { backgroundColor: theme.muted }]}>
+                  <Text style={[styles.summaryStatVal, { color: theme.accentBlue }]}>
+                    +{result.xpEarned}
+                  </Text>
+                  <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>XP earned</Text>
+                </View>
+                <View style={[styles.summaryStatBox, { backgroundColor: theme.muted }]}>
+                  <Text style={[styles.summaryStatVal, { color: theme.accentOrange }]}>
+                    {result.stats.current_streak}d
+                  </Text>
+                  <Text style={[styles.summaryStatLbl, { color: theme.textSecondary }]}>
+                    {result.streakExtended ? 'Streak +1' : 'Streak'}
+                  </Text>
+                </View>
+              </View>
+            </Card>
 
             <View style={styles.summaryActions}>
               <ChunkyButton
-                title="Back to Learn"
+                title="Back to Dashboard"
                 variant="green"
                 onPress={() => router.replace('/(tabs)')}
               />
               <ChunkyButton
-                title="Practice Again"
+                title="Retake Assessment"
                 variant="outline"
                 onPress={() => initQuiz(lesson)}
               />
@@ -199,35 +204,30 @@ export default function QuizScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      <Stack.Screen options={{ title: `${lesson.title} Quiz` }} />
+      <Stack.Screen options={{ title: `${lesson.title} Assessment` }} />
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          {/* Top progress bar */}
+          {/* Question progress bar */}
           <View style={styles.progressRow}>
             <View style={{ flex: 1 }}>
               <ProgressBar
                 progress={(qIndex + (status !== 'answering' ? 1 : 0)) / questions.length}
-                color={Palette.green}
+                color={theme.tint}
               />
             </View>
             <Text style={[styles.stepText, { color: theme.textSecondary }]}>
-              {qIndex + 1}/{questions.length}
+              {qIndex + 1} / {questions.length}
             </Text>
           </View>
 
           {/* Question card */}
           <Card style={styles.qCard}>
-            <View style={styles.typeRow}>
-              <Ionicons
-                name={isCameraQ ? 'camera' : 'help-circle'}
-                size={16}
-                color={isCameraQ ? theme.accentPurple : theme.accentBlue}
-              />
-              <Text style={[styles.typeLabel, { color: isCameraQ ? theme.accentPurple : theme.accentBlue }]}>
-                {isCameraQ ? 'Camera challenge' : 'Multiple choice'}
-              </Text>
-            </View>
+            <StatusBadge
+              label={isCameraQ ? 'Camera demonstration' : 'Multiple choice'}
+              tone={isCameraQ ? 'indigo' : 'primary'}
+              icon={isCameraQ ? 'videocam-outline' : 'help-circle-outline'}
+            />
 
             <Text style={[styles.prompt, { color: theme.text }]}>{activePrompt}</Text>
             {isCameraQ && q.subtitle ? (
@@ -238,20 +238,23 @@ export default function QuizScreen() {
 
             {isCameraQ ? (
               <View style={styles.cameraWrap}>
-                <HandScanner
-                  language={lesson.language}
-                  targetLabel={q.answer}
-                  allowedLabels={lesson.items
-                    .filter((it) => it.is_published !== false)
-                    .map((it) => it.sign_label)}
-                  paused={status !== 'answering'}
-                  height={320}
-                  onMatch={handleCameraMatch}
-                />
+                <View style={[styles.scannerWrap, { borderColor: theme.border }]}>
+                  <HandScanner
+                    language={lesson.language}
+                    mode="practice"
+                    targetLabel={q.answer}
+                    allowedLabels={lesson.items
+                      .filter((it) => it.is_published !== false)
+                      .map((it) => it.sign_label)}
+                    paused={status !== 'answering'}
+                    height={320}
+                    onMatch={handleCameraMatch}
+                  />
+                </View>
                 {status === 'answering' && q.fallbackMc && (
                   <Pressable onPress={() => setUseFallbackMc(true)} style={styles.fallbackLink}>
                     <Text style={[styles.fallbackLinkText, { color: theme.accentBlue }]}>
-                      Can’t use camera right now? Switch to multiple choice
+                      Camera unavailable? Switch to multiple choice
                     </Text>
                   </Pressable>
                 )}
@@ -263,18 +266,18 @@ export default function QuizScreen() {
                   const showRight = status !== 'answering' && opt === activeAnswer;
                   const showWrong = status === 'wrong' && isPicked;
                   const borderColor = showRight
-                    ? Palette.green
+                    ? theme.accentGreen
                     : showWrong
-                      ? Palette.red
+                      ? theme.accentRed
                       : isPicked
-                        ? Palette.blue
+                        ? theme.tint
                         : theme.border;
                   const bgColor = showRight
-                    ? 'rgba(88, 204, 2, 0.12)'
+                    ? theme.greenSoft
                     : showWrong
-                      ? 'rgba(255, 75, 75, 0.12)'
+                      ? theme.redSoft
                       : isPicked
-                        ? 'rgba(28, 176, 246, 0.12)'
+                        ? theme.blueSoft
                         : theme.card;
 
                   return (
@@ -284,8 +287,8 @@ export default function QuizScreen() {
                       onPress={() => setSelected(opt)}
                       style={[styles.optionBtn, { borderColor, backgroundColor: bgColor }]}>
                       <Text style={[styles.optionText, { color: theme.text }]}>{opt}</Text>
-                      {showRight && <Ionicons name="checkmark-circle" size={20} color={Palette.green} />}
-                      {showWrong && <Ionicons name="close-circle" size={20} color={Palette.red} />}
+                      {showRight && <Ionicons name="checkmark-circle" size={20} color={theme.accentGreen} />}
+                      {showWrong && <Ionicons name="close-circle" size={20} color={theme.accentRed} />}
                     </Pressable>
                   );
                 })}
@@ -293,19 +296,19 @@ export default function QuizScreen() {
             )}
           </Card>
 
-          {/* Feedback banner & CTA */}
+          {/* Feedback */}
           {status !== 'answering' && (
             <Card
               style={[
                 styles.feedbackCard,
                 {
-                  borderColor: status === 'correct' ? Palette.green : Palette.red,
+                  borderColor: status === 'correct' ? theme.accentGreen : theme.accentRed,
                   backgroundColor: status === 'correct' ? theme.greenSoft : theme.redSoft,
                 },
               ]}>
               <Ionicons
                 name={status === 'correct' ? 'checkmark-circle' : 'close-circle'}
-                size={28}
+                size={24}
                 color={status === 'correct' ? theme.accentGreen : theme.accentRed}
               />
               <View style={{ flex: 1 }}>
@@ -314,11 +317,11 @@ export default function QuizScreen() {
                     styles.feedbackTitle,
                     { color: status === 'correct' ? theme.accentGreen : theme.accentRed },
                   ]}>
-                  {status === 'correct' ? 'Awesome!' : 'Not quite!'}
+                  {status === 'correct' ? 'Correct' : 'Incorrect'}
                 </Text>
                 {status === 'wrong' && (
                   <Text style={[styles.feedbackSub, { color: theme.text }]}>
-                    Correct answer: {activeAnswer}
+                    Expected answer: {activeAnswer}
                   </Text>
                 )}
               </View>
@@ -328,14 +331,14 @@ export default function QuizScreen() {
           {status === 'answering' ? (
             !isCameraQ ? (
               <ChunkyButton
-                title="Check Answer"
+                title="Submit Answer"
                 variant="green"
                 disabled={!selected}
                 onPress={checkMultipleChoice}
               />
             ) : (
               <ChunkyButton
-                title="Skip Sign"
+                title="Skip Camera Item"
                 variant="outline"
                 compact
                 onPress={() => {
@@ -350,8 +353,8 @@ export default function QuizScreen() {
                 submitting
                   ? 'Saving…'
                   : qIndex === questions.length - 1
-                    ? 'Finish Quiz'
-                    : 'Continue'
+                    ? 'View Results'
+                    : 'Next Question'
               }
               variant={status === 'correct' ? 'green' : 'red'}
               disabled={submitting}
@@ -367,53 +370,60 @@ export default function QuizScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md, padding: Spacing.xl },
-  heading: { fontSize: 20, fontWeight: '800' },
+  heading: { fontSize: 18, fontWeight: '700' },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  stepText: { fontSize: 13, fontWeight: '800' },
-  qCard: { gap: Spacing.md },
-  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  typeLabel: { fontSize: 13, fontWeight: '700' },
-  prompt: { fontSize: 19, fontWeight: '800', lineHeight: 26 },
+  stepText: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  qCard: { gap: Spacing.md, alignItems: 'flex-start' },
+  prompt: { fontSize: 18.5, fontWeight: '700', lineHeight: 25 },
   hint: { fontSize: 13, lineHeight: 19 },
-  cameraWrap: { gap: Spacing.sm },
-  fallbackLink: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
-  fallbackLinkText: { fontSize: 14, fontWeight: '700' },
-  options: { gap: Spacing.sm, marginTop: Spacing.xs },
+  cameraWrap: { width: '100%', gap: Spacing.sm },
+  scannerWrap: { borderRadius: Radius.xl, borderWidth: 1, overflow: 'hidden' },
+  fallbackLink: { alignItems: 'center', minHeight: 40, justifyContent: 'center' },
+  fallbackLinkText: { fontSize: 13.5, fontWeight: '600' },
+  options: { width: '100%', gap: Spacing.sm, marginTop: Spacing.xs },
   optionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    minHeight: 54,
+    minHeight: 52,
     borderWidth: 1,
-    borderBottomWidth: 3,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
   },
-  optionText: { flex: 1, fontSize: 15, fontWeight: '700', lineHeight: 21 },
+  optionText: { flex: 1, fontSize: 15, fontWeight: '600', lineHeight: 21 },
   feedbackCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
+    padding: Spacing.md,
   },
-  feedbackTitle: { fontSize: 16, fontWeight: '900' },
+  feedbackTitle: { fontSize: 15, fontWeight: '700' },
   feedbackSub: { fontSize: 13, fontWeight: '600', marginTop: 2 },
-  summaryWrap: { alignItems: 'center', gap: Spacing.lg, paddingTop: Spacing.xl },
-  trophyCircle: {
-    width: 116,
-    height: 116,
-    borderRadius: 58,
+  summaryWrap: { gap: Spacing.lg, paddingVertical: Spacing.lg },
+  summaryCard: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl },
+  resultBadgeCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  summaryTitle: { fontSize: 28, fontWeight: '900', textAlign: 'center', letterSpacing: -0.4 },
-  summarySub: { fontSize: 15, textAlign: 'center', lineHeight: 22, maxWidth: 380 },
-  summaryStats: { flexDirection: 'row', gap: Spacing.sm, width: '100%' },
-  summaryStatCard: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: Spacing.md },
-  summaryStatVal: { fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  summaryStatLbl: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
-  summaryActions: { width: '100%', gap: Spacing.md, marginTop: Spacing.sm },
+  summaryTitle: { fontSize: 22, fontWeight: '800', textAlign: 'center' },
+  summarySub: { fontSize: 14, textAlign: 'center', lineHeight: 20, maxWidth: 340 },
+  summaryStats: { width: '100%', flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
+  summaryStatBox: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xs,
+    borderRadius: Radius.md,
+    gap: 2,
+  },
+  summaryStatVal: { fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  summaryStatLbl: { fontSize: 11.5, fontWeight: '600', textAlign: 'center' },
+  summaryActions: { gap: Spacing.sm + 2 },
 });

@@ -13,7 +13,12 @@ import { findVocabById, PHRASES, type VocabEntry } from '../content/vocabulary';
 import type { SignLanguage } from '../lib/types';
 import { isBuiltInSignDisabled } from '../recognition/built-in-signs';
 import { getCustomSignById } from '../recognition/custom-signs';
-import { isAlphabetLabel, isWordLabel, type RecognitionMode } from '../recognition/modes';
+import {
+  isAlphabetLabel,
+  isBackgroundLabel,
+  isWordLabel,
+  type RecognitionMode,
+} from '../recognition/modes';
 import type { RecognitionEvent } from '../recognition/temporal-engine';
 
 export const UNCERTAIN_MESSAGE = 'Sign not recognized. Please try again.';
@@ -81,9 +86,18 @@ function formatName(letters: string[]): string {
   return raw[0].toUpperCase() + raw.slice(1).toLowerCase();
 }
 
-function isTokenAllowedInMode(mode: TranslatorMode, id: string): boolean {
+function isTokenAllowedInMode(
+  mode: TranslatorMode,
+  id: string,
+  kind?: 'static' | 'dynamic',
+): boolean {
+  if (isBackgroundLabel(id)) return false;
   if (mode === 'alphabet') return isAlphabetLabel(id);
-  return isWordLabel(id);
+  if (mode === 'word' || mode === 'phrase') return isWordLabel(id);
+  if (mode === 'static') return kind ? kind === 'static' : true;
+  if (mode === 'dynamic') return kind ? kind === 'dynamic' && isWordLabel(id) : isWordLabel(id);
+  // 'mixed' accepts static handshapes/letters AND dynamic vocabulary signs
+  return true;
 }
 
 /**
@@ -103,8 +117,8 @@ export function translateSignSequence(
   const filOf = (tok: RecognizedToken) =>
     tok.filipino ?? findVocabById(language, tok.id)?.filipino ?? tok.english;
 
-  // --- Alphabet Mode: strictly letters -> fingerspelled string ---
-  if (mode === 'alphabet') {
+  // --- Alphabet Mode or pure fingerspelling in Mixed/Static mode ---
+  if (mode === 'alphabet' || ((mode === 'static' || mode === 'mixed') && ids.every(isAlphabetLabel))) {
     const letters = ids.filter(isAlphabetLabel);
     if (letters.length === 0) return { kind: 'empty', filipino: '', english: '' };
     const spelled = letters.join('');
@@ -116,6 +130,17 @@ export function translateSignSequence(
         letters.length === 1
           ? `Fingerspelled letter ${letters[0]}.`
           : 'Fingerspelled letters combined into text.',
+    };
+  }
+
+  // --- Static Mode non-alphabet single handshape/word ---
+  if (mode === 'static') {
+    const latest = tokens[tokens.length - 1];
+    return {
+      kind: 'single',
+      filipino: filOf(latest),
+      english: latest.english,
+      grammarNote: `${language.toUpperCase()} static sign (${latest.gloss}).`,
     };
   }
 
@@ -265,8 +290,8 @@ export class SignTranslationSession {
     source: 'model' | 'starter',
     nowMs: number,
   ): RecognizedToken | null {
-    // Enforce strict mode isolation so stray letters can never enter Word/Phrase mode
-    if (!isTokenAllowedInMode(this.mode, label)) {
+    // Enforce strict mode & kind isolation
+    if (!isTokenAllowedInMode(this.mode, label, kind)) {
       return null;
     }
 
@@ -345,7 +370,9 @@ export class SignTranslationSession {
     nowMs = Date.now(),
   ): SessionUpdate {
     const minConf = source === 'model' ? this.opts.staticModelMinConf : this.opts.staticStarterMinConf;
-    const valid = Boolean(label && confidence >= minConf && isTokenAllowedInMode(this.mode, label));
+    const valid = Boolean(
+      label && confidence >= minConf && isTokenAllowedInMode(this.mode, label, 'static'),
+    );
 
     if (!valid || !label) {
       this.candidateLabel = null;
@@ -396,7 +423,7 @@ export class SignTranslationSession {
     this.candidateSince = 0;
     this.lockedStaticLabel = null;
 
-    if (result.source === 'none' || this.mode === 'alphabet') {
+    if (result.source === 'none' || this.mode === 'alphabet' || this.mode === 'static') {
       return this.snapshot(null, 0);
     }
 

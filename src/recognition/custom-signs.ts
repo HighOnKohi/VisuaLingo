@@ -21,7 +21,7 @@ import {
   FRAME_DIM,
   SEQ_POINTS,
   SHAPE_DIM,
-  sequenceV1,
+  sequenceV1Timed,
   type Segment,
   type SeqPrediction,
 } from './sequence';
@@ -581,7 +581,7 @@ export function matchCustomDynamic(
   if (signs.length === 0 || segment.frames.length < 2) {
     return { label: null, confidence: 0, best: null, margin: 0 };
   }
-  const vec = sequenceV1(segment.frames, segment.durationMs, CUSTOM_SEQ_FRAMES);
+  const vec = sequenceV1Timed(segment.frames, segment.timestamps, segment.durationMs, CUSTOM_SEQ_FRAMES);
   if (!vec) return { label: null, confidence: 0, best: null, margin: 0 };
   return matchCustomDynamicVector(vec, signs, allowed, opts);
 }

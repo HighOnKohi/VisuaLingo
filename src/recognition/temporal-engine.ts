@@ -64,8 +64,17 @@ export interface RecognitionEvent {
 
 export interface EngineTickOutput {
   state: EngineState;
+  mode: RecognitionMode;
   handCount: number;
   isMoving: boolean;
+  /** Current normalized hand speed (hand-scales/sec). */
+  motionSpeed: number;
+  /** Active temporal buffer length while collecting a dynamic gesture (or pre-roll size). */
+  bufferFrames: number;
+  /** Currently arbitrated recognition branch for this frame. */
+  activePath: 'idle' | 'static' | 'dynamic';
+  /** Best current confidence score in [0..1] (live static or last confirmed/smooth confidence). */
+  confidence: number;
   /** Currently previewed static label while steady (null during movement/cooldown/modes that block it). */
   liveStaticLabel: string | null;
   liveStaticConfidence: number;
@@ -103,25 +112,32 @@ export interface TemporalEngineOptions {
  * between neighboring static handshapes.
  */
 export class WeightedPredictionSmoother {
-  private window: { label: string | null; weight: number }[] = [];
+  private window: { label: string | null; weight: number; rawConf: number }[] = [];
   private size: number;
   private current: string | null = null;
 
-  constructor(size = 7) {
+  constructor(size = 6) {
     this.size = size;
   }
 
-  push(label: string | null, confidence: number): { label: string | null; confidence: number } {
-    this.window.push({ label, weight: label ? Math.max(0.1, confidence) : 0.35 });
+  push(
+    label: string | null,
+    confidence: number,
+    margin = 1,
+  ): { label: string | null; confidence: number } {
+    const marginScale = 0.72 + 0.28 * Math.min(1, Math.max(0, margin) * 3);
+    const weight = label ? Math.max(0.1, confidence) * marginScale : 0.32;
+    this.window.push({ label, weight, rawConf: label ? confidence : 0 });
     if (this.window.length > this.size) this.window.shift();
 
-    const scores = new Map<string, { total: number; count: number }>();
+    const scores = new Map<string, { total: number; confSum: number; count: number }>();
     let totalWeight = 0;
     for (const entry of this.window) {
       totalWeight += entry.weight;
       if (!entry.label) continue;
-      const prev = scores.get(entry.label) ?? { total: 0, count: 0 };
+      const prev = scores.get(entry.label) ?? { total: 0, confSum: 0, count: 0 };
       prev.total += entry.weight;
+      prev.confSum += entry.rawConf;
       prev.count += 1;
       scores.set(entry.label, prev);
     }
@@ -130,8 +146,8 @@ export class WeightedPredictionSmoother {
     let bestScore = 0;
     let bestCount = 0;
     scores.forEach((v, k) => {
-      // Slight hysteresis bonus (+12%) for the already-active label reduces boundary flicker.
-      const adj = k === this.current ? v.total * 1.12 : v.total;
+      // Hysteresis bonus (+15%) for the active label stabilizes boundary frames.
+      const adj = k === this.current ? v.total * 1.15 : v.total;
       if (adj > bestScore) {
         bestScore = adj;
         bestLabel = k;
@@ -139,11 +155,11 @@ export class WeightedPredictionSmoother {
       }
     });
 
-    const minFrames = Math.ceil(this.size * 0.45);
+    const minFrames = Math.max(2, Math.ceil(this.size * 0.45));
     if (bestLabel && bestCount >= minFrames && bestScore / (totalWeight || 1) >= 0.48) {
       this.current = bestLabel;
       const raw = scores.get(bestLabel)!;
-      return { label: bestLabel, confidence: Math.min(1, raw.total / raw.count) };
+      return { label: bestLabel, confidence: Math.min(1, raw.confSum / raw.count) };
     }
     this.current = null;
     return { label: null, confidence: 0 };
@@ -199,11 +215,14 @@ export class TemporalRecognitionEngine {
   private lastTimed: TimedFrame | null = null;
 
   // Static hold state
-  private smoother = new WeightedPredictionSmoother(7);
+  private smoother = new WeightedPredictionSmoother(6);
   private staticCandidate: string | null = null;
   private staticCandidateSince = 0;
   private staticLockedLabel: string | null = null;
   private staticLastConf = 0;
+  private handEnteredAt = 0;
+  private lastMotionAt = 0;
+  private staticSettleMs = 150;
 
   // Cooldown state
   private cooldownUntil = 0;
@@ -220,11 +239,37 @@ export class TemporalRecognitionEngine {
 
     const cfg = MODE_CONFIGS[opts.mode];
     this.presenceFrames = opts.presenceFrames ?? 3;
-    this.staticMaxSpeed = opts.staticMaxSpeed ?? 0.65;
+    this.staticMaxSpeed = opts.staticMaxSpeed ?? (opts.mode === 'static' ? 2.4 : 0.65);
     this.staticHoldMs = opts.staticHoldMs ?? cfg.staticHoldMs;
     this.cooldownMs = opts.cooldownMs ?? cfg.cooldownMs;
     this.emaAlpha = opts.landmarkEmaAlpha ?? 0.65;
     this.segOpts = { ...DEFAULT_SEGMENTER, ...(opts.segmenter ?? {}) };
+  }
+
+  private tickResult(
+    partial: Omit<EngineTickOutput, 'mode' | 'motionSpeed' | 'bufferFrames' | 'activePath' | 'confidence'>,
+    extra?: { motionSpeed?: number; bufferFrames?: number; activePath?: EngineTickOutput['activePath']; confidence?: number },
+  ): EngineTickOutput {
+    const activePath: EngineTickOutput['activePath'] =
+      extra?.activePath ??
+      (partial.isMoving
+        ? 'dynamic'
+        : partial.liveStaticLabel || partial.event?.kind === 'static'
+          ? 'static'
+          : 'idle');
+    const confidence =
+      extra?.confidence ??
+      partial.event?.confidence ??
+      partial.liveStaticConfidence ??
+      0;
+    return {
+      ...partial,
+      mode: this.mode,
+      motionSpeed: extra?.motionSpeed ?? 0,
+      bufferFrames: extra?.bufferFrames ?? (this.activeSeq.length || this.preRoll.length),
+      activePath,
+      confidence,
+    };
   }
 
   getState(): EngineState {
@@ -246,7 +291,11 @@ export class TemporalRecognitionEngine {
       const cfg = MODE_CONFIGS[patch.mode];
       this.staticHoldMs = patch.staticHoldMs ?? cfg.staticHoldMs;
       this.cooldownMs = patch.cooldownMs ?? cfg.cooldownMs;
+      if (patch.staticMaxSpeed === undefined) {
+        this.staticMaxSpeed = patch.mode === 'static' ? 2.4 : 0.65;
+      }
     }
+    if (patch.staticMaxSpeed !== undefined) this.staticMaxSpeed = patch.staticMaxSpeed;
     if (patch.staticRecognizer) this.staticRec = patch.staticRecognizer;
     if (patch.dynamicClassifier) this.dynamicCls = patch.dynamicClassifier;
     if (patch.allowedLabels !== undefined) this.allowedLabels = patch.allowedLabels ?? null;
@@ -275,6 +324,8 @@ export class TemporalRecognitionEngine {
     this.staticCandidateSince = 0;
     this.staticLockedLabel = null;
     this.staticLastConf = 0;
+    this.handEnteredAt = 0;
+    this.lastMotionAt = 0;
     this.cooldownUntil = 0;
     this.lastConfirmedLabel = null;
     this.lastConfirmedAt = 0;
@@ -321,6 +372,7 @@ export class TemporalRecognitionEngine {
     handCount: number,
   ): RecognitionEvent | null {
     const frames = this.activeSeq.map((f) => f.v);
+    const timestamps = this.activeSeq.map((f) => f.t);
     const durationMs =
       this.activeSeq.length >= 2
         ? this.activeSeq[this.activeSeq.length - 1].t - this.activeSeq[0].t
@@ -328,6 +380,7 @@ export class TemporalRecognitionEngine {
     this.activeSeq = [];
     this.fastFrames = 0;
     this.restSince = null;
+    this.lastMotionAt = t;
 
     const minReqMs = dueToDropout ? Math.max(this.segOpts.minMs, 480) : this.segOpts.minMs;
     if (frames.length < this.segOpts.minFrames || durationMs < minReqMs) {
@@ -342,7 +395,7 @@ export class TemporalRecognitionEngine {
     }
 
     this.state = 'CLASSIFYING';
-    const pred = this.dynamicCls.classify({ frames, durationMs });
+    const pred = this.dynamicCls.classify({ frames, timestamps, durationMs });
 
     if (
       pred.label &&
@@ -403,7 +456,7 @@ export class TemporalRecognitionEngine {
       if (this.state === 'MOVEMENT_STARTED' || this.state === 'COLLECTING_SEQUENCE') {
         if (dropDuration <= this.segOpts.maxDropoutMs) {
           // Bridge brief motion-blur tracking loss without terminating the sign!
-          return {
+          return this.tickResult({
             state: this.state,
             handCount: 0,
             isMoving: true,
@@ -412,7 +465,7 @@ export class TemporalRecognitionEngine {
             liveStaticMatches: [],
             holdProgress: 0,
             event: null,
-          };
+          });
         }
         const ev = this.classifyActiveSequence(t, true, 0);
         this.smoothedPrimary = null;
@@ -420,7 +473,7 @@ export class TemporalRecognitionEngine {
         this.presenceCount = 0;
         this.lastTimed = null;
         this.state = ev ? 'COOLDOWN' : 'IDLE';
-        return {
+        return this.tickResult({
           state: ev ? 'CONFIRMED' : 'IDLE',
           handCount: 0,
           isMoving: false,
@@ -429,16 +482,16 @@ export class TemporalRecognitionEngine {
           liveStaticMatches: [],
           holdProgress: 0,
           event: ev,
-        };
+        });
       }
 
       // Tolerate <= 180 ms dropout during a static hold without resetting hold progress
       if (this.state === 'HAND_DETECTED' && dropDuration <= 180) {
         const pct =
           this.staticCandidate && this.staticCandidateSince > 0
-            ? Math.min(1, (t - this.staticCandidateSince) / this.staticHoldMs)
+            ? Math.min(1, (t - this.staticCandidateSince) / Math.max(1, this.staticHoldMs))
             : 0;
-        return {
+        return this.tickResult({
           state: 'HAND_DETECTED',
           handCount: 0,
           isMoving: false,
@@ -447,7 +500,7 @@ export class TemporalRecognitionEngine {
           liveStaticMatches: this.staticCandidate ? [this.staticCandidate] : [],
           holdProgress: pct,
           event: null,
-        };
+        });
       }
 
       // Full hand departure -> return cleanly to IDLE (and unlock static hold for next sign)
@@ -457,11 +510,13 @@ export class TemporalRecognitionEngine {
       this.preRoll = [];
       this.fastFrames = 0;
       this.lastTimed = null;
+      this.handEnteredAt = 0;
+      this.lastMotionAt = 0;
       this.clearStaticHold(true);
       if (this.state !== 'COOLDOWN' || t >= this.cooldownUntil) {
         this.state = 'IDLE';
       }
-      return {
+      return this.tickResult({
         state: this.state,
         handCount: 0,
         isMoving: false,
@@ -470,7 +525,7 @@ export class TemporalRecognitionEngine {
         liveStaticMatches: [],
         holdProgress: 0,
         event: null,
-      };
+      });
     }
 
     // -----------------------------------------------------------------------
@@ -479,7 +534,7 @@ export class TemporalRecognitionEngine {
     this.dropoutSince = null;
     const ordered = orderHands(validObs);
     if (!ordered.a) {
-      return {
+      return this.tickResult({
         state: this.state,
         handCount: 0,
         isMoving: false,
@@ -488,7 +543,7 @@ export class TemporalRecognitionEngine {
         liveStaticMatches: [],
         holdProgress: 0,
         event: null,
-      };
+      });
     }
 
     this.smoothedPrimary = smoothLandmarks(this.smoothedPrimary, ordered.a.landmarks, this.emaAlpha);
@@ -508,6 +563,9 @@ export class TemporalRecognitionEngine {
     const curTimed: TimedFrame | null = frameVec ? { t, v: frameVec } : null;
     const speed = curTimed && this.lastTimed ? frameSpeed(this.lastTimed, curTimed) : 0;
     if (curTimed) this.lastTimed = curTimed;
+    if (speed >= 0.52) {
+      this.lastMotionAt = t;
+    }
 
     // -----------------------------------------------------------------------
     // 3. Cooldown gate (prevents lowering hand from triggering duplicates/letters)
@@ -517,20 +575,23 @@ export class TemporalRecognitionEngine {
     }
     if (this.state === 'COOLDOWN') {
       if (t < this.cooldownUntil) {
-        if (curTimed) {
+        if (curTimed && this.dynamicEnabled()) {
           this.preRoll.push(curTimed);
           if (this.preRoll.length > this.segOpts.preRoll) this.preRoll.shift();
         }
-        return {
-          state: 'COOLDOWN',
-          handCount,
-          isMoving: false,
-          liveStaticLabel: null,
-          liveStaticConfidence: 0,
-          liveStaticMatches: [],
-          holdProgress: 0,
-          event: null,
-        };
+        return this.tickResult(
+          {
+            state: 'COOLDOWN',
+            handCount,
+            isMoving: false,
+            liveStaticLabel: null,
+            liveStaticConfidence: 0,
+            liveStaticMatches: [],
+            holdProgress: 0,
+            event: null,
+          },
+          { motionSpeed: speed, activePath: 'idle' },
+        );
       }
       // Cooldown finished -> transition to HAND_DETECTED without carrying stale fast frames
       this.state = 'HAND_DETECTED';
@@ -541,26 +602,32 @@ export class TemporalRecognitionEngine {
     // -----------------------------------------------------------------------
     // 4. IDLE -> HAND_DETECTED presence check (filters 1-frame glitches)
     // -----------------------------------------------------------------------
+    let justEnteredHand = false;
     if (this.state === 'IDLE') {
       this.presenceCount += 1;
-      if (curTimed) {
+      if (curTimed && this.dynamicEnabled()) {
         this.preRoll.push(curTimed);
         if (this.preRoll.length > this.segOpts.preRoll) this.preRoll.shift();
       }
       if (this.presenceCount < this.presenceFrames) {
-        return {
-          state: 'IDLE',
-          handCount,
-          isMoving: false,
-          liveStaticLabel: null,
-          liveStaticConfidence: 0,
-          liveStaticMatches: [],
-          holdProgress: 0,
-          event: null,
-        };
+        return this.tickResult(
+          {
+            state: 'IDLE',
+            handCount,
+            isMoving: false,
+            liveStaticLabel: null,
+            liveStaticConfidence: 0,
+            liveStaticMatches: [],
+            holdProgress: 0,
+            event: null,
+          },
+          { motionSpeed: speed, activePath: 'idle' },
+        );
       }
       this.state = 'HAND_DETECTED';
+      this.handEnteredAt = t;
       this.fastFrames = 0;
+      justEnteredHand = true;
     }
 
     // -----------------------------------------------------------------------
@@ -592,46 +659,24 @@ export class TemporalRecognitionEngine {
                 ? 'COOLDOWN'
                 : 'HAND_DETECTED';
           this.state = ev ? 'COOLDOWN' : 'HAND_DETECTED';
-          return {
-            state: reportedState,
-            handCount,
-            isMoving: false,
-            liveStaticLabel: null,
-            liveStaticConfidence: 0,
-            liveStaticMatches: [],
-            holdProgress: 0,
-            event: ev,
-          };
+          return this.tickResult(
+            {
+              state: reportedState,
+              handCount,
+              isMoving: false,
+              liveStaticLabel: null,
+              liveStaticConfidence: 0,
+              liveStaticMatches: [],
+              holdProgress: 0,
+              event: ev,
+            },
+            { motionSpeed: speed, activePath: 'dynamic' },
+          );
         }
 
-        return {
-          state: 'COLLECTING_SEQUENCE',
-          handCount,
-          isMoving: true,
-          liveStaticLabel: null,
-          liveStaticConfidence: 0,
-          liveStaticMatches: [],
-          holdProgress: 0,
-          event: null,
-        };
-      }
-
-      // Check for motion onset while in HAND_DETECTED
-      this.preRoll.push(curTimed);
-      if (this.preRoll.length > this.segOpts.preRoll + this.segOpts.startFrames) {
-        this.preRoll.shift();
-      }
-      if (speed >= this.segOpts.startSpeed) {
-        this.fastFrames += 1;
-        if (this.fastFrames >= this.segOpts.startFrames) {
-          this.state = 'MOVEMENT_STARTED';
-          this.activeSeq = this.preRoll.slice();
-          this.preRoll = [];
-          this.restSince = null;
-          // Immediately cancel any in-progress static hold so moving hands never emit letters!
-          this.clearStaticHold(true);
-          return {
-            state: 'MOVEMENT_STARTED',
+        return this.tickResult(
+          {
+            state: 'COLLECTING_SEQUENCE',
             handCount,
             isMoving: true,
             liveStaticLabel: null,
@@ -639,7 +684,47 @@ export class TemporalRecognitionEngine {
             liveStaticMatches: [],
             holdProgress: 0,
             event: null,
-          };
+          },
+          { motionSpeed: speed, activePath: 'dynamic' },
+        );
+      }
+
+      // Check for motion onset while in HAND_DETECTED.
+      // During the first 280ms after a hand enters frame, EMA landmark smoothing has a
+      // brief velocity decay tail; require 2 extra fast frames so lifting a hand into
+      // frame to hold a static pose never triggers a spurious `uncertain` dynamic segment.
+      this.preRoll.push(curTimed);
+      if (this.preRoll.length > this.segOpts.preRoll + this.segOpts.startFrames) {
+        this.preRoll.shift();
+      }
+      const inEntryGrace = this.handEnteredAt > 0 && t - this.handEnteredAt < 280;
+      const effStartSpeed = inEntryGrace ? this.segOpts.startSpeed * 1.15 : this.segOpts.startSpeed;
+      const effStartFrames = inEntryGrace ? this.segOpts.startFrames + 2 : this.segOpts.startFrames;
+
+      if (!justEnteredHand && speed >= effStartSpeed) {
+        this.fastFrames += 1;
+        // Clear any budding static candidate as soon as deliberate motion begins.
+        if (this.mode === 'mixed') this.clearStaticHold(true);
+        if (this.fastFrames >= effStartFrames) {
+          this.state = 'MOVEMENT_STARTED';
+          this.activeSeq = this.preRoll.slice();
+          this.preRoll = [];
+          this.restSince = null;
+          // Immediately cancel any in-progress static hold so moving hands never emit letters!
+          this.clearStaticHold(true);
+          return this.tickResult(
+            {
+              state: 'MOVEMENT_STARTED',
+              handCount,
+              isMoving: true,
+              liveStaticLabel: null,
+              liveStaticConfidence: 0,
+              liveStaticMatches: [],
+              holdProgress: 0,
+              event: null,
+            },
+            { motionSpeed: speed, activePath: 'dynamic' },
+          );
         }
       } else {
         this.fastFrames = 0;
@@ -651,32 +736,61 @@ export class TemporalRecognitionEngine {
     // -----------------------------------------------------------------------
     const allowedStatic = this.staticAllowedLabels();
     if (allowedStatic.length === 0) {
-      return {
-        state: 'HAND_DETECTED',
-        handCount,
-        isMoving: false,
-        liveStaticLabel: null,
-        liveStaticConfidence: 0,
-        liveStaticMatches: [],
-        holdProgress: 0,
-        event: null,
-      };
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: null,
+          liveStaticConfidence: 0,
+          liveStaticMatches: [],
+          holdProgress: 0,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: dynOn ? 'dynamic' : 'idle' },
+      );
     }
 
-    // Stillness gate: moving hands cannot trigger static signs (prevents random-reach false positives).
-    // In Alphabet mode, a deliberate quick slide (> 1.25 scales/sec) also unlocks double letters (e.g. L-L).
+    // Mixed-mode motion arbitration: prevent a decelerating or just-starting movement sign
+    // from leaking a stray static letter during the transition window.
+    if (
+      this.mode === 'mixed' &&
+      (this.fastFrames > 0 || (this.lastMotionAt > 0 && t - this.lastMotionAt < this.staticSettleMs))
+    ) {
+      this.clearStaticHold(true);
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: null,
+          liveStaticConfidence: 0,
+          liveStaticMatches: [],
+          holdProgress: 0,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: 'dynamic' },
+      );
+    }
+
+    // Stillness gate: moving hands cannot trigger static signs in Mixed/Word/Alphabet modes.
+    // In Static mode, `staticMaxSpeed` is relaxed (2.4) so holding a sign steady while gently
+    // shifting hand placement in the frame still classifies cleanly without interruption.
     if (speed > this.staticMaxSpeed) {
-      this.clearStaticHold(this.mode === 'alphabet' && speed > 1.25);
-      return {
-        state: 'HAND_DETECTED',
-        handCount,
-        isMoving: false,
-        liveStaticLabel: null,
-        liveStaticConfidence: 0,
-        liveStaticMatches: [],
-        holdProgress: 0,
-        event: null,
-      };
+      this.clearStaticHold((this.mode === 'alphabet' || this.mode === 'static') && speed > 1.25);
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: null,
+          liveStaticConfidence: 0,
+          liveStaticMatches: [],
+          holdProgress: 0,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: 'idle' },
+      );
     }
 
     const features = landmarksV1(primaryObs.landmarks, primaryObs.handedness);
@@ -698,6 +812,7 @@ export class TemporalRecognitionEngine {
           ? rawPred.label
           : null,
       rawPred.confidence,
+      rawPred.margin ?? 1,
     );
 
     const activeLabel = targetHit && this.targetLabel ? this.targetLabel : smooth.label;
@@ -714,51 +829,60 @@ export class TemporalRecognitionEngine {
         this.staticLockedLabel = null;
       }
       this.staticLastConf = 0;
-      return {
-        state: 'HAND_DETECTED',
-        handCount,
-        isMoving: false,
-        liveStaticLabel: null,
-        liveStaticConfidence: 0,
-        liveStaticMatches: [],
-        holdProgress: 0,
-        event: null,
-      };
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: null,
+          liveStaticConfidence: 0,
+          liveStaticMatches: [],
+          holdProgress: 0,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: 'static', confidence: rawPred.confidence },
+      );
     }
 
     // Already committed this static handshape -> hold steady without duplicate spam
     if (this.staticLockedLabel === activeLabel) {
-      return {
-        state: 'HAND_DETECTED',
-        handCount,
-        isMoving: false,
-        liveStaticLabel: activeLabel,
-        liveStaticConfidence: activeConf,
-        liveStaticMatches: rawPred.matches,
-        holdProgress: 1,
-        event: null,
-      };
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: activeLabel,
+          liveStaticConfidence: activeConf,
+          liveStaticMatches: rawPred.matches,
+          holdProgress: 1,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: 'static', confidence: activeConf },
+      );
     }
 
     if (this.staticCandidate !== activeLabel) {
       this.staticCandidate = activeLabel;
       this.staticCandidateSince = t;
       this.staticLastConf = activeConf;
-      return {
-        state: 'HAND_DETECTED',
-        handCount,
-        isMoving: false,
-        liveStaticLabel: activeLabel,
-        liveStaticConfidence: activeConf,
-        liveStaticMatches: rawPred.matches,
-        holdProgress: 0,
-        event: null,
-      };
+      return this.tickResult(
+        {
+          state: 'HAND_DETECTED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: activeLabel,
+          liveStaticConfidence: activeConf,
+          liveStaticMatches: rawPred.matches,
+          holdProgress: 0,
+          event: null,
+        },
+        { motionSpeed: speed, activePath: 'static', confidence: activeConf },
+      );
     }
 
     this.staticLastConf = activeConf;
     const elapsed = Math.max(0, t - this.staticCandidateSince);
-    const holdProgress = Math.min(1, elapsed / this.staticHoldMs);
+    const holdProgress = Math.min(1, elapsed / Math.max(1, this.staticHoldMs));
 
     if (elapsed >= this.staticHoldMs) {
       this.staticLockedLabel = activeLabel;
@@ -766,34 +890,40 @@ export class TemporalRecognitionEngine {
       this.lastConfirmedAt = t;
       this.cooldownUntil = t + Math.min(500, this.cooldownMs);
       this.state = 'COOLDOWN';
-      return {
-        state: 'CONFIRMED',
+      return this.tickResult(
+        {
+          state: 'CONFIRMED',
+          handCount,
+          isMoving: false,
+          liveStaticLabel: activeLabel,
+          liveStaticConfidence: activeConf,
+          liveStaticMatches: rawPred.matches,
+          holdProgress: 1,
+          event: {
+            kind: 'static',
+            label: activeLabel,
+            confidence: activeConf,
+            source: this.staticRec.source,
+            handCount,
+            at: t,
+          },
+        },
+        { motionSpeed: speed, activePath: 'static', confidence: activeConf },
+      );
+    }
+
+    return this.tickResult(
+      {
+        state: 'HAND_DETECTED',
         handCount,
         isMoving: false,
         liveStaticLabel: activeLabel,
         liveStaticConfidence: activeConf,
         liveStaticMatches: rawPred.matches,
-        holdProgress: 1,
-        event: {
-          kind: 'static',
-          label: activeLabel,
-          confidence: activeConf,
-          source: this.staticRec.source,
-          handCount,
-          at: t,
-        },
-      };
-    }
-
-    return {
-      state: 'HAND_DETECTED',
-      handCount,
-      isMoving: false,
-      liveStaticLabel: activeLabel,
-      liveStaticConfidence: activeConf,
-      liveStaticMatches: rawPred.matches,
-      holdProgress,
-      event: null,
-    };
+        holdProgress,
+        event: null,
+      },
+      { motionSpeed: speed, activePath: 'static', confidence: activeConf },
+    );
   }
 }

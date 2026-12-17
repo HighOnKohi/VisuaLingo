@@ -127,9 +127,10 @@ function NativeHandScannerInner({
     [language, customSigns, disabledSignIds],
   );
 
-  // Use 1-hand tracking whenever 2 hands are not needed (skips per-frame palm re-detection!)
+  // Keep 2-hand tracking active across Mixed/Static/Dynamic switches so toggling modes
+  // never closes & recreates the native MediaPipe HandLandmarker mid-session.
   const maxHands: 1 | 2 = useMemo(() => {
-    if (mode === 'alphabet' || !enableDynamic) return 1;
+    if (mode === 'alphabet' && !enableDynamic) return 1;
     if (targetLabel) {
       if (targetLabel.length <= 2) return 1;
       const vocab = findVocabById(language, targetLabel);
@@ -139,7 +140,7 @@ function NativeHandScannerInner({
   }, [mode, enableDynamic, targetLabel, language]);
 
   const effectiveMode: RecognitionMode =
-    !enableDynamic && mode !== 'alphabet' ? 'alphabet' : mode;
+    !enableDynamic && mode !== 'alphabet' && mode !== 'static' ? 'static' : mode;
 
   // Keep latest callbacks & props in a ref updated in useEffect (React Compiler compliant).
   const latestRef = useRef({
@@ -216,16 +217,20 @@ function NativeHandScannerInner({
   });
   const lastTelemetryRef = useRef<{
     state: EngineState;
+    mode: RecognitionMode;
     handCount: number;
     isMoving: boolean;
     liveLabel: string | null;
     holdBucket: number;
+    perfEmitAt: number;
   }>({
     state: 'IDLE',
+    mode: effectiveMode,
     handCount: -1,
     isMoving: false,
     liveLabel: null,
     holdBucket: -1,
+    perfEmitAt: 0,
   });
 
   // Sync engine configuration & reset match/hold state whenever inputs change
@@ -328,7 +333,9 @@ function NativeHandScannerInner({
         });
       }
 
+      const tickStartNs = typeof performance !== 'undefined' ? performance.now() : 0;
       const tick = engine.tick(now, observations);
+      const engineMs = typeof performance !== 'undefined' ? performance.now() - tickStartNs : 0;
 
       // Update native hold progress directly (0 React renders)
       holdAnim.setValue(Math.max(0, Math.min(1, tick.holdProgress)));
@@ -421,32 +428,45 @@ function NativeHandScannerInner({
         }
       }
 
-      // Emit engine telemetry only when visible UI state changes
+      // Emit engine telemetry on state transitions or ~2 Hz for dev performance monitor
       if (cur.onEngineState) {
         const holdBucket = Math.round(tick.holdProgress * 5);
         const prev = lastTelemetryRef.current;
-        if (
+        const wallNow = Date.now();
+        const stateChanged =
           prev.state !== tick.state ||
+          prev.mode !== tick.mode ||
           prev.handCount !== tick.handCount ||
           prev.isMoving !== tick.isMoving ||
           prev.liveLabel !== tick.liveStaticLabel ||
-          prev.holdBucket !== holdBucket
-        ) {
+          prev.holdBucket !== holdBucket;
+        if (stateChanged || wallNow - prev.perfEmitAt >= 500) {
           lastTelemetryRef.current = {
             state: tick.state,
+            mode: tick.mode,
             handCount: tick.handCount,
             isMoving: tick.isMoving,
             liveLabel: tick.liveStaticLabel,
             holdBucket,
+            perfEmitAt: wallNow,
           };
           cur.onEngineState({
             state: tick.state,
+            mode: tick.mode,
             handCount: tick.handCount,
             isMoving: tick.isMoving,
             holdProgress: tick.holdProgress,
             liveLabel: tick.liveStaticLabel,
+            confidence: tick.confidence,
             fps: payload.fps || 0,
+            cameraFps: payload.cameraFps ?? payload.fps ?? 0,
             inferMs: Math.round(payload.inferMs || 0),
+            avgInferMs: payload.avgInferMs ?? Math.round(payload.inferMs || 0),
+            droppedFrames: payload.droppedFrames ?? 0,
+            bufferFrames: tick.bufferFrames,
+            motionSpeed: tick.motionSpeed,
+            recognitionLatencyMs: Math.round((payload.inferMs || 0) + engineMs),
+            delegate: payload.delegate ? `Native ${payload.delegate}` : 'Native C++',
           });
         }
       }
@@ -481,9 +501,13 @@ function NativeHandScannerInner({
         const prompt =
           cur.mode === 'alphabet'
             ? 'Hold letter handshape steady…'
-            : cur.mode === 'word' || cur.mode === 'phrase'
-              ? 'Perform sign clearly…'
-              : 'Hold steady or sign…';
+            : cur.mode === 'static'
+              ? 'Hold a handshape steady…'
+              : cur.mode === 'dynamic'
+                ? 'Perform a movement sign…'
+                : cur.mode === 'word' || cur.mode === 'phrase'
+                  ? 'Perform sign clearly…'
+                  : 'Hold steady or perform a sign…';
         nextHud = {
           text: prompt,
           confidence: null,
@@ -521,26 +545,31 @@ function NativeHandScannerInner({
 
   const pillBorderColor =
     displayHud.tone === 'match'
-      ? 'rgba(88, 204, 2, 0.82)'
+      ? 'rgba(16, 185, 129, 0.85)'
       : displayHud.tone === 'motion'
-        ? 'rgba(255, 150, 0, 0.82)'
+        ? 'rgba(245, 158, 11, 0.85)'
         : displayHud.tone === 'uncertain'
-          ? 'rgba(255, 75, 75, 0.82)'
+          ? 'rgba(220, 38, 38, 0.85)'
           : displayHud.tone === 'cooldown'
-            ? 'rgba(166, 180, 191, 0.45)'
+            ? 'rgba(148, 163, 184, 0.45)'
             : 'rgba(255, 255, 255, 0.16)';
 
   const pillLabelColor =
     displayHud.tone === 'uncertain'
-      ? '#FFC800'
+      ? '#FBBF24'
       : displayHud.tone === 'motion'
-        ? '#FFB84D'
+        ? '#FCD34D'
         : displayHud.tone === 'cooldown'
-          ? '#A6B4BF'
+          ? '#94A3B8'
           : '#FFFFFF';
 
   const showHoldTrack = Boolean(
-    targetLabel || effectiveMode === 'alphabet' || effectiveMode === 'word' || effectiveMode === 'phrase',
+    targetLabel ||
+      effectiveMode === 'mixed' ||
+      effectiveMode === 'static' ||
+      effectiveMode === 'alphabet' ||
+      effectiveMode === 'word' ||
+      effectiveMode === 'phrase',
   );
 
   return (
@@ -712,7 +741,7 @@ const styles = StyleSheet.create({
   pillConf: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#58CC02',
+    color: '#2DD4BF',
   },
   holdTrack: {
     width: '80%',
@@ -725,7 +754,7 @@ const styles = StyleSheet.create({
   holdFill: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#58CC02',
+    backgroundColor: '#14B8A6',
     transformOrigin: 'left center',
   },
   overlay: {
@@ -754,7 +783,7 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 6,
-    backgroundColor: '#58CC02',
+    backgroundColor: '#0F766E',
     borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 10,

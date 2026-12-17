@@ -1,10 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { openExternalUrl, ResourceEmbed } from '@/components/ResourceEmbed';
-import { Card, Centered, ChunkyButton } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Card, Centered, ChunkyButton, LoadingState, StatusBadge } from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchResource } from '@/lib/api';
@@ -35,11 +35,7 @@ export default function ResourceDetailScreen() {
   }, [id]);
 
   if (loading) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <ActivityIndicator size="large" color={Palette.blue} />
-      </View>
-    );
+    return <LoadingState label="Loading resource…" />;
   }
 
   if (!resource) {
@@ -52,7 +48,6 @@ export default function ResourceDetailScreen() {
   }
 
   const category = categories.find((c) => c.id === resource.category_id);
-  const accent = resource.accent_color || category?.color || Palette.blue;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -69,17 +64,9 @@ export default function ResourceDetailScreen() {
 
           <Card style={styles.infoCard}>
             <View style={styles.metaRow}>
-              {category && (
-                <View style={[styles.badge, { backgroundColor: `${accent}20` }]}>
-                  <Text style={[styles.badgeText, { color: accent }]}>{category.name}</Text>
-                </View>
-              )}
+              {category && <StatusBadge label={category.name} tone="primary" />}
               {resource.language && (
-                <View style={[styles.badge, { backgroundColor: theme.muted }]}>
-                  <Text style={[styles.badgeText, { color: theme.textSecondary }]}>
-                    {resource.language.toUpperCase()}
-                  </Text>
-                </View>
+                <StatusBadge label={resource.language.toUpperCase()} tone="neutral" />
               )}
             </View>
 
@@ -121,11 +108,9 @@ const styles = StyleSheet.create({
   content: { gap: Spacing.lg },
   infoCard: { gap: Spacing.md },
   metaRow: { flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
-  badgeText: { fontSize: 12, fontWeight: '800' },
-  title: { fontSize: 22, fontWeight: '900' },
-  desc: { fontSize: 15, lineHeight: 22 },
+  title: { fontSize: 21, fontWeight: '800' },
+  desc: { fontSize: 14.5, lineHeight: 21 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   tag: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
-  tagText: { fontSize: 12, fontWeight: '700' },
+  tagText: { fontSize: 12, fontWeight: '600' },
 });

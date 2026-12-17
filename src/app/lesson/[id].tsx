@@ -2,11 +2,18 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SignPreview } from '@/components/SignPreview';
-import { Card, Centered, ChunkyButton, ProgressBar } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import {
+  Card,
+  Centered,
+  ChunkyButton,
+  LoadingState,
+  ProgressBar,
+  StatusBadge,
+} from '@/components/ui';
+import { getCategoryAccent, Palette, Radius, Spacing } from '@/constants/theme';
 import { CATEGORIES } from '@/content/curriculum';
 import { getSignDemo } from '@/content/sign-demos';
 import { findVocabById, PHRASES, type VocabEntry } from '@/content/vocabulary';
@@ -51,11 +58,7 @@ export default function LessonScreen() {
   }, [id]);
 
   if (loading) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.background }]}>
-        <ActivityIndicator size="large" color={Palette.green} />
-      </View>
-    );
+    return <LoadingState label="Loading lesson…" />;
   }
 
   if (!lesson || activeItems.length === 0) {
@@ -73,6 +76,7 @@ export default function LessonScreen() {
   const item = activeItems[safeIndex];
   const isLast = safeIndex === activeItems.length - 1;
   const catMeta = CATEGORIES[lesson.category];
+  const catAccent = getCategoryAccent(lesson.category, theme.isDark);
   void builtInSignSettings;
   void customSigns;
   const canCamera = item.recognizable && isSignRecognizable(lesson.language, item.sign_label);
@@ -81,7 +85,6 @@ export default function LessonScreen() {
   const directMediaUrl = item.media_url ?? directVocab?.previewMediaUrl ?? null;
   const itemDemo = getSignDemo(lesson.language, item.sign_label);
 
-  // Map multi-word FSL phrase lesson slugs to their step-by-step previews when no direct demo exists
   const PHRASE_SLUG_MAP: Record<string, string> = {
     'whats-your-name': 'what-is-your-name',
     'i-dont-understand': 'i-do-not-understand',
@@ -118,12 +121,12 @@ export default function LessonScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          {/* Lesson step bar */}
+          {/* Lesson step progress */}
           <View style={styles.progressRow}>
             <View style={{ flex: 1 }}>
               <ProgressBar
                 progress={(safeIndex + 1) / activeItems.length}
-                color={catMeta.color}
+                color={catAccent.color}
               />
             </View>
             <Text style={[styles.stepText, { color: theme.textSecondary }]}>
@@ -131,27 +134,29 @@ export default function LessonScreen() {
             </Text>
           </View>
 
-          {/* Main sign card */}
+          {/* Main instructional card */}
           <Card style={styles.signCard}>
             <View style={styles.cardHeader}>
-              <View style={[styles.signTile, { backgroundColor: `${catMeta.color}1F`, borderColor: catMeta.color }]}>
-                <Text style={[styles.signTileText, { color: catMeta.color }]} numberOfLines={1} adjustsFontSizeToFit>
+              <View
+                style={[
+                  styles.signTile,
+                  { backgroundColor: catAccent.soft, borderColor: theme.border },
+                ]}>
+                <Text
+                  style={[styles.signTileText, { color: catAccent.color }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit>
                   {item.sign_label.length <= 3 ? item.sign_label : item.meaning[0]}
                 </Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.catLabel, { color: catMeta.color }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.catLabel, { color: catAccent.color }]}>
                   {catMeta.title}
                 </Text>
                 <Text style={[styles.meaning, { color: theme.text }]}>{item.meaning}</Text>
-                {practiced && (
-                  <View style={styles.practicedBadge}>
-                    <Ionicons name="checkmark-circle" size={16} color={theme.accentGreen} />
-                    <Text style={[styles.practicedText, { color: theme.accentGreen }]}>
-                      Signed with camera!
-                    </Text>
-                  </View>
-                )}
+                {practiced ? (
+                  <StatusBadge label="Signed with camera" tone="success" icon="checkmark" />
+                ) : null}
               </View>
             </View>
 
@@ -167,8 +172,8 @@ export default function LessonScreen() {
                         style={[
                           styles.phraseStepPill,
                           {
-                            backgroundColor: active ? Palette.purple : theme.muted,
-                            borderColor: active ? Palette.purpleDark : theme.border,
+                            backgroundColor: active ? theme.tint : theme.muted,
+                            borderColor: active ? theme.tint : theme.border,
                           },
                         ]}>
                         <Text
@@ -205,8 +210,11 @@ export default function LessonScreen() {
             )}
 
             <View style={[styles.instrBox, { backgroundColor: theme.muted }]}>
+              <Text style={[styles.instrHeading, { color: theme.textSecondary }]}>
+                Handshape &amp; execution notes
+              </Text>
               <Text style={[styles.instrText, { color: theme.text }]}>
-                {item.instructions || 'Watch the demonstration and copy the handshape.'}
+                {item.instructions || 'Watch the demonstration and match the handshape carefully.'}
               </Text>
             </View>
 
@@ -216,11 +224,14 @@ export default function LessonScreen() {
                   onPress={() => setShowCamera((s) => !s)}
                   style={[
                     styles.cameraToggle,
-                    { borderColor: showCamera ? Palette.blue : theme.border, backgroundColor: theme.card },
+                    {
+                      borderColor: showCamera ? theme.tint : theme.border,
+                      backgroundColor: showCamera ? theme.greenSoft : theme.card,
+                    },
                   ]}>
-                  <Ionicons name="camera" size={18} color={Palette.blue} />
+                  <Ionicons name="videocam-outline" size={18} color={theme.tint} />
                   <Text style={[styles.cameraToggleText, { color: theme.text }]}>
-                    {showCamera ? 'Hide camera practice' : 'Try signing with camera'}
+                    {showCamera ? 'Hide camera practice' : 'Practice with camera'}
                   </Text>
                   <Ionicons
                     name={showCamera ? 'chevron-up' : 'chevron-down'}
@@ -230,19 +241,22 @@ export default function LessonScreen() {
                 </Pressable>
 
                 {showCamera && (
-                  <HandScanner
-                    language={lesson.language}
-                    targetLabel={item.sign_label}
-                    allowedLabels={activeItems.map((it) => it.sign_label)}
-                    height={300}
-                    onMatch={onMatch}
-                  />
+                  <View style={[styles.scannerWrap, { borderColor: theme.border }]}>
+                    <HandScanner
+                      language={lesson.language}
+                      mode="practice"
+                      targetLabel={item.sign_label}
+                      allowedLabels={activeItems.map((it) => it.sign_label)}
+                      height={300}
+                      onMatch={onMatch}
+                    />
+                  </View>
                 )}
               </View>
             )}
           </Card>
 
-          {/* Sign pills strip for quick jump */}
+          {/* Quick-jump sign pills */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -257,8 +271,8 @@ export default function LessonScreen() {
                   style={[
                     styles.pill,
                     {
-                      backgroundColor: active ? catMeta.color : theme.card,
-                      borderColor: active ? catMeta.color : done ? Palette.green : theme.border,
+                      backgroundColor: active ? catAccent.color : theme.card,
+                      borderColor: active ? catAccent.color : done ? Palette.primary : theme.border,
                     },
                   ]}>
                   <Text
@@ -273,11 +287,11 @@ export default function LessonScreen() {
             })}
           </ScrollView>
 
-          {/* Navigation buttons */}
+          {/* Navigation actions */}
           <View style={styles.navRow}>
             {safeIndex > 0 ? (
               <ChunkyButton
-                title="Back"
+                title="Previous"
                 variant="outline"
                 onPress={() => go(safeIndex - 1)}
                 style={{ flex: 1 }}
@@ -286,9 +300,9 @@ export default function LessonScreen() {
 
             {isLast ? (
               <ChunkyButton
-                title="Take Lesson Quiz"
+                title="Start Assessment"
                 variant="green"
-                icon="trophy"
+                icon="checkmark-done"
                 onPress={() =>
                   router.replace({ pathname: '/quiz/[id]', params: { id: lesson.id } })
                 }
@@ -313,7 +327,7 @@ export default function LessonScreen() {
               hitSlop={6}
               style={styles.skipQuiz}>
               <Text style={[styles.skipQuizText, { color: theme.accentBlue }]}>
-                Already know these? Skip straight to quiz
+                Skip ahead to lesson assessment
               </Text>
             </Pressable>
           )}
@@ -326,61 +340,61 @@ export default function LessonScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md, padding: Spacing.xl },
-  notFound: { fontSize: 18, fontWeight: '800' },
+  notFound: { fontSize: 17, fontWeight: '700' },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  stepText: { fontSize: 13, fontWeight: '800' },
+  stepText: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   signCard: { gap: Spacing.lg },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   signTile: {
-    width: 68,
-    height: 68,
+    width: 64,
+    height: 64,
     borderRadius: Radius.lg,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 6,
   },
-  signTileText: { fontSize: 32, fontWeight: '900' },
-  catLabel: { fontSize: 13, fontWeight: '700' },
-  meaning: { fontSize: 23, fontWeight: '900', marginTop: 2, letterSpacing: -0.3 },
-  practicedBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  practicedText: { fontSize: 13, fontWeight: '800' },
-  instrBox: { padding: Spacing.md, borderRadius: Radius.md },
-  instrText: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  signTileText: { fontSize: 28, fontWeight: '800' },
+  catLabel: { fontSize: 12.5, fontWeight: '700' },
+  meaning: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+  instrBox: { padding: Spacing.md, borderRadius: Radius.md, gap: 4 },
+  instrHeading: { fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  instrText: { fontSize: 14.5, lineHeight: 21, fontWeight: '500' },
   cameraSection: { gap: Spacing.sm },
   cameraToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 48,
-    padding: Spacing.md,
+    minHeight: 46,
+    paddingHorizontal: Spacing.md,
     borderRadius: Radius.md,
     borderWidth: 1,
   },
   cameraToggleText: { flex: 1, fontSize: 14, fontWeight: '700' },
+  scannerWrap: { borderRadius: Radius.xl, borderWidth: 1, overflow: 'hidden' },
   pillRow: { gap: Spacing.sm, paddingVertical: 2 },
   pill: {
-    minHeight: 40,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-  },
-  pillText: { fontSize: 13, fontWeight: '700' },
-  phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
-  phraseStepPill: {
     minHeight: 38,
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: Radius.pill,
     borderWidth: 1,
   },
-  phraseStepText: { fontSize: 12, fontWeight: '800' },
+  pillText: { fontSize: 13, fontWeight: '600' },
+  phraseStepRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
+  phraseStepPill: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  phraseStepText: { fontSize: 12, fontWeight: '700' },
   navRow: { flexDirection: 'row', gap: Spacing.md },
-  skipQuiz: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
-  skipQuizText: { fontSize: 14, fontWeight: '700' },
+  skipQuiz: { alignItems: 'center', minHeight: 42, justifyContent: 'center' },
+  skipQuizText: { fontSize: 13.5, fontWeight: '600' },
 });

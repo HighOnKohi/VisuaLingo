@@ -114,10 +114,16 @@ internal class HandTrackerView(
   private val consecutiveEmptyCount = AtomicInteger(0)
   private val lastEmptyEmitMs = AtomicLong(0L)
 
-  // FPS & latency tracking (updated on MediaPipe callback thread)
+  // FPS & latency tracking (updated on camera/MediaPipe threads)
   private var perfWindowStartMs = SystemClock.uptimeMillis()
   private var perfFrames = 0
   private var lastMeasuredFps = 0
+  private var lastCameraFps = 0
+  private var lastAvgInferMs = 0
+  private var inferMsSum = 0.0
+  private val cameraWindowStartMs = AtomicLong(SystemClock.uptimeMillis())
+  private val cameraWindowFrames = AtomicInteger(0)
+  private val totalDroppedFrames = AtomicInteger(0)
 
   // Reusable pixel buffers (touched ONLY on inferenceExecutor)
   private var rawBitmap: Bitmap? = null
@@ -410,12 +416,16 @@ internal class HandTrackerView(
 
     val nowMs = SystemClock.uptimeMillis()
     perfFrames += 1
+    inferMsSum += inferMs
     val elapsedPerf = nowMs - perfWindowStartMs
     if (elapsedPerf >= 1000L) {
       lastMeasuredFps = ((perfFrames * 1000L) / elapsedPerf.coerceAtLeast(1L)).toInt()
+      lastAvgInferMs = (inferMsSum / perfFrames.coerceAtLeast(1)).toInt()
       perfFrames = 0
+      inferMsSum = 0.0
       perfWindowStartMs = nowMs
     }
+    val droppedNow = totalDroppedFrames.get()
 
     val landmarkLists = result.landmarks()
     val handednessLists = result.handedness()
@@ -433,7 +443,10 @@ internal class HandTrackerView(
       val emptyPayload = mapOf<String, Any>(
         "timestampMs" to result.timestampMs().toDouble(),
         "inferMs" to inferMs,
+        "avgInferMs" to lastAvgInferMs,
         "fps" to lastMeasuredFps,
+        "cameraFps" to lastCameraFps,
+        "droppedFrames" to droppedNow,
         "delegate" to activeDelegate,
         "hands" to emptyList<Map<String, Any>>()
       )
@@ -495,7 +508,10 @@ internal class HandTrackerView(
     val payload = mapOf<String, Any>(
       "timestampMs" to result.timestampMs().toDouble(),
       "inferMs" to inferMs,
+      "avgInferMs" to lastAvgInferMs,
       "fps" to lastMeasuredFps,
+      "cameraFps" to lastCameraFps,
+      "droppedFrames" to droppedNow,
       "delegate" to activeDelegate,
       "hands" to handsPayload
     )
@@ -637,7 +653,16 @@ internal class HandTrackerView(
       val landmarker = synchronized(landmarkerLock) { handLandmarker } ?: return
 
       val nowMs = SystemClock.uptimeMillis()
+      val camFrames = cameraWindowFrames.incrementAndGet()
+      val camStart = cameraWindowStartMs.get()
+      val camElapsed = nowMs - camStart
+      if (camElapsed >= 1000L && cameraWindowStartMs.compareAndSet(camStart, nowMs)) {
+        lastCameraFps = ((camFrames * 1000L) / camElapsed.coerceAtLeast(1L)).toInt()
+        cameraWindowFrames.set(0)
+      }
+
       if (!isInferring.compareAndSet(false, true)) {
+        totalDroppedFrames.incrementAndGet()
         // Safety recovery in case a callback was ever dropped
         if (nowMs - lastInferStartMs.get() > INFER_STUCK_TIMEOUT_MS) {
           isInferring.set(false)

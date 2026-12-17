@@ -161,6 +161,92 @@ export function sequenceV1(
   return out;
 }
 
+/**
+ * Timestamp-aware trajectory normalization & linear time resampling.
+ * When real timestamps are available and non-uniform (due to dropped camera frames on mobile),
+ * samples are interpolated by actual elapsed milliseconds rather than raw frame index so fast/slow
+ * bursts do not warp gesture timing. Falls back to `sequenceV1` when timestamps are absent.
+ */
+export function sequenceV1Timed(
+  rawFrames: number[][],
+  timestamps: number[] | null | undefined,
+  durationMs: number,
+  targetFrames = SEQ_FRAMES,
+): number[] | null {
+  if (!timestamps || timestamps.length !== rawFrames.length) {
+    return sequenceV1(rawFrames, durationMs, targetFrames);
+  }
+
+  const frames: number[][] = [];
+  const ts: number[] = [];
+  for (let idx = 0; idx < rawFrames.length; idx++) {
+    const f = rawFrames[idx];
+    const tVal = timestamps[idx];
+    if (f && f.length === FRAME_DIM && Number.isFinite(tVal)) {
+      frames.push(f);
+      ts.push(tVal);
+    }
+  }
+
+  const n = frames.length;
+  if (n < 2 || targetFrames < 2) return null;
+
+  const t0 = ts[0];
+  const tLast = ts[n - 1];
+  let nonDecreasing = tLast > t0;
+  for (let i = 1; i < n && nonDecreasing; i++) {
+    if (ts[i] < ts[i - 1]) nonDecreasing = false;
+  }
+  if (!nonDecreasing) {
+    return sequenceV1(frames, durationMs, targetFrames);
+  }
+
+  let cx = 0;
+  let cy = 0;
+  let m = 0;
+  for (const f of frames) {
+    cx += f[A_POS];
+    cy += f[A_POS + 1];
+    m += f[A_POS + 2];
+  }
+  cx /= n;
+  cy /= n;
+  m /= n;
+  if (!(m > 0)) m = 1;
+
+  const norm = frames.map((f) => {
+    const g = f.slice();
+    g[A_POS] = (f[A_POS] - cx) / m;
+    g[A_POS + 1] = (f[A_POS + 1] - cy) / m;
+    g[A_POS + 2] = f[A_POS + 2] / m;
+    if (f[B_PRESENT] > 0) {
+      g[B_POS] = (f[B_POS] - cx) / m;
+      g[B_POS + 1] = (f[B_POS + 1] - cy) / m;
+      g[B_POS + 2] = f[B_POS + 2] / m;
+    }
+    return g;
+  });
+
+  const totalSpan = tLast - t0;
+  const out: number[] = [];
+  let cursor = 0;
+  for (let k = 0; k < targetFrames; k++) {
+    const targetT = t0 + (k * totalSpan) / (targetFrames - 1);
+    while (cursor < n - 2 && ts[cursor + 1] < targetT) {
+      cursor += 1;
+    }
+    const i0 = cursor;
+    const i1 = Math.min(n - 1, cursor + 1);
+    const segDt = ts[i1] - ts[i0];
+    const w = segDt > 1e-6 ? Math.max(0, Math.min(1, (targetT - ts[i0]) / segDt)) : 0;
+    const f0 = norm[i0];
+    const f1 = norm[i1];
+    for (let d = 0; d < FRAME_DIM; d++) out.push(f0[d] * (1 - w) + f1[d] * w);
+  }
+  out.push(Math.min(Math.max(durationMs, 0), MAX_DURATION_MS) / MAX_DURATION_MS);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Motion segmentation: idle -> moving -> idle produces one candidate sign segment.
 // Bridges brief MediaPipe tracking dropouts (<= maxDropoutMs) and discards tiny jitter.
@@ -204,6 +290,7 @@ export const DEFAULT_SEGMENTER: SegmenterOptions = {
 export interface Segment {
   frames: number[][];
   durationMs: number;
+  timestamps?: number[];
 }
 
 interface Timed {
@@ -427,7 +514,11 @@ export class MotionSegmenter {
     const rawFrames = this.active.map((f) => f.v);
     const stats = segmentMotionStats(rawFrames);
     if (!hasDeliberateMotion(stats, this.opts.minPath)) return null;
-    return { frames: rawFrames, durationMs };
+    return {
+      frames: rawFrames,
+      durationMs,
+      timestamps: this.active.map((f) => f.t),
+    };
   }
 
   reset(): void {

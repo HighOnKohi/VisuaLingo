@@ -19,11 +19,15 @@ const KEY_SETTINGS = 'visualingo.settings.v1';
 const KEY_CUSTOM_SIGNS = 'visualingo.custom_signs.v1';
 const KEY_BUILT_IN_SIGN_SETTINGS = 'visualingo.built_in_signs.v1';
 
+export type ThemeModePref = 'system' | 'light' | 'dark';
+
 export interface LocalSettings {
   language: SignLanguage;
   daily_goal_xp: number;
   camera_enabled: boolean;
   onboarded: boolean;
+  theme_mode: ThemeModePref;
+  show_perf_panel: boolean;
 }
 
 export const DEFAULT_SETTINGS: LocalSettings = {
@@ -31,6 +35,8 @@ export const DEFAULT_SETTINGS: LocalSettings = {
   daily_goal_xp: 20,
   camera_enabled: true,
   onboarded: false,
+  theme_mode: 'system',
+  show_perf_panel: false,
 };
 
 function emptySnapshot(goal: number): ProgressSnapshot {

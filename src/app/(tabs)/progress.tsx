@@ -3,9 +3,17 @@ import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Card, Centered, ProgressBar, TopStatsBar } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
-import { CATEGORIES, LANGUAGES } from '@/content/curriculum';
+import {
+  Card,
+  Centered,
+  ProgressBar,
+  ProgressCard,
+  ScreenHeader,
+  StatusBadge,
+  TopStatsBar,
+} from '@/components/ui';
+import { getCategoryAccent, Spacing } from '@/constants/theme';
+import { CATEGORIES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { addDays, effectiveStreak, parseLocalDate, toLocalDateString } from '@/lib/dates';
@@ -27,7 +35,6 @@ export default function ProgressScreen() {
   );
   const todayXp = activityByDate[today]?.xp ?? 0;
 
-  // Last 7 days strip
   const last7 = useMemo(() => {
     return Array.from({ length: 7 }, (_, idx) => {
       const date = addDays(today, idx - 6);
@@ -41,7 +48,6 @@ export default function ProgressScreen() {
     });
   }, [activityByDate, today]);
 
-  // 84-day (12-week) activity heatmap
   const heatmapDays = useMemo(() => {
     return Array.from({ length: 84 }, (_, idx) => {
       const date = addDays(today, idx - 83);
@@ -64,6 +70,10 @@ export default function ProgressScreen() {
     (l) => progress.progress[l.id]?.status === 'completed',
   ).length;
 
+  const coursePct = activeLessons.length
+    ? Math.round((completedLessons * 100) / activeLessons.length)
+    : 0;
+
   const avgScore = useMemo(() => {
     if (!attempts.length) return 0;
     const sum = attempts.reduce(
@@ -75,9 +85,9 @@ export default function ProgressScreen() {
 
   const heatColor = (xp: number) => {
     if (xp <= 0) return theme.muted;
-    if (xp < stats.daily_goal_xp * 0.5) return theme.isDark ? '#2B5E16' : '#B8F28B';
-    if (xp < stats.daily_goal_xp) return theme.isDark ? '#3F8E1A' : '#7EE030';
-    return Palette.green;
+    if (xp < stats.daily_goal_xp * 0.5) return theme.isDark ? '#134E4A' : '#99F6E4';
+    if (xp < stats.daily_goal_xp) return theme.isDark ? '#0F766E' : '#2DD4BF';
+    return theme.tint;
   };
 
   return (
@@ -86,43 +96,62 @@ export default function ProgressScreen() {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <Centered style={styles.content}>
-          <Text style={[styles.title, { color: theme.text }]}>Progress</Text>
+          <ScreenHeader
+            title="Learning Analytics"
+            subtitle="Track mastery across Filipino Sign Language units and assessments."
+          />
 
-          {/* Unified 2x2 summary card */}
-          <Card style={styles.summaryCard}>
-            <View style={styles.summaryGrid}>
-              <View style={[styles.summaryItem, { backgroundColor: theme.muted }]}>
-                <Text style={[styles.statBig, { color: theme.accentOrange }]}>{streak}</Text>
-                <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Day streak</Text>
-              </View>
-              <View style={[styles.summaryItem, { backgroundColor: theme.muted }]}>
-                <Text style={[styles.statBig, { color: theme.text }]}>{stats.longest_streak}</Text>
-                <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Best streak</Text>
-              </View>
-              <View style={[styles.summaryItem, { backgroundColor: theme.muted }]}>
-                <Text style={[styles.statBig, { color: theme.accentGreen }]}>{stats.xp}</Text>
-                <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Total XP</Text>
-              </View>
-              <View style={[styles.summaryItem, { backgroundColor: theme.muted }]}>
-                <Text style={[styles.statBig, { color: theme.text }]}>
-                  {completedLessons}/{activeLessons.length}
-                </Text>
-                <Text style={[styles.statLbl, { color: theme.textSecondary }]}>
-                  {LANGUAGES[language].short} lessons
-                </Text>
-              </View>
-            </View>
-          </Card>
+          {/* Overall curriculum mastery progress */}
+          <ProgressCard
+            label="FSL Curriculum Mastery"
+            valueText={`${completedLessons}/${activeLessons.length} lessons (${coursePct}%)`}
+            progress={activeLessons.length ? completedLessons / activeLessons.length : 0}
+          />
 
-          {/* Daily goal + 7-day streak strip */}
+          {/* Clean 2x2 metric tiles */}
+          <View style={styles.summaryGrid}>
+            <Card style={styles.summaryItem}>
+              <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Quiz Average</Text>
+              <Text style={[styles.statBig, { color: theme.tint }]}>
+                {attempts.length > 0 ? `${avgScore}%` : '—'}
+              </Text>
+              <Text style={[styles.statHint, { color: theme.textSecondary }]}>
+                {attempts.length} {attempts.length === 1 ? 'attempt' : 'attempts'}
+              </Text>
+            </Card>
+            <Card style={styles.summaryItem}>
+              <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Active Days</Text>
+              <Text style={[styles.statBig, { color: theme.text }]}>{activity.length}</Text>
+              <Text style={[styles.statHint, { color: theme.textSecondary }]}>
+                {streak > 0 ? `${streak}-day streak` : `Best: ${stats.longest_streak}d`}
+              </Text>
+            </Card>
+            <Card style={styles.summaryItem}>
+              <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Today’s Goal</Text>
+              <Text style={[styles.statBig, { color: theme.accentBlue }]}>
+                {todayXp}/{stats.daily_goal_xp}
+              </Text>
+              <Text style={[styles.statHint, { color: theme.textSecondary }]}>Daily XP</Text>
+            </Card>
+            <Card style={styles.summaryItem}>
+              <Text style={[styles.statLbl, { color: theme.textSecondary }]}>Total XP</Text>
+              <Text style={[styles.statBig, { color: theme.accentOrange }]}>{stats.xp}</Text>
+              <Text style={[styles.statHint, { color: theme.textSecondary }]}>Cumulative</Text>
+            </Card>
+          </View>
+
+          {/* Weekly consistency */}
           <Card style={styles.sectionCard}>
             <View style={styles.rowBetween}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>This week</Text>
-              <Text style={[styles.goalText, { color: theme.accentGreen }]}>
-                Today: {todayXp}/{stats.daily_goal_xp} XP
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>7-day consistency</Text>
+              <Text style={[styles.mutedSmall, { color: theme.tint }]}>
+                {last7.filter((d) => d.active).length}/7 days active
               </Text>
             </View>
-            <ProgressBar progress={stats.daily_goal_xp > 0 ? todayXp / stats.daily_goal_xp : 0} />
+            <ProgressBar
+              progress={stats.daily_goal_xp > 0 ? todayXp / stats.daily_goal_xp : 0}
+              color={theme.tint}
+            />
 
             <View style={styles.weekRow}>
               {last7.map((d) => (
@@ -131,12 +160,12 @@ export default function ProgressScreen() {
                     style={[
                       styles.weekDot,
                       {
-                        backgroundColor: d.active ? Palette.orange : theme.muted,
-                        borderColor: d.isToday ? theme.accentOrange : 'transparent',
-                        borderWidth: d.isToday ? 2 : 0,
+                        backgroundColor: d.active ? theme.tint : theme.muted,
+                        borderColor: d.isToday ? theme.accentOrange : theme.border,
+                        borderWidth: d.isToday ? 2 : 1,
                       },
                     ]}>
-                    {d.active ? <Ionicons name="flame" size={16} color="#FFFFFF" /> : null}
+                    {d.active ? <Ionicons name="checkmark" size={16} color="#FFFFFF" /> : null}
                   </View>
                   <Text
                     style={[
@@ -150,7 +179,7 @@ export default function ProgressScreen() {
             </View>
           </Card>
 
-          {/* 12-week activity calendar */}
+          {/* 12-week study heatmap */}
           <Card style={styles.sectionCard}>
             <View style={styles.rowBetween}>
               <Text style={[styles.sectionTitle, { color: theme.text }]}>12-week activity</Text>
@@ -175,6 +204,7 @@ export default function ProgressScreen() {
               const unit = activeLessons.filter((l) => l.category === cat);
               const done = unit.filter((l) => progress.progress[l.id]?.status === 'completed').length;
               const meta = CATEGORIES[cat];
+              const accent = getCategoryAccent(cat, theme.isDark);
               return (
                 <View key={cat} style={styles.catRow}>
                   <View style={styles.rowBetween}>
@@ -182,7 +212,7 @@ export default function ProgressScreen() {
                       <Ionicons
                         name={meta.icon as keyof typeof Ionicons.glyphMap}
                         size={16}
-                        color={meta.color}
+                        color={accent.color}
                       />
                       <Text style={[styles.catName, { color: theme.text }]}>{meta.title}</Text>
                     </View>
@@ -192,8 +222,8 @@ export default function ProgressScreen() {
                   </View>
                   <ProgressBar
                     progress={unit.length ? done / unit.length : 0}
-                    color={meta.color}
-                    height={8}
+                    color={accent.color}
+                    height={7}
                   />
                 </View>
               );
@@ -203,17 +233,15 @@ export default function ProgressScreen() {
           {/* Recent quiz results */}
           <Card style={styles.sectionCard}>
             <View style={styles.rowBetween}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent quizzes</Text>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent assessments</Text>
               {attempts.length > 0 && (
-                <Text style={[styles.mutedSmall, { color: theme.accentGreen }]}>
-                  Avg {avgScore}%
-                </Text>
+                <StatusBadge label={`Avg ${avgScore}%`} tone="primary" />
               )}
             </View>
 
             {attempts.length === 0 ? (
               <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                Complete your first lesson quiz to see your scores here.
+                Complete a lesson assessment to review scores and trends here.
               </Text>
             ) : (
               attempts.slice(0, 12).map((a) => {
@@ -236,13 +264,13 @@ export default function ProgressScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.attemptTitle, { color: theme.text }]} numberOfLines={1}>
-                        {lesson?.title ?? 'Lesson quiz'}
+                        {lesson?.title ?? 'Lesson assessment'}
                       </Text>
                       <Text style={[styles.attemptMeta, { color: theme.textSecondary }]}>
                         {a.score}/{a.total} ({pct}%) · {new Date(a.created_at).toLocaleDateString()}
                       </Text>
                     </View>
-                    <Text style={[styles.attemptXp, { color: theme.accentOrange }]}>
+                    <Text style={[styles.attemptXp, { color: theme.textSecondary }]}>
                       +{a.xp_earned} XP
                     </Text>
                   </View>
@@ -260,28 +288,24 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.md + 2 },
-  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.3 },
-  summaryCard: { padding: Spacing.md },
   summaryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.sm,
+    gap: Spacing.sm + 2,
   },
   summaryItem: {
     flexGrow: 1,
     flexBasis: '46%',
-    alignItems: 'center',
-    gap: 2,
     paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    gap: 3,
   },
-  statBig: { fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  statBig: { fontSize: 23, fontWeight: '800', fontVariant: ['tabular-nums'] },
   statLbl: { fontSize: 12, fontWeight: '600' },
+  statHint: { fontSize: 11.5, fontWeight: '500' },
   sectionCard: { gap: Spacing.md },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
-  sectionTitle: { fontSize: 16, fontWeight: '800' },
-  goalText: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  sectionTitle: { fontSize: 15.5, fontWeight: '700' },
   mutedSmall: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
   weekRow: {
     flexDirection: 'row',
@@ -296,7 +320,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  weekLabel: { fontSize: 12, fontWeight: '800' },
+  weekLabel: { fontSize: 12, fontWeight: '700' },
   heatmap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -305,11 +329,11 @@ const styles = StyleSheet.create({
   heatCell: {
     width: 14,
     height: 14,
-    borderRadius: 4,
+    borderRadius: 3,
   },
   catRow: { gap: 6 },
   catLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  catName: { fontSize: 14, fontWeight: '700' },
+  catName: { fontSize: 14, fontWeight: '600' },
   emptyText: { fontSize: 13, lineHeight: 19 },
   attemptRow: {
     flexDirection: 'row',
@@ -325,7 +349,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  attemptTitle: { fontSize: 14, fontWeight: '800' },
+  attemptTitle: { fontSize: 14, fontWeight: '700' },
   attemptMeta: { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
-  attemptXp: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  attemptXp: { fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

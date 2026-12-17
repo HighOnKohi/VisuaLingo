@@ -11,7 +11,10 @@ export interface NativeHandPayload {
 export interface NativeLandmarksEvent {
   timestampMs: number;
   inferMs: number;
+  avgInferMs?: number;
   fps: number;
+  cameraFps?: number;
+  droppedFrames?: number;
   delegate: string;
   hands: NativeHandPayload[];
 }

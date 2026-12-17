@@ -66,7 +66,7 @@ import type {
 
 type VisFilter = 'all' | 'visible' | 'hidden';
 
-const SWATCHES = ['#58CC02', '#1CB0F6', '#FF9600', '#FF4B4B', '#CE82FF', '#FFC800', '#00B894'];
+const SWATCHES = ['#0F766E', '#0369A1', '#D97706', '#DC2626', '#4F46E5', '#0D9488', '#64748B'];
 const ICONS: (keyof typeof Ionicons.glyphMap)[] = [
   'play-circle',
   'hand-left',

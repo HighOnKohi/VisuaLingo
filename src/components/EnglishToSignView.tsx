@@ -411,7 +411,7 @@ const styles = StyleSheet.create({
   exampleStrip: { gap: Spacing.sm, paddingVertical: 2 },
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   resultCard: { gap: Spacing.md },
-  resultTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
+  resultTitle: { fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
   resultSubTitle: { fontSize: 13, fontWeight: '600', marginTop: 2 },
   glossStrip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.xs + 2 },
   glossPill: {

@@ -2,18 +2,28 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Card, Centered, ChunkyButton, ProgressBar, TopStatsBar } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import {
+  Card,
+  Centered,
+  ChunkyButton,
+  EmptyState,
+  FilterPill,
+  LearningCard,
+  ProgressBar,
+  ScreenHeader,
+  SectionHeader,
+  StatusBadge,
+  TopStatsBar,
+} from '@/components/ui';
+import { getCategoryAccent, Radius, Spacing } from '@/constants/theme';
 import { CATEGORIES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -24,10 +34,9 @@ const CATEGORY_ORDER: LessonCategory[] = ['alphabet', 'numbers', 'words', 'phras
 
 export default function LearnScreen() {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
-  const isNarrow = width < 430;
-  const { language, lessons, progress, permissions, refreshAll } = useApp();
+  const { language, profile, lessons, progress, permissions, refreshAll } = useApp();
   const canManageLessons = permissions.manage_lessons;
+  const [selectedCat, setSelectedCat] = useState<'all' | LessonCategory>('all');
   const [refreshing, setRefreshing] = useState(false);
 
   const today = toLocalDateString();
@@ -37,6 +46,16 @@ export default function LearnScreen() {
   const activeLessons = useMemo(
     () => lessons.filter((l) => l.is_published),
     [lessons],
+  );
+
+  const lessonById = useMemo(
+    () => Object.fromEntries(lessons.map((l) => [l.id, l])),
+    [lessons],
+  );
+
+  const completedTotal = useMemo(
+    () => activeLessons.filter((l) => progress.progress[l.id]?.status === 'completed').length,
+    [activeLessons, progress.progress],
   );
 
   const grouped = useMemo(() => {
@@ -52,11 +71,20 @@ export default function LearnScreen() {
     return map;
   }, [activeLessons]);
 
-  // Recommend the first incomplete lesson as the "Continue" CTA.
   const nextLesson = useMemo(
     () => activeLessons.find((l) => progress.progress[l.id]?.status !== 'completed') ?? activeLessons[0],
     [activeLessons, progress.progress],
   );
+
+  const visibleCategories = useMemo(
+    () =>
+      selectedCat === 'all'
+        ? CATEGORY_ORDER
+        : CATEGORY_ORDER.filter((cat) => cat === selectedCat),
+    [selectedCat],
+  );
+
+  const recentAttempts = progress.attempts.slice(0, 3);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -67,7 +95,7 @@ export default function LearnScreen() {
     }
   };
 
-  const pathOffsets = isNarrow ? [0, -10, -5, 8, 10, 0] : [0, -22, -12, 18, 22, 0];
+  const greetingName = profile?.display_name?.trim();
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
@@ -77,139 +105,135 @@ export default function LearnScreen() {
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Centered style={styles.content}>
-          {/* Slim daily goal + Continue CTA */}
-          <Card style={styles.continueCard}>
-            <View style={styles.goalRow}>
-              <Text style={[styles.goalLabel, { color: theme.textSecondary }]}>
-                {todayXp >= dailyGoal ? 'Daily goal met' : 'Daily goal'}
+          <ScreenHeader
+            title={greetingName ? `Welcome back, ${greetingName}` : 'Filipino Sign Language'}
+            subtitle={`${completedTotal} of ${activeLessons.length} lessons completed`}
+            right={
+              <StatusBadge
+                label={todayXp >= dailyGoal ? 'Goal met' : `${todayXp}/${dailyGoal} XP`}
+                tone={todayXp >= dailyGoal ? 'success' : 'primary'}
+              />
+            }
+          />
+
+          {/* Continue Learning & Daily Progress Hero Card */}
+          <Card style={styles.heroCard}>
+            <View style={styles.heroTop}>
+              <Text style={[styles.heroLabel, { color: theme.textSecondary }]}>
+                Daily study target
               </Text>
-              <Text style={[styles.xpText, { color: theme.accentGreen }]}>
-                {todayXp}/{dailyGoal} XP
+              <Text style={[styles.heroMetric, { color: theme.tint }]}>
+                {todayXp} / {dailyGoal} XP
               </Text>
             </View>
             <ProgressBar
               progress={dailyGoal > 0 ? todayXp / dailyGoal : 0}
-              color={todayXp >= dailyGoal ? Palette.yellow : Palette.green}
+              color={todayXp >= dailyGoal ? theme.accentOrange : theme.tint}
               height={7}
             />
-            {nextLesson && (
-              <View style={styles.continueRow}>
-                <View style={{ flex: 1, minWidth: 140 }}>
-                  <Text style={[styles.upNextLabel, { color: theme.textSecondary }]}>
-                    {progress.progress[nextLesson.id] ? 'Continue' : 'Up next'}
+
+            {nextLesson ? (
+              <View style={[styles.continueBox, { backgroundColor: theme.muted }]}>
+                <View style={styles.continueCopy}>
+                  <Text style={[styles.continueEyebrow, { color: theme.textSecondary }]}>
+                    {progress.progress[nextLesson.id] ? 'Continue learning' : 'Recommended next'}
                   </Text>
-                  <Text style={[styles.upNextTitle, { color: theme.text }]} numberOfLines={1}>
+                  <Text style={[styles.continueTitle, { color: theme.text }]} numberOfLines={1}>
                     {nextLesson.title}
+                  </Text>
+                  <Text style={[styles.continueMeta, { color: theme.textSecondary }]}>
+                    {CATEGORIES[nextLesson.category].title} ·{' '}
+                    {nextLesson.items.filter((it) => it.is_published !== false).length} signs
                   </Text>
                 </View>
                 <ChunkyButton
                   title={progress.progress[nextLesson.id] ? 'Continue' : 'Start'}
                   compact
-                  icon="play"
+                  icon="arrow-forward"
                   onPress={() =>
                     router.push({ pathname: '/lesson/[id]', params: { id: nextLesson.id } })
                   }
                 />
               </View>
-            )}
+            ) : null}
           </Card>
 
-          {/* Clean units & gentle winding lesson path */}
-          {CATEGORY_ORDER.map((cat, unitIdx) => {
+          {/* Category filter pills */}
+          {activeLessons.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}>
+              <FilterPill
+                label="All units"
+                active={selectedCat === 'all'}
+                color={theme.tint}
+                onPress={() => setSelectedCat('all')}
+              />
+              {CATEGORY_ORDER.map((cat) => {
+                if (!grouped[cat].length) return null;
+                return (
+                  <FilterPill
+                    key={cat}
+                    label={CATEGORIES[cat].title}
+                    active={selectedCat === cat}
+                    color={theme.tint}
+                    onPress={() => setSelectedCat(cat)}
+                  />
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {/* Structured curriculum sections */}
+          {visibleCategories.map((cat) => {
             const unitLessons = grouped[cat];
             if (!unitLessons.length) return null;
             const meta = CATEGORIES[cat];
+            const accent = getCategoryAccent(cat, theme.isDark);
             const completedCount = unitLessons.filter(
               (l) => progress.progress[l.id]?.status === 'completed',
             ).length;
 
             return (
               <View key={cat} style={styles.unitSection}>
-                <View style={[styles.unitHeader, { borderBottomColor: theme.border }]}>
-                  <View style={[styles.unitIconPill, { backgroundColor: theme.greenSoft }]}>
-                    <Ionicons
-                      name={meta.icon as keyof typeof Ionicons.glyphMap}
-                      size={18}
-                      color={theme.accentGreen}
-                    />
-                  </View>
-                  <Text style={[styles.unitTitle, { color: theme.text }]} numberOfLines={1}>
-                    Unit {unitIdx + 1} · {meta.title}
-                  </Text>
-                  <Text style={[styles.unitCount, { color: theme.textSecondary }]}>
-                    {completedCount}/{unitLessons.length} done
-                  </Text>
-                </View>
+                <SectionHeader
+                  title={meta.title}
+                  meta={`${completedCount}/${unitLessons.length} completed`}
+                />
 
-                <View style={styles.path}>
-                  {unitLessons.map((lesson, idx) => {
+                <View style={styles.lessonList}>
+                  {unitLessons.map((lesson) => {
                     const lp = progress.progress[lesson.id];
                     const done = lp?.status === 'completed';
                     const isNext = nextLesson?.id === lesson.id;
-                    const offset = pathOffsets[idx % pathOffsets.length];
+                    const signCount = lesson.items.filter((it) => it.is_published !== false).length;
+                    const subtitle = [
+                      `${signCount} ${signCount === 1 ? 'sign' : 'signs'}`,
+                      lp ? `Best ${lp.best_score_percent}%` : 'Not started',
+                    ].join(' · ');
 
                     return (
-                      <View
+                      <LearningCard
                         key={lesson.id}
-                        style={[styles.nodeRow, { transform: [{ translateX: offset }] }]}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open ${lesson.title}`}
-                          onPress={() =>
-                            router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })
-                          }
-                          style={({ pressed }) => [
-                            styles.nodeCircle,
-                            {
-                              backgroundColor: done
-                                ? Palette.yellow
-                                : isNext
-                                  ? Palette.green
-                                  : theme.muted,
-                              borderColor: done
-                                ? Palette.orangeDark
-                                : isNext
-                                  ? Palette.greenDark
-                                  : theme.border,
-                              borderWidth: done || isNext ? 0 : 1,
-                              borderBottomWidth: done || isNext ? (pressed ? 1 : 4) : 1,
-                              transform: [{ translateY: pressed ? 1 : 0 }],
-                            },
-                          ]}>
-                          <Ionicons
-                            name={done ? 'checkmark-done' : isNext ? 'star' : 'hand-left-outline'}
-                            size={24}
-                            color={done || isNext ? '#FFFFFF' : theme.textSecondary}
-                          />
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() =>
-                            router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })
-                          }
-                          style={({ pressed }) => [
-                            styles.nodeCard,
-                            {
-                              backgroundColor: theme.card,
-                              borderColor: isNext ? Palette.green : theme.border,
-                              opacity: pressed ? 0.88 : 1,
-                            },
-                          ]}>
-                          <View style={styles.nodeCardTop}>
-                            <Text style={[styles.nodeTitle, { color: theme.text }]} numberOfLines={1}>
-                              {lesson.title}
-                            </Text>
-                            <Text style={[styles.xpBadgeText, { color: theme.accentGreen }]}>
-                              +{lesson.xp_reward} XP
-                            </Text>
-                          </View>
-                          <Text style={[styles.nodeMeta, { color: theme.textSecondary }]}>
-                            {lesson.items.filter((it) => it.is_published !== false).length} signs
-                            {lp ? ` · Best ${lp.best_score_percent}%` : ''}
-                          </Text>
-                        </Pressable>
-                      </View>
+                        title={lesson.title}
+                        subtitle={subtitle}
+                        icon={meta.icon as keyof typeof Ionicons.glyphMap}
+                        accentColor={accent.color}
+                        accentSoft={accent.soft}
+                        highlighted={isNext}
+                        rightText={`+${lesson.xp_reward} XP`}
+                        badge={
+                          done ? (
+                            <StatusBadge label="Mastered" tone="success" icon="checkmark" />
+                          ) : isNext ? (
+                            <StatusBadge label="Up next" tone="warning" />
+                          ) : undefined
+                        }
+                        onPress={() =>
+                          router.push({ pathname: '/lesson/[id]', params: { id: lesson.id } })
+                        }
+                      />
                     );
                   })}
                 </View>
@@ -217,27 +241,60 @@ export default function LearnScreen() {
             );
           })}
 
+          {/* Compact Recent Activity */}
+          {recentAttempts.length > 0 && (
+            <View style={styles.unitSection}>
+              <SectionHeader title="Recent activity" />
+              <Card style={styles.recentCard}>
+                {recentAttempts.map((a, idx) => {
+                  const l = lessonById[a.lesson_id];
+                  const pct = Math.round((100 * a.score) / Math.max(1, a.total));
+                  return (
+                    <View
+                      key={a.id}
+                      style={[
+                        styles.recentRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: Spacing.sm + 2 },
+                      ]}>
+                      <Ionicons
+                        name={a.passed ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={a.passed ? theme.accentGreen : theme.textSecondary}
+                      />
+                      <Text style={[styles.recentTitle, { color: theme.text }]} numberOfLines={1}>
+                        {l?.title ?? 'Lesson assessment'}
+                      </Text>
+                      <Text style={[styles.recentScore, { color: theme.textSecondary }]}>
+                        {pct}% · +{a.xp_earned} XP
+                      </Text>
+                    </View>
+                  );
+                })}
+              </Card>
+            </View>
+          )}
+
           {activeLessons.length === 0 && (
-            <Card style={{ alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl }}>
-              <Ionicons name="school-outline" size={32} color={theme.textSecondary} />
-              <Text style={[styles.upNextTitle, { color: theme.text, textAlign: 'center' }]}>
-                No active lessons right now
-              </Text>
-              <Text style={[styles.nodeMeta, { color: theme.textSecondary, textAlign: 'center' }]}>
-                {canManageLessons
-                  ? 'Enable or add FSL lessons in Admin Studio.'
-                  : 'Check back soon for new lessons.'}
-              </Text>
-              {canManageLessons && (
-                <ChunkyButton
-                  title="Open Admin Studio"
-                  variant="purple"
-                  compact
-                  icon="settings-outline"
-                  onPress={() => router.push('/admin')}
-                />
-              )}
-            </Card>
+            <EmptyState
+              icon="book-outline"
+              title="No active lessons right now"
+              message={
+                canManageLessons
+                  ? 'Enable or publish FSL lessons in Admin Studio.'
+                  : 'Check back soon for updated lessons.'
+              }
+              action={
+                canManageLessons ? (
+                  <ChunkyButton
+                    title="Open Admin Studio"
+                    variant="purple"
+                    compact
+                    icon="settings-outline"
+                    onPress={() => router.push('/admin')}
+                  />
+                ) : undefined
+              }
+            />
           )}
         </Centered>
       </ScrollView>
@@ -249,68 +306,27 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
-  continueCard: { gap: Spacing.sm + 2 },
-  goalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  goalLabel: { fontSize: 12, fontWeight: '700' },
-  xpText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  continueRow: {
+  heroCard: { gap: Spacing.md },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroLabel: { fontSize: 12.5, fontWeight: '600' },
+  heroMetric: { fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  continueBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    marginTop: Spacing.xs,
-  },
-  upNextLabel: { fontSize: 12, fontWeight: '600' },
-  upNextTitle: { fontSize: 17, fontWeight: '800', marginTop: 1 },
-  unitSection: { gap: Spacing.md },
-  unitHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-  },
-  unitIconPill: {
-    width: 34,
-    height: 34,
+    padding: Spacing.md,
     borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  unitTitle: { flex: 1, fontSize: 16, fontWeight: '800' },
-  unitCount: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  path: {
-    gap: Spacing.md,
-    paddingVertical: Spacing.xs,
-    paddingHorizontal: Spacing.xs,
-    alignItems: 'center',
-  },
-  nodeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    width: '94%',
-    maxWidth: 480,
-  },
-  nodeCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nodeCard: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md + 2,
-    paddingVertical: Spacing.md,
-    minHeight: 62,
-    justifyContent: 'center',
-    gap: 3,
-  },
-  nodeCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
-  nodeTitle: { fontSize: 15, fontWeight: '800', flex: 1 },
-  nodeMeta: { fontSize: 12, fontWeight: '600' },
-  xpBadgeText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  continueCopy: { flex: 1, minWidth: 140, gap: 2 },
+  continueEyebrow: { fontSize: 11.5, fontWeight: '600' },
+  continueTitle: { fontSize: 16.5, fontWeight: '700' },
+  continueMeta: { fontSize: 12, fontWeight: '500' },
+  filterRow: { gap: Spacing.sm, paddingVertical: 2 },
+  unitSection: { gap: Spacing.sm + 2 },
+  lessonList: { gap: Spacing.sm + 2 },
+  recentCard: { gap: Spacing.sm + 2, padding: Spacing.md + 2 },
+  recentRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm + 2 },
+  recentTitle: { flex: 1, fontSize: 13.5, fontWeight: '600' },
+  recentScore: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

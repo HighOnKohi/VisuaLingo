@@ -72,7 +72,7 @@ export function getSupportedSignCatalog(
   const dynSource = getDynamicSource(language);
 
   const staticIds = filterStaticLabelsForMode(mode, staticRec.labels);
-  const dynamicIds = mode === 'alphabet' ? [] : getDynamicLabels(language);
+  const dynamicIds = mode === 'alphabet' || mode === 'static' ? [] : getDynamicLabels(language);
 
   const byId = new Map<string, SupportedSignInfo>();
 

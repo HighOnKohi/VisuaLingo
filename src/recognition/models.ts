@@ -13,7 +13,7 @@ import {
   createSequenceRecognizer,
   isUsableGruModel,
   isUsableSeqModel,
-  sequenceV1,
+  sequenceV1Timed,
   type Segment,
   type SeqPrediction,
   type SequenceRecognizer,
@@ -145,7 +145,7 @@ export function evaluateDynamicSegment(
   let baseEval: DynamicEvaluation;
 
   if (seqRec.available) {
-    const vec = sequenceV1(segment.frames, segment.durationMs, seqRec.frames);
+    const vec = sequenceV1Timed(segment.frames, segment.timestamps, segment.durationMs, seqRec.frames);
     let pred: SeqPrediction = vec
       ? seqRec.predict(vec)
       : { label: null, confidence: 0, best: null, margin: 0 };

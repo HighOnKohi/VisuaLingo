@@ -15,8 +15,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { openExternalUrl } from '@/components/ResourceEmbed';
-import { Card, Centered, Chip, ChunkyButton, TopStatsBar } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import {
+  Centered,
+  ChunkyButton,
+  EmptyState,
+  FilterPill,
+  ScreenHeader,
+  SectionHeader,
+  StatusBadge,
+  TopStatsBar,
+} from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import { hostnameOf, resolveEmbed } from '@/lib/embeds';
@@ -101,12 +110,7 @@ export default function ResourcesScreen() {
   const renderCard = (r: Resource) => {
     const cat = r.category_id ? catMap[r.category_id] : null;
     const thumb = r.thumbnail_url || resolveEmbed(r.url, r.resource_type).thumbnailUrl;
-    const metaParts = [
-      !r.is_published ? 'Draft' : null,
-      cat?.name ?? null,
-      r.display_mode === 'embed' ? 'In-app' : 'External',
-      hostnameOf(r.url),
-    ].filter(Boolean);
+    const sourceHost = hostnameOf(r.url);
 
     return (
       <Pressable
@@ -129,15 +133,25 @@ export default function ResourcesScreen() {
           />
         )}
         <View style={styles.resBody}>
+          <View style={styles.badgeRow}>
+            {cat ? <StatusBadge label={cat.name} tone="primary" /> : null}
+            <StatusBadge label={(r.language || 'fsl').toUpperCase()} tone="neutral" />
+            <StatusBadge
+              label={r.display_mode === 'embed' ? 'In-app' : 'External link'}
+              tone="neutral"
+            />
+          </View>
           <Text style={[styles.resTitle, { color: theme.text }]}>{r.title}</Text>
           {r.description ? (
             <Text style={[styles.resDesc, { color: theme.textSecondary }]} numberOfLines={2}>
               {r.description}
             </Text>
           ) : null}
-          <Text style={[styles.resMetaLine, { color: theme.textSecondary }]} numberOfLines={1}>
-            {metaParts.join(' · ')}
-          </Text>
+          {sourceHost ? (
+            <Text style={[styles.resMetaLine, { color: theme.textSecondary }]} numberOfLines={1}>
+              {sourceHost}
+            </Text>
+          ) : null}
         </View>
       </Pressable>
     );
@@ -153,10 +167,10 @@ export default function ResourcesScreen() {
         <Centered style={styles.content}>
           <View style={[styles.headerRow, isCompactViewport && styles.headerRowStacked]}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: theme.text }]}>Resources</Text>
-              <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Videos, guides &amp; dictionaries curated by instructors.
-              </Text>
+              <ScreenHeader
+                title="Resource Library"
+                subtitle="Curated FSL video references, charts, and Deaf community guides."
+              />
             </View>
             {canManageResources && (
               <ChunkyButton
@@ -170,7 +184,7 @@ export default function ResourcesScreen() {
             )}
           </View>
 
-          {/* Search box */}
+          {/* Search input */}
           <View style={[styles.searchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Ionicons name="search" size={18} color={theme.textSecondary} />
             <TextInput
@@ -191,24 +205,24 @@ export default function ResourcesScreen() {
             )}
           </View>
 
-          {/* Category filter chips */}
+          {/* Category filters */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}>
-            <Chip
+            <FilterPill
               label="All"
               active={effectiveCat === 'all'}
-              color={Palette.blue}
+              color={theme.tint}
               onPress={() => setSelectedCat('all')}
             />
             {visibleCategories.map((c) => (
-              <Chip
+              <FilterPill
                 key={c.id}
                 label={c.name}
-                icon={(c.icon as keyof typeof Ionicons.glyphMap) || 'folder'}
+                icon={(c.icon as keyof typeof Ionicons.glyphMap) || 'folder-outline'}
                 active={effectiveCat === c.id}
-                color={Palette.blue}
+                color={theme.tint}
                 onPress={() => setSelectedCat(c.id)}
               />
             ))}
@@ -216,7 +230,7 @@ export default function ResourcesScreen() {
 
           {featured.length > 0 && (
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Featured</Text>
+              <SectionHeader title="Featured" meta={`${featured.length}`} />
               {featured.map(renderCard)}
             </View>
           )}
@@ -224,44 +238,46 @@ export default function ResourcesScreen() {
           {rest.length > 0 && (
             <View style={styles.section}>
               {featured.length > 0 && (
-                <Text style={[styles.sectionTitle, { color: theme.text }]}>Library</Text>
+                <SectionHeader title="Library" meta={`${rest.length}`} />
               )}
               {rest.map(renderCard)}
             </View>
           )}
 
           {filtered.length === 0 && (
-            <Card style={styles.emptyCard}>
-              <Ionicons name="folder-open-outline" size={32} color={theme.textSecondary} />
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>No resources found</Text>
-              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                {hasActiveFilter
-                  ? 'No items match your current search or category.'
+            <EmptyState
+              icon="folder-open-outline"
+              title="No resources found"
+              message={
+                hasActiveFilter
+                  ? 'No items match your current search or category filter.'
                   : canManageResources && hiddenCount > 0
                     ? `${hiddenCount} hidden ${hiddenCount === 1 ? 'item is' : 'items are'} turned off and can be enabled in Admin Studio.`
-                    : 'Instructors can add FSL videos, charts, and guides from Admin Studio.'}
-              </Text>
-              {hasActiveFilter ? (
-                <ChunkyButton
-                  title="Clear filters"
-                  variant="outline"
-                  compact
-                  icon="refresh"
-                  onPress={() => {
-                    setQuery('');
-                    setSelectedCat('all');
-                  }}
-                />
-              ) : canManageResources ? (
-                <ChunkyButton
-                  title="Add resource"
-                  variant="purple"
-                  compact
-                  icon="add-circle-outline"
-                  onPress={() => router.push('/admin')}
-                />
-              ) : null}
-            </Card>
+                    : 'Instructors can publish FSL videos, charts, and guides from Admin Studio.'
+              }
+              action={
+                hasActiveFilter ? (
+                  <ChunkyButton
+                    title="Clear filters"
+                    variant="outline"
+                    compact
+                    icon="refresh"
+                    onPress={() => {
+                      setQuery('');
+                      setSelectedCat('all');
+                    }}
+                  />
+                ) : canManageResources ? (
+                  <ChunkyButton
+                    title="Add resource"
+                    variant="purple"
+                    compact
+                    icon="add-circle-outline"
+                    onPress={() => router.push('/admin')}
+                  />
+                ) : undefined
+              }
+            />
           )}
         </Centered>
       </ScrollView>
@@ -284,19 +300,17 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     gap: Spacing.md,
   },
-  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.3 },
-  subtitle: { fontSize: 13, lineHeight: 19, marginTop: 2 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 48,
+    minHeight: 46,
     borderWidth: 1,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md + 2,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
-  searchInput: { flex: 1, fontSize: 15, fontWeight: '600' },
+  searchInput: { flex: 1, fontSize: 15, fontWeight: '500' },
   clearBtn: {
     width: 34,
     height: 34,
@@ -305,23 +319,15 @@ const styles = StyleSheet.create({
   },
   filterRow: { gap: Spacing.sm, paddingVertical: 2 },
   section: { gap: Spacing.md },
-  sectionTitle: { fontSize: 16, fontWeight: '800', marginTop: Spacing.xs },
   resCard: {
     borderRadius: Radius.lg,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  thumb: { width: '100%', height: 160 },
+  thumb: { width: '100%', height: 165 },
   resBody: { padding: Spacing.lg, gap: 6 },
-  resTitle: { fontSize: 17, fontWeight: '800', lineHeight: 22 },
-  resDesc: { fontSize: 14, lineHeight: 20 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 2 },
+  resTitle: { fontSize: 16.5, fontWeight: '700', lineHeight: 22 },
+  resDesc: { fontSize: 13.5, lineHeight: 19 },
   resMetaLine: { fontSize: 12, fontWeight: '600', marginTop: 2 },
-  emptyCard: {
-    alignItems: 'center',
-    gap: Spacing.sm + 2,
-    paddingVertical: Spacing.xl + 4,
-    paddingHorizontal: Spacing.lg,
-  },
-  emptyTitle: { fontSize: 17, fontWeight: '800' },
-  emptySub: { fontSize: 13, textAlign: 'center', lineHeight: 19, maxWidth: 320 },
 });

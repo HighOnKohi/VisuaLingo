@@ -121,6 +121,73 @@ def sequence_v1(
     return np.asarray(out, dtype=np.float64)
 
 
+def sequence_v1_timed(
+    raw_frames: Sequence[Sequence[float]],
+    timestamps: Optional[Sequence[float]],
+    duration_ms: float,
+    target_frames: int = SEQ_FRAMES,
+) -> Optional[np.ndarray]:
+    """Timestamp-aware trajectory normalization & linear time resampling.
+
+    Matches TypeScript ``sequenceV1Timed`` bit-for-bit. When timestamps are missing,
+    mismatched, or non-monotonic, falls back to ``sequence_v1``.
+    """
+    if timestamps is None or len(timestamps) != len(raw_frames):
+        return sequence_v1(raw_frames, duration_ms, target_frames)
+
+    frames: List[List[float]] = []
+    ts: List[float] = []
+    for f, t_val in zip(raw_frames, timestamps):
+        if f is not None and len(f) == FRAME_DIM and math.isfinite(float(t_val)):
+            frames.append([float(v) for v in f])
+            ts.append(float(t_val))
+
+    n = len(frames)
+    if n < 2 or target_frames < 2:
+        return None
+
+    t0 = ts[0]
+    t_last = ts[-1]
+    non_decreasing = t_last > t0 and all(ts[i] >= ts[i - 1] for i in range(1, n))
+    if not non_decreasing:
+        return sequence_v1(frames, duration_ms, target_frames)
+
+    cx = sum(f[A_POS] for f in frames) / n
+    cy = sum(f[A_POS + 1] for f in frames) / n
+    m = sum(f[A_POS + 2] for f in frames) / n
+    if not m > 0:
+        m = 1.0
+
+    norm: List[List[float]] = []
+    for f in frames:
+        g = list(f)
+        g[A_POS] = (f[A_POS] - cx) / m
+        g[A_POS + 1] = (f[A_POS + 1] - cy) / m
+        g[A_POS + 2] = f[A_POS + 2] / m
+        if f[B_PRESENT] > 0:
+            g[B_POS] = (f[B_POS] - cx) / m
+            g[B_POS + 1] = (f[B_POS + 1] - cy) / m
+            g[B_POS + 2] = f[B_POS + 2] / m
+        norm.append(g)
+
+    total_span = t_last - t0
+    out: List[float] = []
+    cursor = 0
+    for k in range(target_frames):
+        target_t = t0 + (k * total_span) / (target_frames - 1)
+        while cursor < n - 2 and ts[cursor + 1] < target_t:
+            cursor += 1
+        i0 = cursor
+        i1 = min(n - 1, cursor + 1)
+        seg_dt = ts[i1] - ts[i0]
+        w = max(0.0, min(1.0, (target_t - ts[i0]) / seg_dt)) if seg_dt > 1e-6 else 0.0
+        f0, f1 = norm[i0], norm[i1]
+        out.extend(f0[d] * (1.0 - w) + f1[d] * w for d in range(FRAME_DIM))
+
+    out.append(min(max(float(duration_ms), 0.0), MAX_DURATION_MS) / MAX_DURATION_MS)
+    return np.asarray(out, dtype=np.float64)
+
+
 # ---------------------------------------------------------------------------
 # Motion segmentation (mirror of MotionSegmenter in sequence.ts)
 # ---------------------------------------------------------------------------

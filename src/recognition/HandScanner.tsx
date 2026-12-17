@@ -189,7 +189,7 @@ function HandScannerInner({
     const blocked = Boolean(permission && !permission.canAskAgain);
     return (
       <View style={[styles.gate, { height }]}>
-        <Ionicons name="camera-outline" size={36} color={Palette.blue} />
+        <Ionicons name="camera-outline" size={36} color={Palette.primary} />
         <Text style={styles.gateTitle}>Camera permission needed</Text>
         <Text style={styles.gateBody}>
           {blocked
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   },
   gateBtn: {
     marginTop: Spacing.sm,
-    backgroundColor: Palette.green,
+    backgroundColor: '#0F766E',
     minHeight: 46,
     justifyContent: 'center',
     paddingHorizontal: Spacing.xl,

@@ -24,14 +24,14 @@ internal class HandOverlayView(context: Context) : View(context) {
       5, 9, 9, 13, 13, 17
     )
 
-    private val COLOR_IDLE = Color.parseColor("#1CB0F6")
-    private val COLOR_MOTION = Color.parseColor("#FF9600")
-    private val COLOR_RECORDING = Color.parseColor("#FF4B4B")
-    private val COLOR_MATCH = Color.parseColor("#58CC02")
-    private val COLOR_MATCH_DOT = Color.parseColor("#A5ED6E")
-    private val COLOR_COOLDOWN = Color.parseColor("#8A9BA8")
-    private val COLOR_SECOND = Color.parseColor("#CE82FF")
-    private val COLOR_SECOND_DOT = Color.parseColor("#F1E2FF")
+    private val COLOR_IDLE = Color.parseColor("#14B8A6")
+    private val COLOR_MOTION = Color.parseColor("#F59E0B")
+    private val COLOR_RECORDING = Color.parseColor("#E11D48")
+    private val COLOR_MATCH = Color.parseColor("#10B981")
+    private val COLOR_MATCH_DOT = Color.parseColor("#A7F3D0")
+    private val COLOR_COOLDOWN = Color.parseColor("#94A3B8")
+    private val COLOR_SECOND = Color.parseColor("#818CF8")
+    private val COLOR_SECOND_DOT = Color.parseColor("#E0E7FF")
   }
 
   private val lock = Any()

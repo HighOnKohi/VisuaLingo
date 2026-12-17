@@ -112,12 +112,21 @@ export interface HandStatePayload {
 
 export interface EngineTelemetryPayload {
   state: EngineState;
+  mode?: RecognitionMode;
   handCount: number;
   isMoving: boolean;
   holdProgress: number;
   liveLabel: string | null;
+  confidence?: number;
   fps: number;
+  cameraFps?: number;
   inferMs: number;
+  avgInferMs?: number;
+  droppedFrames?: number;
+  bufferFrames?: number;
+  motionSpeed?: number;
+  recognitionLatencyMs?: number;
+  delegate?: string;
 }
 
 export interface HandScannerDomProps {
@@ -342,16 +351,20 @@ export default function HandScannerDom({
   });
   const lastTelemetryRef = useRef<{
     state: EngineState;
+    mode: RecognitionMode;
     handCount: number;
     isMoving: boolean;
     liveLabel: string | null;
     holdBucket: number;
+    perfEmitAt: number;
   }>({
     state: 'IDLE',
+    mode,
     handCount: -1,
     isMoving: false,
     liveLabel: null,
     holdBucket: -1,
+    perfEmitAt: 0,
   });
   const flashRef = useRef<{ until: number; banner: HudBanner } | null>(null);
 
@@ -403,7 +416,9 @@ export default function HandScannerDom({
 
     const initProps = propsRef.current;
     const effectiveMode: RecognitionMode =
-      !initProps.enableDynamic && initProps.mode !== 'alphabet' ? 'alphabet' : initProps.mode;
+      !initProps.enableDynamic && initProps.mode !== 'alphabet' && initProps.mode !== 'static'
+        ? 'static'
+        : initProps.mode;
 
     const initDisabled = disabledIdsFrom(initProps.builtInSignSettings);
     let cachedStaticSource: 'model' | 'starter' = getRecognizer(
@@ -412,15 +427,20 @@ export default function HandScannerDom({
       initDisabled,
     ).source;
 
+    const initDynCls =
+      initProps.enableDynamic && effectiveMode !== 'static' && effectiveMode !== 'alphabet'
+        ? getDynamicClassifier(initProps.language, initProps.customSigns, initDisabled)
+        : {
+            source: 'none' as const,
+            labels: [],
+            classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }),
+          };
+
     const engine = new TemporalRecognitionEngine({
       language: initProps.language,
       mode: effectiveMode,
       staticRecognizer: getRecognizer(initProps.language, initProps.customSigns, initDisabled),
-      dynamicClassifier: getDynamicClassifier(
-        initProps.language,
-        initProps.customSigns,
-        initDisabled,
-      ),
+      dynamicClassifier: initDynCls,
       allowedLabels: initProps.allowedLabels,
       targetLabel: initProps.targetLabel,
     });
@@ -462,13 +482,18 @@ export default function HandScannerDom({
         let activeNumHands: 1 | 2 = 2;
         let lastPerfReportAt = performance.now();
         let frameCounter = 0;
+        let camFrameCounter = 0;
+        let skippedFrames = 0;
         let inferMsSum = 0;
         let lastFps = 0;
+        let lastCameraFps = 0;
         let lastAvgInferMs = 0;
+        let lastTickLatencyMs = 0;
 
-        // Use 1-hand tracking in Alphabet mode (skips per-frame palm re-detection!)
+        // Keep 2-hand tracking active across Mixed/Static/Dynamic workspace switches so switching
+        // modes never calls setOptions / reinitializes MediaPipe mid-session.
         const initialDesiredHands: 1 | 2 =
-          initProps.mode === 'alphabet' || !initProps.enableDynamic ? 1 : 2;
+          initProps.mode === 'alphabet' && !initProps.enableDynamic ? 1 : 2;
         if (initialDesiredHands !== activeNumHands) {
           activeNumHands = initialDesiredHands;
           await landmarker.setOptions({ numHands: initialDesiredHands }).catch(() => { });
@@ -611,7 +636,11 @@ export default function HandScannerDom({
 
           const now = performance.now();
           if (v.currentTime === lastVideoTime) return;
-          if (now - lastInferAt < MAX_INFER_INTERVAL_MS) return;
+          camFrameCounter += 1;
+          if (now - lastInferAt < MAX_INFER_INTERVAL_MS) {
+            skippedFrames += 1;
+            return;
+          }
 
           // Cap overlay canvas backing size so clearing & drawing stays tiny on high-res mobile sensors
           const targetW = Math.min(v.videoWidth, maxOverlayWidth);
@@ -625,11 +654,15 @@ export default function HandScannerDom({
           if (!ctx) return;
 
           // Reconfigure engine cleanly without recreating MediaPipe when props change
-          const configKey = `${curProps.language}|${curProps.mode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${customSignsSignature(curProps.customSigns)}|${builtInSignSettingsSignature(curProps.builtInSignSettings)}`;
+          const loopMode: RecognitionMode =
+            !curProps.enableDynamic && curProps.mode !== 'alphabet' && curProps.mode !== 'static'
+              ? 'static'
+              : curProps.mode;
+          const configKey = `${curProps.language}|${loopMode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${curProps.allowedLabels?.join(',') ?? ''}|${customSignsSignature(curProps.customSigns)}|${builtInSignSettingsSignature(curProps.builtInSignSettings)}`;
           if (configKey !== prevConfigKey) {
             prevConfigKey = configKey;
             const desiredHands: 1 | 2 =
-              curProps.mode === 'alphabet' || !curProps.enableDynamic ? 1 : 2;
+              loopMode === 'alphabet' && !curProps.enableDynamic ? 1 : 2;
             if (desiredHands !== activeNumHands) {
               activeNumHands = desiredHands;
               landmarker.setOptions({ numHands: desiredHands }).catch(() => { });
@@ -637,12 +670,13 @@ export default function HandScannerDom({
             const loopDisabled = disabledIdsFrom(curProps.builtInSignSettings);
             const staticRec = getRecognizer(curProps.language, curProps.customSigns, loopDisabled);
             cachedStaticSource = staticRec.source;
-            const dynCls = curProps.enableDynamic
-              ? getDynamicClassifier(curProps.language, curProps.customSigns, loopDisabled)
-              : { source: 'none' as const, labels: [], classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }) };
+            const dynCls =
+              curProps.enableDynamic && loopMode !== 'static' && loopMode !== 'alphabet'
+                ? getDynamicClassifier(curProps.language, curProps.customSigns, loopDisabled)
+                : { source: 'none' as const, labels: [], classify: () => ({ label: null, confidence: 0, best: null, margin: 0 }) };
             engine.configure({
               language: curProps.language,
-              mode: curProps.mode,
+              mode: loopMode,
               staticRecognizer: staticRec,
               dynamicClassifier: dynCls,
               allowedLabels: curProps.allowedLabels,
@@ -682,9 +716,12 @@ export default function HandScannerDom({
           frameCounter += 1;
           inferMsSum += inferMs;
           if (now - lastPerfReportAt >= 1000) {
-            lastFps = Math.round((frameCounter * 1000) / (now - lastPerfReportAt));
+            const elapsedWin = Math.max(1, now - lastPerfReportAt);
+            lastFps = Math.round((frameCounter * 1000) / elapsedWin);
+            lastCameraFps = Math.round((camFrameCounter * 1000) / elapsedWin);
             lastAvgInferMs = Math.round(inferMsSum / Math.max(1, frameCounter));
             frameCounter = 0;
+            camFrameCounter = 0;
             inferMsSum = 0;
             lastPerfReportAt = now;
           }
@@ -702,6 +739,7 @@ export default function HandScannerDom({
 
           // Run 8-state temporal recognition engine
           const tick = engine.tick(now, observations);
+          lastTickLatencyMs = Math.max(inferMs, performance.now() - inferStart);
 
           // --- Visualization pass (canvas only, zero React renders) ---
           ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -713,13 +751,13 @@ export default function HandScannerDom({
                 tick.liveStaticMatches.includes(curProps.targetLabel)),
             );
           const primaryStroke = isMatchHighlight
-            ? '#58CC02'
+            ? '#10B981'
             : tick.isMoving
-              ? '#FF9600'
+              ? '#F59E0B'
               : tick.state === 'COOLDOWN'
-                ? '#8A9BA8'
-                : '#1CB0F6';
-          const primaryDot = isMatchHighlight ? '#A5ED6E' : '#FFFFFF';
+                ? '#94A3B8'
+                : '#14B8A6';
+          const primaryDot = isMatchHighlight ? '#A7F3D0' : '#FFFFFF';
           if (observations[0]) {
             drawHand(ctx, canvas.width, canvas.height, observations[0].landmarks, primaryStroke, primaryDot);
           }
@@ -729,8 +767,8 @@ export default function HandScannerDom({
               canvas.width,
               canvas.height,
               observations[1].landmarks,
-              isMatchHighlight ? '#58CC02' : '#CE82FF',
-              isMatchHighlight ? '#A5ED6E' : '#F1E2FF',
+              isMatchHighlight ? '#10B981' : '#818CF8',
+              isMatchHighlight ? '#A7F3D0' : '#E0E7FF',
             );
           }
 
@@ -805,33 +843,46 @@ export default function HandScannerDom({
             }
           }
 
-          // Emit engine telemetry ONLY when visible UI state actually changes (no periodic heartbeat!)
+          // Emit engine telemetry on visible state transitions OR at ~2 Hz for live perf stats
           if (curProps.onEngineState) {
             const holdBucket = Math.round(tick.holdProgress * 5);
             const prevTel = lastTelemetryRef.current;
-            if (
+            const stateChanged =
               prevTel.state !== tick.state ||
+              prevTel.mode !== tick.mode ||
               prevTel.handCount !== tick.handCount ||
               prevTel.isMoving !== tick.isMoving ||
               prevTel.liveLabel !== tick.liveStaticLabel ||
-              prevTel.holdBucket !== holdBucket
-            ) {
+              prevTel.holdBucket !== holdBucket;
+            const perfDue = now - prevTel.perfEmitAt >= 500;
+            if (stateChanged || perfDue) {
               lastTelemetryRef.current = {
                 state: tick.state,
+                mode: tick.mode,
                 handCount: tick.handCount,
                 isMoving: tick.isMoving,
                 liveLabel: tick.liveStaticLabel,
                 holdBucket,
+                perfEmitAt: now,
               };
               curProps
                 .onEngineState({
                   state: tick.state,
+                  mode: tick.mode,
                   handCount: tick.handCount,
                   isMoving: tick.isMoving,
                   holdProgress: tick.holdProgress,
                   liveLabel: tick.liveStaticLabel,
+                  confidence: tick.confidence,
                   fps: lastFps,
-                  inferMs: lastAvgInferMs,
+                  cameraFps: lastCameraFps,
+                  inferMs: Math.round(inferMs),
+                  avgInferMs: lastAvgInferMs,
+                  droppedFrames: skippedFrames,
+                  bufferFrames: tick.bufferFrames,
+                  motionSpeed: tick.motionSpeed,
+                  recognitionLatencyMs: Math.round(lastTickLatencyMs),
+                  delegate: 'WASM/WebGL',
                 })
                 .catch(() => { });
             }
@@ -864,11 +915,15 @@ export default function HandScannerDom({
             });
           } else if (tick.handCount > 0) {
             const prompt =
-              curProps.mode === 'alphabet'
+              loopMode === 'alphabet'
                 ? 'Hold letter handshape steady…'
-                : curProps.mode === 'word' || curProps.mode === 'phrase'
-                  ? 'Perform sign clearly…'
-                  : 'Hold steady or sign…';
+                : loopMode === 'static'
+                  ? 'Hold a handshape steady…'
+                  : loopMode === 'dynamic'
+                    ? 'Perform a movement sign…'
+                    : loopMode === 'word' || loopMode === 'phrase'
+                      ? 'Perform sign clearly…'
+                      : 'Hold steady or perform a sign…';
             setHudIfChanged({
               text: prompt,
               confidence: null,
@@ -934,16 +989,18 @@ export default function HandScannerDom({
 
   const pillBorder =
     hud.tone === 'match'
-      ? '1px solid rgba(88, 204, 2, 0.78)'
+      ? '1px solid rgba(16, 185, 129, 0.85)'
       : hud.tone === 'motion'
-        ? '1px solid rgba(255, 150, 0, 0.78)'
+        ? '1px solid rgba(245, 158, 11, 0.85)'
         : hud.tone === 'uncertain'
-          ? '1px solid rgba(255, 75, 75, 0.78)'
+          ? '1px solid rgba(220, 38, 38, 0.85)'
           : hud.tone === 'cooldown'
-            ? '1px solid rgba(166, 180, 191, 0.45)'
+            ? '1px solid rgba(148, 163, 184, 0.45)'
             : '1px solid rgba(255, 255, 255, 0.14)';
 
-  const showHoldTrack = Boolean(targetLabel || mode === 'alphabet' || mode === 'word' || mode === 'phrase');
+  const showHoldTrack = Boolean(
+    targetLabel || mode === 'mixed' || mode === 'static' || mode === 'alphabet' || mode === 'word' || mode === 'phrase',
+  );
 
   return (
     <div style={styles.root}>
@@ -1122,7 +1179,7 @@ const styles: Record<string, React.CSSProperties> = {
   pillConf: {
     fontSize: 12,
     fontWeight: 700,
-    color: '#58CC02',
+    color: '#2DD4BF',
   },
   holdTrack: {
     width: '80%',
@@ -1135,7 +1192,7 @@ const styles: Record<string, React.CSSProperties> = {
   holdFill: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#58CC02',
+    backgroundColor: '#14B8A6',
     transform: 'scaleX(0)',
     transformOrigin: 'left center',
   },
@@ -1165,7 +1222,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   retryBtn: {
     marginTop: 6,
-    backgroundColor: '#58CC02',
+    backgroundColor: '#0F766E',
     color: '#FFFFFF',
     border: 'none',
     borderRadius: 12,

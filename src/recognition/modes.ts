@@ -1,13 +1,26 @@
 /**
- * Explicit recognition modes and strict label-category isolation.
+ * Explicit recognition modes and strict category / temporal isolation.
  *
- * Separating Alphabet, Word, Phrase, and Practice modes prevents the static alphabet
- * classifier from overriding words/phrases and keeps dynamic signs from leaking into
- * fingerspelling.
+ * Workspace modes:
+ *  - 'mixed'   (default): arbitrates static handshapes AND dynamic movement signs seamlessly
+ *  - 'static'           : recognizes held handshapes & letters A-Z while ignoring movement
+ *  - 'dynamic'          : recognizes movement-based temporal signs while blocking single frames
+ *
+ * Legacy / specialized category modes preserved for translator & guided lesson/quiz flows:
+ *  - 'alphabet', 'word', 'phrase', 'practice'
  */
 import type { SignLanguage } from '../lib/types';
 
-export type RecognitionMode = 'alphabet' | 'word' | 'phrase' | 'practice';
+export type PrimaryRecognitionMode = 'mixed' | 'static' | 'dynamic';
+
+export type RecognitionMode =
+  | PrimaryRecognitionMode
+  | 'alphabet'
+  | 'word'
+  | 'phrase'
+  | 'practice';
+
+export const PRIMARY_MODES: PrimaryRecognitionMode[] = ['mixed', 'static', 'dynamic'];
 
 export interface ModeConfig {
   mode: RecognitionMode;
@@ -23,6 +36,39 @@ export interface ModeConfig {
 }
 
 export const MODE_CONFIGS: Record<RecognitionMode, ModeConfig> = {
+  mixed: {
+    mode: 'mixed',
+    label: 'Mixed',
+    shortLabel: 'Mixed',
+    description:
+      'Automatically switches between steady handshapes and movement signs without stray letters during motion.',
+    allowStatic: true,
+    allowDynamic: true,
+    staticHoldMs: 580,
+    cooldownMs: 800,
+  },
+  static: {
+    mode: 'static',
+    label: 'Static',
+    shortLabel: 'Static',
+    description:
+      'Recognizes held handshapes, numbers, and letters A–Z. Movement signs are ignored.',
+    allowStatic: true,
+    allowDynamic: false,
+    staticHoldMs: 500,
+    cooldownMs: 650,
+  },
+  dynamic: {
+    mode: 'dynamic',
+    label: 'Dynamic',
+    shortLabel: 'Dynamic',
+    description:
+      'Tracks temporal movement sequences for motion words and phrases. Single-frame static poses are suppressed.',
+    allowStatic: false,
+    allowDynamic: true,
+    staticHoldMs: 0,
+    cooldownMs: 850,
+  },
   alphabet: {
     mode: 'alphabet',
     label: 'Alphabet',
@@ -37,7 +83,8 @@ export const MODE_CONFIGS: Record<RecognitionMode, ModeConfig> = {
     mode: 'word',
     label: 'Words',
     shortLabel: 'Words',
-    description: 'Recognize individual static and dynamic vocabulary signs. Alphabet letters cannot override words.',
+    description:
+      'Recognize individual static and dynamic vocabulary signs. Alphabet letters cannot override words.',
     allowStatic: true,
     allowDynamic: true,
     staticHoldMs: 650,
@@ -84,14 +131,14 @@ export function isWordLabel(label: string): boolean {
 
 /**
  * Filter a set of available static recognizer labels according to the active mode.
- * Returns `null` only in open `practice` mode (meaning unrestricted), or a concrete
- * allow-list enforcing strict output isolation in `alphabet`, `word`, and `phrase` modes.
  */
 export function filterStaticLabelsForMode(
   mode: RecognitionMode,
   availableStaticLabels: Iterable<string>,
   explicitAllowed?: string[] | null,
 ): string[] {
+  if (mode === 'dynamic') return [];
+
   const pool =
     explicitAllowed && explicitAllowed.length > 0
       ? explicitAllowed.filter((l) => !isBackgroundLabel(l))
@@ -115,7 +162,7 @@ export function isDynamicLabelAllowedInMode(
   explicitAllowed?: string[] | null,
 ): boolean {
   if (isBackgroundLabel(label)) return false;
-  if (mode === 'alphabet') return false;
+  if (mode === 'alphabet' || mode === 'static') return false;
   if (explicitAllowed && explicitAllowed.length > 0) {
     return explicitAllowed.includes(label);
   }

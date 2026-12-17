@@ -62,19 +62,13 @@ const {
   slugifySign,
 } = await import('../src/recognition/custom-signs.ts');
 const { createRecognizer, landmarksV1, mlpForward } = await import('../src/recognition/recognizer.ts');
+const { createSequenceRecognizer, FRAME_DIM, frameVectorV1, GRU_FORMAT, gruForward, MotionSegmenter, orderHands, SEQ_DIM, SEQ_FORMAT, SEQ_FRAMES, sequenceV1, sequenceV1Timed } = await import('../src/recognition/sequence.ts');
 const {
-  createSequenceRecognizer,
-  FRAME_DIM,
-  frameVectorV1,
-  GRU_FORMAT,
-  gruForward,
-  MotionSegmenter,
-  orderHands,
-  SEQ_DIM,
-  SEQ_FORMAT,
-  SEQ_FRAMES,
-  sequenceV1,
-} = await import('../src/recognition/sequence.ts');
+  filterStaticLabelsForMode,
+  isDynamicLabelAllowedInMode,
+  MODE_CONFIGS,
+  PRIMARY_MODES,
+} = await import('../src/recognition/modes.ts');
 const { SignTranslationSession, translateSignSequence, UNCERTAIN_MESSAGE } = await import(
   '../src/translation/sign-to-english.ts'
 );
@@ -285,6 +279,22 @@ if (pyBin) {
     ],
     750,
   )!;
+  const unevenTimestamps = [100, 720, 850];
+  const twoHandTimedTs = sequenceV1Timed(
+    [
+      frameVectorV1([hRightObs, hLeftObs])!,
+      frameVectorV1([
+        { landmarks: synthHand(0.45, 0.48, 0.12, true), handedness: 'Right' },
+        { landmarks: synthHand(0.58, 0.49, 0.1, false), handedness: 'Left' },
+      ])!,
+      frameVectorV1([
+        { landmarks: synthHand(0.52, 0.44, 0.12, true), handedness: 'Right' },
+        { landmarks: synthHand(0.55, 0.47, 0.1, false), handedness: 'Left' },
+      ])!,
+    ],
+    unevenTimestamps,
+    750,
+  )!;
 
   const pyOut = execFileSync(
     pyBin,
@@ -296,14 +306,15 @@ sys.path.insert(0, 'ml')
 from visualingo_ml.features import landmarks_v1
 from visualingo_ml.gru_model import gru_forward
 from visualingo_ml.model_io import forward
-from visualingo_ml.sequence import frame_vector_v1, sequence_v1
+from visualingo_ml.sequence import frame_vector_v1, sequence_v1, sequence_v1_timed
 payload = json.loads(sys.stdin.read())
 feats = landmarks_v1(payload['pts'], 'Right')
 probs = forward(payload['model'], np.asarray([feats], dtype=np.float32))[0]
 seq_frames = [frame_vector_v1([(np.asarray(h['pts']), h['hand']) for h in fr]) for fr in payload['seqFrames']]
 seq_vec = sequence_v1(seq_frames, 750.0)
+seq_timed = sequence_v1_timed(seq_frames, payload['timestamps'], 750.0)
 gru_probs = gru_forward(payload['gruModel'], np.asarray([seq_vec], dtype=np.float64))[0]
-print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_vec.tolist(), 'gruProbs': gru_probs.tolist()}))
+print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_vec.tolist(), 'seqTimed': seq_timed.tolist(), 'gruProbs': gru_probs.tolist()}))
 `,
     ],
     {
@@ -311,6 +322,7 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
         pts: rightHand.map((p) => [p.x, p.y, p.z]),
         model: toyModel,
         gruModel: toyGruModel,
+        timestamps: unevenTimestamps,
         seqFrames: [
           [
             { pts: hRightObs.landmarks.map((p) => [p.x, p.y, p.z]), hand: 'Right' },
@@ -329,7 +341,13 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
       encoding: 'utf8',
     },
   );
-  const parsed = JSON.parse(pyOut) as { feats: number[]; probs: number[]; seq: number[]; gruProbs: number[] };
+  const parsed = JSON.parse(pyOut) as {
+    feats: number[];
+    probs: number[];
+    seq: number[];
+    seqTimed: number[];
+    gruProbs: number[];
+  };
   for (let i = 0; i < 63; i++) {
     assert.ok(Math.abs(fRight[i] - parsed.feats[i]) < 1e-5, `Python/TS feature mismatch at ${i}`);
   }
@@ -339,13 +357,14 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.equal(parsed.seq.length, SEQ_DIM);
   for (let i = 0; i < SEQ_DIM; i++) {
     assert.ok(Math.abs(twoHandSeqTs[i] - parsed.seq[i]) < 1e-5, `Python/TS seq_v1 mismatch at ${i}`);
+    assert.ok(Math.abs(twoHandTimedTs[i] - parsed.seqTimed[i]) < 1e-5, `Python/TS sequence_v1_timed mismatch at ${i}`);
   }
   const twoHandGruTs = gruForward(toyGruModel, twoHandSeqTs);
   assert.equal(parsed.gruProbs.length, twoHandGruTs.length);
   for (let k = 0; k < twoHandGruTs.length; k++) {
     assert.ok(Math.abs(twoHandGruTs[k] - parsed.gruProbs[k]) < 1e-5, `Python/TS GRU mismatch at ${k}`);
   }
-  console.log('Python <-> TypeScript landmarks_v1, seq_v1, MLP & GRU parity verified!');
+  console.log('Python <-> TypeScript landmarks_v1, seq_v1, sequence_v1_timed, MLP & GRU parity verified!');
 }
 
 // 6. Sign-to-English translation tests (mode isolation, stability, duplicates, uncertainty, FSL phrases)
@@ -935,6 +954,51 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
   assert.equal(getRoleLabel(learner), 'Learner');
   assert.equal(hasAnyAdminAccess(learner), false);
   assert.deepEqual(getAllowedAdminTabs(learner), []);
+}
+
+// 11. Primary recognition modes (Mixed / Static / Dynamic) & translator integration
+{
+  assert.deepEqual(PRIMARY_MODES, ['mixed', 'static', 'dynamic']);
+  assert.equal(MODE_CONFIGS.mixed.allowStatic, true);
+  assert.equal(MODE_CONFIGS.mixed.allowDynamic, true);
+  assert.equal(MODE_CONFIGS.static.allowDynamic, false);
+  assert.equal(MODE_CONFIGS.dynamic.allowStatic, false);
+
+  const sampleLabels = ['_none', 'A', '5', 'i-love-you', 'hello'];
+  assert.deepEqual(filterStaticLabelsForMode('dynamic', sampleLabels), []);
+  assert.deepEqual(filterStaticLabelsForMode('static', sampleLabels), ['A', '5', 'i-love-you', 'hello']);
+  assert.deepEqual(filterStaticLabelsForMode('mixed', sampleLabels), ['A', '5', 'i-love-you', 'hello']);
+  assert.equal(isDynamicLabelAllowedInMode('static', 'hello'), false);
+  assert.equal(isDynamicLabelAllowedInMode('mixed', 'hello'), true);
+  assert.equal(isDynamicLabelAllowedInMode('dynamic', 'hello'), true);
+  assert.equal(isDynamicLabelAllowedInMode('dynamic', '_none'), false);
+
+  const mixedSess = new SignTranslationSession('fsl', { mode: 'mixed' });
+  assert.equal(
+    mixedSess.pushEvent({ kind: 'static', label: 'A', confidence: 0.9, source: 'model', handCount: 1, at: 100 }).translation.kind,
+    'fingerspell',
+  );
+  mixedSess.clear();
+  const phraseStep = mixedSess.pushEvent({
+    kind: 'dynamic',
+    label: 'yes',
+    confidence: 0.92,
+    source: 'model',
+    handCount: 1,
+    at: 2000,
+  });
+  assert.equal(phraseStep.committed?.id, 'yes');
+
+  const dynSess = new SignTranslationSession('fsl', { mode: 'dynamic' });
+  assert.equal(
+    dynSess.pushEvent({ kind: 'static', label: 'L', confidence: 0.95, source: 'model', handCount: 1, at: 100 }).committed,
+    null,
+  );
+  const statSess = new SignTranslationSession('fsl', { mode: 'static' });
+  assert.equal(
+    statSess.pushEvent({ kind: 'dynamic', label: 'hello', confidence: 0.95, source: 'model', handCount: 1, at: 100 }).committed,
+    null,
+  );
 }
 
 console.log('All core TypeScript tests passed!');
