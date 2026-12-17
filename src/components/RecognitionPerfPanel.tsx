@@ -66,11 +66,23 @@ export function RecognitionPerfPanel({ telemetry, visible }: RecognitionPerfPane
       </View>
       <View style={styles.grid}>
         {rows.map((r) => (
-          <View key={r.label} style={[styles.cell, { backgroundColor: theme.muted }]}>
+          <View
+            key={r.label}
+            style={[
+              styles.cell,
+              {
+                backgroundColor: theme.muted,
+                flexBasis: r.label === 'Backend' ? '62%' : '30%',
+              },
+            ]}>
             <Text style={[styles.cellLabel, { color: theme.textSecondary }]} numberOfLines={1}>
               {r.label}
             </Text>
-            <Text style={[styles.cellVal, { color: theme.text }]} numberOfLines={1}>
+            <Text
+              style={[styles.cellVal, { color: theme.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}>
               {r.value}
             </Text>
           </View>

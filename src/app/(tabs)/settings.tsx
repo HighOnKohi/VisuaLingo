@@ -24,7 +24,7 @@ import {
   StatusBadge,
   type ModeOption,
 } from '@/components/ui';
-import { Radius, Spacing } from '@/constants/theme';
+import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -125,7 +125,7 @@ export default function SettingsScreen() {
               {hasAdminAccess && (
                 <ChunkyButton
                   title="Open Admin Studio"
-                  variant="purple"
+                  variant="green"
                   icon="construct-outline"
                   fullWidth
                   onPress={() => router.push('/admin')}
@@ -181,7 +181,7 @@ export default function SettingsScreen() {
                     key={g}
                     label={`${g} XP`}
                     active={activeGoal === g}
-                    color={theme.tint}
+                    color={Palette.primary}
                     onPress={() => updateSettings({ daily_goal_xp: g })}
                   />
                 ))}

@@ -56,7 +56,7 @@ const SCANNER_DOM_PROPS: import('expo/dom').DOMProps = {
   nestedScrollEnabled: false,
   allowsInlineMediaPlayback: true,
   mediaPlaybackRequiresUserAction: false,
-  style: { flex: 1, backgroundColor: '#131F24' },
+  style: { flex: 1, backgroundColor: '#0E1318' },
 };
 
 function HandScannerInner({
@@ -272,12 +272,12 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: Radius.xl,
     overflow: 'hidden',
-    backgroundColor: '#131F24',
+    backgroundColor: '#0E1318',
   },
   gate: {
     width: '100%',
     borderRadius: Radius.xl,
-    backgroundColor: '#142028',
+    backgroundColor: '#151C23',
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.xl,

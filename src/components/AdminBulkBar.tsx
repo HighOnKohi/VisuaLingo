@@ -3,7 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ChunkyButton } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface AdminBulkTriggerProps {
@@ -22,20 +22,20 @@ export function AdminBulkTrigger({ active, onPress, disabled }: AdminBulkTrigger
       style={({ pressed }) => [
         styles.triggerBtn,
         {
-          borderColor: active ? Palette.purple : theme.border,
-          backgroundColor: active ? theme.purpleSoft : theme.card,
+          borderColor: active ? theme.tint : theme.border,
+          backgroundColor: active ? theme.greenSoft : theme.card,
           opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
         },
       ]}>
       <Ionicons
         name={active ? 'checkmark-done-outline' : 'checkbox-outline'}
         size={16}
-        color={active ? theme.accentPurple : theme.text}
+        color={active ? theme.accentGreen : theme.text}
       />
       <Text
         style={[
           styles.triggerText,
-          { color: active ? theme.accentPurple : theme.text },
+          { color: active ? theme.accentGreen : theme.text },
         ]}>
         {active ? 'Done' : 'Select'}
       </Text>
@@ -151,7 +151,7 @@ export function BulkCheckbox({ checked, onPress, label }: BulkCheckboxProps) {
       <Ionicons
         name={checked ? 'checkbox' : 'square-outline'}
         size={22}
-        color={checked ? Palette.green : theme.textSecondary}
+        color={checked ? theme.tint : theme.textSecondary}
       />
     </Pressable>
   );
@@ -163,14 +163,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 38,
+    minHeight: 40,
     borderWidth: 1,
-    borderRadius: Radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   triggerText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   barWrap: {
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
   },
   countText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   barLinks: {
     flexDirection: 'row',

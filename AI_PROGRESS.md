@@ -39,8 +39,9 @@
 - [x] Phase 2: Technical research & strategy documentation
 - [x] Phase 3: Recognition engine redesign (`Mixed`, `Static`, `Dynamic`, `sequenceV1Timed`, margin calibration, arbitration)
 - [x] Phase 4: ML quality audit CLI (`ml/inspect_dataset.py`), `ml/visualingo_ml/quality.py`, `ml/collect.py` & `ml/collect_sequences.py` upgrades, `ml/tests/test_quality.py`
-- [x] Phase 5: Native Android perf telemetry (`cameraFps`, `avgInferMs`, `droppedFrames`), zero re-init mode switching, `RecognitionPerfPanel.tsx`
+- [x] Phase 5: Native Android perf telemetry (`cameraFps`, `avgInferMs`, `droppedFrames`), zero re-init mode switching, `RecognitionPerfPanel.tsx`, and true GPU acceleration + two-hand optimization (Android 12+ `<uses-native-library>` GPU driver declarations, `GpuOptions` shader/model disk cache, `DoubleArray` zero-boxing JSI payloads, WebGL2 `powerPreference: 'high-performance'` classic Worker + `ImageBitmap` transfer, and tuned 2-hand ROI tracking thresholds)
 - [x] Phase 6: Complete Deep Teal & Warm Slate UI/UX redesign across `theme.ts`, `ui.tsx`, `_layout.tsx`, `index.tsx`, `practice.tsx`, `SignToEnglishView.tsx`, `EnglishToSignView.tsx`, `progress.tsx`, `resources.tsx`, `settings.tsx`, `lesson/[id].tsx`, `quiz/[id].tsx`, `resource/[id].tsx`
+- [x] Admin Studio UI Consistency Pass: Unified Admin tabs, primary buttons (`Deep Teal`), filter chips, `StatusBadge`, `IconButton` row actions, `AdminBulkTrigger`/`AdminBulkBar`, feedback banners, typography weights, and dark-studio trainer controls across `admin.tsx`, `AdminBulkBar.tsx`, `AdminBuiltInSigns.tsx`, `AdminAccountManager.tsx`, `AdminSignTrainer.tsx`, `AdminSignTrainerDom.tsx`, `NativeAdminSignTrainer.tsx`, `resources.tsx`, and `settings.tsx`
 - [x] Phase 8: Expanded unit tests, 15-scenario recognition acceptance suite, pytest suite, native Kotlin compile check, `expo-doctor`, and Web SPA production export
 - [x] Phase 9 & 10: Final review & complete `AI_PROGRESS.md` snapshot
 
@@ -54,6 +55,7 @@
 - `ml/inspect_dataset.py` — Dataset audit CLI (`--static`, `--sequences`, `--json`)
 - `ml/tests/test_quality.py` — Tests for `sequence_v1_timed` & CSV quality checks
 - `src/components/RecognitionPerfPanel.tsx` — Collapsible developer performance monitor panel
+- `src/recognition/web-gpu-tracker.ts` — Shared WebGL2 `high-performance` classic Web Worker + `ImageBitmap` GPU tracker (with main-thread WebGL2 fallback & IMAGE-mode GPU extractor)
 
 ### Modified (Recognition, ML & Native Android)
 - `src/recognition/modes.ts` — Added `PrimaryRecognitionMode` (`mixed` [default], `static`, `dynamic`) & mode filtering
@@ -62,15 +64,17 @@
 - `src/recognition/models.ts`, `src/recognition/custom-signs.ts` — Switched dynamic evaluation to `sequenceV1Timed`
 - `src/recognition/temporal-engine.ts` — Added Mixed/Static/Dynamic arbitration, hand-entry EMA tail grace, `dynamicEnabled()` guard on `preRoll`, margin-weighted smoother, and telemetry outputs
 - `src/translation/sign-to-english.ts`, `src/content/sign-demos.ts` — Support `mixed`, `static`, `dynamic` translation & catalog filtering
-- `src/recognition/HandScannerDom.tsx`, `src/recognition/NativeHandScanner.tsx`, `src/recognition/HandScanner.tsx` — Mode switching without MediaPipe re-init, rich perf telemetry (`~2 Hz`), Deep Teal skeleton/HUD accents
-- `modules/visualingo-hand-tracker/android/src/main/java/com/visualingo/handtracker/HandTrackerView.kt` — Added `cameraFps`, `avgInferMs`, and `droppedFrames` event payload counters
+- `src/recognition/HandScannerDom.tsx`, `src/recognition/NativeHandScanner.tsx`, `src/recognition/HandScanner.tsx` — Shared WebGL2 GPU Worker pipeline, zero re-init mode switching, rich perf telemetry (`~2 Hz`), TypedArray `DoubleArray` landmark compatibility, Deep Teal skeleton/HUD accents
+- `modules/visualingo-hand-tracker/android/src/main/AndroidManifest.xml`, `plugins/withAndroidHandTrackerModel.js` — Added optional (`required="false"`) OpenCL/Mali/PVR/GLESv3 `<uses-native-library>` entries + hardware acceleration so Android 12+ allows MediaPipe `Delegate.GPU`
+- `modules/visualingo-hand-tracker/android/src/main/java/com/visualingo/handtracker/HandTrackerView.kt` — Added `BaseOptions.DelegateOptions.GpuOptions` shader/model disk cache in `codeCacheDir`, 3-error GPU resilience, tuned 2-hand tracking confidence thresholds (`0.50/0.40/0.35`), unboxed `DoubleArray(63)` landmark events, and `cameraFps`/`avgInferMs`/`droppedFrames` telemetry
 - `modules/visualingo-hand-tracker/android/src/main/java/com/visualingo/handtracker/HandOverlayView.kt` — Updated skeleton stroke/joint colors to Deep Teal & Warm Slate palette
-- `modules/visualingo-hand-tracker/index.ts` — Extended `NativeLandmarksEvent` type with perf fields
+- `modules/visualingo-hand-tracker/index.ts` — Extended `NativeLandmarksEvent` perf fields & `ArrayLike<number>` point payload type
 - `ml/visualingo_ml/sequence.py`, `ml/collect.py`, `ml/collect_sequences.py` — Added `sequence_v1_timed`, `--min-delta`, `--signer` alias, and `u` undo key
 
 ### Modified (UI/UX Redesign & Settings)
 - `src/lib/local-store.ts`, `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/context/AppContext.tsx`, `src/app/_layout.tsx`
 - `src/components/ui.tsx`, `src/components/SignToEnglishView.tsx`, `src/components/EnglishToSignView.tsx`
+- `src/components/AdminBulkBar.tsx`, `src/components/AdminBuiltInSigns.tsx`, `src/components/AdminAccountManager.tsx`, `src/components/AdminSignTrainer.tsx`, `src/components/AdminSignTrainerDom.tsx`, `src/components/NativeAdminSignTrainer.tsx`
 - `src/app/(tabs)/_layout.tsx`, `src/app/(tabs)/index.tsx`, `src/app/(tabs)/practice.tsx`, `src/app/(tabs)/progress.tsx`, `src/app/(tabs)/resources.tsx`, `src/app/(tabs)/settings.tsx`, `src/app/(tabs)/admin.tsx`
 - `src/app/lesson/[id].tsx`, `src/app/quiz/[id].tsx`, `src/app/resource/[id].tsx`
 - `scripts/test-core.ts`, `scripts/test-recognition-acceptance.ts`
@@ -86,11 +90,11 @@ All checks below ran after the final code edit (except `ml pytest`, `inspect_dat
 | `npm run typecheck` | **PASS (exit 0)** | `tsc --noEmit` — 0 TypeScript errors across all app/recognition/translation files |
 | `npm run lint` | **PASS (exit 0)** | `expo lint` (React Compiler enabled) — 0 errors, 0 warnings |
 | `npm run test:core` | **PASS (exit 0)** | Verified streak math, safe embeds, `landmarks_v1`, `seq_v1`, `sequence_v1_timed`, MLP & GRU Python ↔ TS parity, `mixed`/`static`/`dynamic` modes, built-in sign toggles, and App Manager permissions |
-| `npm run test:recognition` | **PASS (15/15)** | Scenarios 1–15 passed (FPR = `0.0%`, Mixed arbitration, Static shift tolerance + wave ignore, Dynamic static-suppression, live mode switch buffer reset, fast hand-entry grace, mirror invariance); measured throughput **`0.109 ms/frame (~9134 fps ceiling)`** over 1000 dual-hand frames |
+| `npm run test:recognition` | **PASS (15/15)** | Scenarios 1–15 passed (FPR = `0.0%`, Mixed arbitration, Static shift tolerance + wave ignore, Dynamic static-suppression, live mode switch buffer reset, fast hand-entry grace, mirror invariance); measured throughput **`0.041 ms/frame (~24627 fps ceiling)`** over 1000 dual-hand frames |
 | `ml\.venv\Scripts\python.exe -m pytest ml/tests -q` | **PASS (17/17)** | All Python feature, sequence, GRU, quality inspection, and synthetic pipeline tests passed in `68.23s` |
 | `ml\.venv\Scripts\python.exe ml/inspect_dataset.py --sequences ml/data/fsl/fsl105_train_sequences.csv --static ml/data/fsl/transactional_fsl_numbers_static.csv` | **PASS (exit 0)** | Surfaced real dataset findings: static numbers CSV has `1158` rows (`596` / `51.5%` near-dups, `Left: 1155, Right: 3`, no `_none`); FSL-105 train CSV has `326` clips (`15` classes, `6.1x` imbalance ratio, `0` low-motion, `0` duration outliers) |
-| `npm run build:web` | **PASS (exit 0)** | `expo export -p web` exported production SPA to `dist/` (`1042` modules bundled in `66074ms`, React Compiler enabled) |
-| `.\gradlew.bat :visualingo-hand-tracker:compileReleaseKotlin --no-daemon` | **PASS (exit 0)** | Compiled `HandTrackerView.kt` & `HandOverlayView.kt` cleanly under Android Studio JBR 21 in `2m 48s` |
+| `npm run build:web` | **PASS (exit 0)** | `expo export -p web` exported production SPA to `dist/` (`1043` modules bundled in `7026ms`, React Compiler enabled) |
+| `.\gradlew.bat :visualingo-hand-tracker:compileReleaseKotlin --no-daemon` | **PASS (exit 0)** | Compiled `HandTrackerView.kt` (`GpuOptions`, `DoubleArray`, 2-hand confidence tuning) & `HandOverlayView.kt` cleanly under Android Studio JBR 21 in `1m 14s` |
 | `npx expo-doctor` | **19/20 passed** | 1 pre-existing warning check for minor/patch SDK 58 version drift (`expo`, `expo-router`, `expo-camera`, `expo-status-bar`, `react-native`, etc. — intentionally untouched to avoid unrequested dependency churn) |
 
 ---

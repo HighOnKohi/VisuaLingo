@@ -133,13 +133,17 @@ export function IconButton({
   label,
   onPress,
   tone = 'neutral',
+  shape = 'circle',
+  disabled = false,
   size = 38,
   style,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
-  tone?: 'neutral' | 'primary' | 'danger';
+  tone?: 'neutral' | 'primary' | 'info' | 'warning' | 'danger';
+  shape?: 'circle' | 'rounded';
+  disabled?: boolean;
   size?: number;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -147,31 +151,40 @@ export function IconButton({
   const bg =
     tone === 'primary'
       ? theme.greenSoft
-      : tone === 'danger'
-        ? theme.redSoft
-        : theme.muted;
+      : tone === 'info'
+        ? theme.blueSoft
+        : tone === 'warning'
+          ? theme.orangeSoft
+          : tone === 'danger'
+            ? theme.redSoft
+            : theme.muted;
   const fg =
     tone === 'primary'
       ? theme.accentGreen
-      : tone === 'danger'
-        ? theme.accentRed
-        : theme.text;
+      : tone === 'info'
+        ? theme.accentBlue
+        : tone === 'warning'
+          ? theme.accentOrange
+          : tone === 'danger'
+            ? theme.accentRed
+            : theme.textSecondary;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={disabled}
       hitSlop={6}
       onPress={onPress}
       style={({ pressed }) => [
         {
           width: size,
           height: size,
-          borderRadius: Radius.pill,
+          borderRadius: shape === 'rounded' ? Radius.md : Radius.pill,
           backgroundColor: bg,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: pressed ? 0.75 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
         },
         style,
       ]}>
@@ -243,7 +256,7 @@ export function SectionHeader({
   );
 }
 
-export type BadgeTone = 'primary' | 'success' | 'warning' | 'danger' | 'neutral' | 'indigo';
+export type BadgeTone = 'primary' | 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'indigo';
 
 export function StatusBadge({
   label,
@@ -258,6 +271,7 @@ export function StatusBadge({
   const map: Record<BadgeTone, { bg: string; fg: string }> = {
     primary: { bg: theme.greenSoft, fg: theme.accentGreen },
     success: { bg: theme.greenSoft, fg: theme.accentGreen },
+    info: { bg: theme.blueSoft, fg: theme.accentBlue },
     warning: { bg: theme.orangeSoft, fg: theme.accentOrange },
     danger: { bg: theme.redSoft, fg: theme.accentRed },
     indigo: { bg: theme.purpleSoft, fg: theme.accentPurple },

@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import { Card, Chip, ChunkyButton } from '@/components/ui';
+import { Card, Chip, ChunkyButton, StatusBadge } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -108,7 +108,9 @@ export function AdminAccountManager() {
   if (!isAppManager) {
     return (
       <Card style={styles.lockCard}>
-        <Ionicons name="shield-checkmark-outline" size={34} color={Palette.purple} />
+        <View style={[styles.lockIconWrap, { backgroundColor: theme.purpleSoft }]}>
+          <Ionicons name="shield-checkmark-outline" size={26} color={theme.accentPurple} />
+        </View>
         <Text style={[styles.lockTitle, { color: theme.text }]}>App Manager access required</Text>
         <Text style={[styles.lockBody, { color: theme.textSecondary }]}>
           Account permission management is restricted to App Managers. This status can only be
@@ -156,7 +158,7 @@ export function AdminAccountManager() {
 
   return (
     <View style={styles.root}>
-      <Card style={[styles.infoCard, { backgroundColor: theme.purpleSoft, borderColor: Palette.purple }]}>
+      <Card style={[styles.infoCard, { backgroundColor: theme.purpleSoft, borderColor: theme.accentPurple }]}>
         <View style={styles.infoHeader}>
           <Ionicons name="shield-checkmark" size={20} color={theme.accentPurple} />
           <Text style={[styles.infoTitle, { color: theme.accentPurple }]}>
@@ -172,16 +174,28 @@ export function AdminAccountManager() {
       {statusMsg && (
         <Card
           style={{
-            borderColor: statusMsg.tone === 'err' ? Palette.red : Palette.green,
+            borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
             backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
           }}>
-          <Text
-            style={{
-              color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
-              fontWeight: '700',
-            }}>
-            {statusMsg.text}
-          </Text>
+          <View style={styles.statusRow}>
+            <Ionicons
+              name={
+                statusMsg.tone === 'err' ? 'alert-circle-outline' : 'checkmark-circle-outline'
+              }
+              size={18}
+              color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
+            />
+            <Text
+              style={{
+                flex: 1,
+                color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
+                fontWeight: '700',
+                fontSize: 13.5,
+                lineHeight: 19,
+              }}>
+              {statusMsg.text}
+            </Text>
+          </View>
         </Card>
       )}
 
@@ -238,7 +252,7 @@ export function AdminAccountManager() {
               key={f.id}
               label={f.label}
               active={roleFilter === f.id}
-              color={Palette.purple}
+              color={Palette.primary}
               onPress={() => setRoleFilter(f.id)}
             />
           ))}
@@ -246,7 +260,7 @@ export function AdminAccountManager() {
 
         {loading ? (
           <View style={styles.loaderWrap}>
-            <ActivityIndicator size="small" color={Palette.purple} />
+            <ActivityIndicator size="small" color={theme.tint} />
           </View>
         ) : filtered.length === 0 ? (
           <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
@@ -283,33 +297,16 @@ export function AdminAccountManager() {
                       <Text style={[styles.accName, { color: theme.text }]} numberOfLines={1}>
                         {acc.display_name || 'Learner'}
                       </Text>
-                      <View
-                        style={[
-                          styles.roleBadge,
-                          {
-                            backgroundColor:
-                              roleLabel === 'Admin'
-                                ? theme.purpleSoft
-                                : roleLabel === 'Staff'
-                                  ? theme.blueSoft
-                                  : theme.muted,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.roleBadgeText,
-                            {
-                              color:
-                                roleLabel === 'Admin'
-                                  ? theme.accentPurple
-                                  : roleLabel === 'Staff'
-                                    ? theme.accentBlue
-                                    : theme.textSecondary,
-                            },
-                          ]}>
-                          {roleLabel}
-                        </Text>
-                      </View>
+                      <StatusBadge
+                        label={roleLabel}
+                        tone={
+                          roleLabel === 'Admin'
+                            ? 'indigo'
+                            : roleLabel === 'Staff'
+                              ? 'info'
+                              : 'neutral'
+                        }
+                      />
                     </View>
                     <Text style={[styles.accEmail, { color: theme.textSecondary }]} numberOfLines={1}>
                       {acc.email || 'No email'}
@@ -318,18 +315,24 @@ export function AdminAccountManager() {
                       {permSummary} · {acc.xp} XP
                     </Text>
                   </View>
-                  <Ionicons
-                    name={isExpanded ? 'chevron-up' : 'options-outline'}
-                    size={20}
-                    color={isExpanded ? theme.accentPurple : Palette.blue}
-                  />
+                  <View
+                    style={[
+                      styles.expandBtn,
+                      { backgroundColor: isExpanded ? theme.greenSoft : theme.muted },
+                    ]}>
+                    <Ionicons
+                      name={isExpanded ? 'chevron-up' : 'options-outline'}
+                      size={18}
+                      color={isExpanded ? theme.accentGreen : theme.textSecondary}
+                    />
+                  </View>
                 </Pressable>
 
                 {isExpanded && (
                   <View
                     style={[
                       styles.editorPanel,
-                      { borderColor: Palette.purple, backgroundColor: theme.muted },
+                      { borderColor: theme.tint, backgroundColor: theme.muted },
                     ]}>
                     <Text style={[styles.editorLabel, { color: theme.textSecondary }]}>
                       Quick role preset
@@ -344,7 +347,7 @@ export function AdminAccountManager() {
                             key={preset.id}
                             label={preset.label}
                             active={activePreset}
-                            color={Palette.purple}
+                            color={Palette.primary}
                             onPress={() => {
                               setDraftIsAdmin(preset.is_admin);
                               setDraftPerms({ ...preset.permissions });
@@ -364,7 +367,7 @@ export function AdminAccountManager() {
                       <Switch
                         value={draftIsAdmin}
                         onValueChange={setDraftIsAdmin}
-                        trackColor={{ true: Palette.purple }}
+                        trackColor={{ false: theme.border, true: Palette.primary }}
                       />
                     </View>
 
@@ -384,7 +387,7 @@ export function AdminAccountManager() {
                         <Switch
                           value={draftPerms[p.key]}
                           onValueChange={(next) => togglePerm(p.key, next)}
-                          trackColor={{ true: Palette.green }}
+                          trackColor={{ false: theme.border, true: Palette.primary }}
                         />
                       </View>
                     ))}
@@ -420,9 +423,10 @@ export function AdminAccountManager() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
   infoCard: { gap: Spacing.xs },
   infoHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs + 2 },
-  infoTitle: { fontSize: 15, fontWeight: '800' },
+  infoTitle: { fontSize: 15, fontWeight: '700' },
   infoBody: { fontSize: 13, lineHeight: 19 },
   listCard: { gap: Spacing.sm + 2 },
   rowBetween: {
@@ -431,7 +435,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  heading: { fontSize: 18, fontWeight: '900' },
+  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
   sub: { fontSize: 12, marginTop: 2 },
   searchBox: {
     flexDirection: 'row',
@@ -458,24 +462,29 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Palette.blue,
+    backgroundColor: Palette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  avatarText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  accName: { fontSize: 15, fontWeight: '800', flexShrink: 1 },
-  roleBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill },
-  roleBadgeText: { fontSize: 10, fontWeight: '800' },
+  accName: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   accEmail: { fontSize: 12, fontWeight: '600' },
   accMeta: { fontSize: 11 },
+  expandBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   editorPanel: {
     borderWidth: 1,
     borderRadius: Radius.lg,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
-  editorLabel: { fontSize: 12, fontWeight: '800', marginTop: 2 },
+  editorLabel: { fontSize: 12, fontWeight: '700', marginTop: 2 },
   permRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -484,10 +493,17 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     minHeight: 48,
   },
-  permTitle: { fontSize: 14, fontWeight: '800' },
+  permTitle: { fontSize: 14, fontWeight: '700' },
   permDesc: { fontSize: 12, lineHeight: 17, marginTop: 1 },
   editorActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   lockCard: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl },
-  lockTitle: { fontSize: 18, fontWeight: '900' },
+  lockIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockTitle: { fontSize: 18, fontWeight: '800' },
   lockBody: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
 });

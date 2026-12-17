@@ -5,7 +5,7 @@ import { Platform, type StyleProp, type ViewStyle } from 'react-native';
 export interface NativeHandPayload {
   handedness: string;
   /** Flat 63-float array [x0, y0, z0, ..., x20, y20, z20] in unmirrored upright normalized coordinates. */
-  points: number[];
+  points: readonly number[] | ArrayLike<number>;
 }
 
 export interface NativeLandmarksEvent {

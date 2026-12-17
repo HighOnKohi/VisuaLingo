@@ -175,9 +175,9 @@ export default function ResourcesScreen() {
             {canManageResources && (
               <ChunkyButton
                 title={isCompactViewport ? 'Manage resources' : 'Manage'}
-                variant="purple"
+                variant="green"
                 compact={!isCompactViewport}
-                icon="settings-outline"
+                icon="construct-outline"
                 fullWidth={isCompactViewport}
                 onPress={() => router.push('/admin')}
               />

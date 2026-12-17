@@ -20,7 +20,15 @@ import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/Admin
 import AdminSignTrainerDom, { type CapturedSignTake } from '@/components/AdminSignTrainerDom';
 import { NativeAdminSignTrainer } from '@/components/NativeAdminSignTrainer';
 import { SignDemoPlayer } from '@/components/SignDemoPlayer';
-import { Card, Chip, ChunkyButton, ProgressBar } from '@/components/ui';
+import {
+  type BadgeTone,
+  Card,
+  Chip,
+  ChunkyButton,
+  IconButton,
+  ProgressBar,
+  StatusBadge,
+} from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { LANGUAGES } from '@/content/curriculum';
 import { useApp } from '@/context/AppContext';
@@ -54,7 +62,7 @@ const TRAINER_WEBCAM_DOM_PROPS: import('expo/dom').DOMProps = {
   nestedScrollEnabled: false,
   allowsInlineMediaPlayback: true,
   mediaPlaybackRequiresUserAction: false,
-  style: { flex: 1, backgroundColor: '#131F24' },
+  style: { flex: 1, backgroundColor: '#0E1318' },
 };
 
 const TRAINER_VIDEO_DOM_PROPS: import('expo/dom').DOMProps = {
@@ -62,7 +70,7 @@ const TRAINER_VIDEO_DOM_PROPS: import('expo/dom').DOMProps = {
   nestedScrollEnabled: true,
   allowsInlineMediaPlayback: true,
   mediaPlaybackRequiresUserAction: false,
-  style: { flex: 1, backgroundColor: '#131F24' },
+  style: { flex: 1, backgroundColor: '#0E1318' },
 };
 
 const CATEGORIES: { id: CustomSignCategory; label: string }[] = [
@@ -354,12 +362,12 @@ export function AdminSignTrainer() {
     [customSigns],
   );
 
-  const tierColors: Record<typeof consistency.tier, { bg: string; fg: string; label: string }> = {
-    insufficient: { bg: theme.muted, fg: theme.textSecondary, label: 'Need 3+ takes' },
-    low: { bg: 'rgba(255, 75, 75, 0.16)', fg: Palette.redDark, label: 'Low consistency' },
-    fair: { bg: 'rgba(255, 150, 0, 0.16)', fg: Palette.orangeDark, label: 'Fair consistency' },
-    good: { bg: 'rgba(28, 176, 246, 0.16)', fg: Palette.blueDark, label: 'Good accuracy' },
-    excellent: { bg: 'rgba(88, 204, 2, 0.16)', fg: Palette.greenDark, label: 'Excellent accuracy' },
+  const tierColors: Record<typeof consistency.tier, { tone: BadgeTone; label: string }> = {
+    insufficient: { tone: 'info', label: 'Need 3+ takes' },
+    low: { tone: 'danger', label: 'Low consistency' },
+    fair: { tone: 'warning', label: 'Fair consistency' },
+    good: { tone: 'success', label: 'Good accuracy' },
+    excellent: { tone: 'success', label: 'Excellent accuracy' },
   };
   const tierMeta = tierColors[consistency.tier];
 
@@ -379,20 +387,51 @@ export function AdminSignTrainer() {
           style={{
             borderColor:
               statusMsg.tone === 'ok'
-                ? Palette.green
+                ? theme.tint
                 : statusMsg.tone === 'err'
-                  ? Palette.red
-                  : Palette.blue,
+                  ? theme.accentRed
+                  : theme.accentBlue,
             backgroundColor:
               statusMsg.tone === 'ok'
-                ? 'rgba(88, 204, 2, 0.08)'
+                ? theme.greenSoft
                 : statusMsg.tone === 'err'
-                  ? 'rgba(255, 75, 75, 0.08)'
-                  : 'rgba(28, 176, 246, 0.08)',
+                  ? theme.redSoft
+                  : theme.blueSoft,
           }}>
-          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13, lineHeight: 19 }}>
-            {statusMsg.text}
-          </Text>
+          <View style={styles.statusRow}>
+            <Ionicons
+              name={
+                statusMsg.tone === 'ok'
+                  ? 'checkmark-circle-outline'
+                  : statusMsg.tone === 'err'
+                    ? 'alert-circle-outline'
+                    : 'information-circle-outline'
+              }
+              size={18}
+              color={
+                statusMsg.tone === 'ok'
+                  ? theme.accentGreen
+                  : statusMsg.tone === 'err'
+                    ? theme.accentRed
+                    : theme.accentBlue
+              }
+            />
+            <Text
+              style={{
+                flex: 1,
+                color:
+                  statusMsg.tone === 'ok'
+                    ? theme.accentGreen
+                    : statusMsg.tone === 'err'
+                      ? theme.accentRed
+                      : theme.accentBlue,
+                fontWeight: '700',
+                fontSize: 13.5,
+                lineHeight: 19,
+              }}>
+              {statusMsg.text}
+            </Text>
+          </View>
         </Card>
       )}
 
@@ -408,9 +447,12 @@ export function AdminSignTrainer() {
             </Text>
           </View>
           {editId && (
-            <Pressable onPress={resetForm}>
-              <Text style={{ color: Palette.blue, fontWeight: '800', fontSize: 13 }}>New sign</Text>
-            </Pressable>
+            <ChunkyButton
+              title="Cancel edit"
+              variant="outline"
+              compact
+              onPress={resetForm}
+            />
           )}
         </View>
 
@@ -420,14 +462,14 @@ export function AdminSignTrainer() {
             label="Movement (Dynamic)"
             icon="pulse"
             active={motion === 'dynamic'}
-            color={Palette.purple}
+            color={Palette.primary}
             onPress={() => handleMotionChange('dynamic')}
           />
           <Chip
             label="Hold Steady (Static)"
             icon="hand-left"
             active={motion === 'static'}
-            color={Palette.blue}
+            color={Palette.primary}
             onPress={() => handleMotionChange('static')}
           />
         </View>
@@ -478,7 +520,7 @@ export function AdminSignTrainer() {
               key={c.id}
               label={c.label}
               active={category === c.id}
-              color={Palette.blue}
+              color={Palette.primary}
               onPress={() => handleCategoryChange(c.id)}
             />
           ))}
@@ -510,7 +552,7 @@ export function AdminSignTrainer() {
         />
         {isExternalEmbedLink && (
           <View style={[styles.infoStrip, { backgroundColor: theme.muted }]}>
-            <Ionicons name="information-circle-outline" size={16} color={Palette.blue} />
+            <Ionicons name="information-circle-outline" size={16} color={theme.accentBlue} />
             <Text style={[styles.infoStripText, { color: theme.textSecondary }]}>
               Learners will see this embedded tutorial video in Sign Guide &amp; FIL → Sign. Capture the recognition landmarks below with your Webcam or a local .mp4 clip.
             </Text>
@@ -532,21 +574,21 @@ export function AdminSignTrainer() {
             label="Webcam (Manual Multi-Take)"
             icon="videocam"
             active={captureMode === 'webcam'}
-            color={Palette.green}
+            color={Palette.primary}
             onPress={() => setCaptureMode('webcam')}
           />
           <Chip
             label="Extract From Video Clip"
             icon="film"
             active={captureMode === 'video'}
-            color={Palette.purple}
+            color={Palette.primary}
             onPress={() => setCaptureMode('video')}
           />
         </View>
 
         {Platform.OS !== 'web' && captureMode === 'webcam' && !camPerm?.granted ? (
           <View style={styles.camGate}>
-            <Ionicons name="camera-outline" size={32} color={Palette.blue} />
+            <Ionicons name="camera-outline" size={32} color={theme.accentBlue} />
             <Text style={styles.camGateTitle}>Camera permission required</Text>
             <Text style={styles.camGateSub}>
               {camPerm && !camPerm.canAskAgain
@@ -607,25 +649,26 @@ export function AdminSignTrainer() {
               {takes.length} of {RECOMMENDED_TAKES} recommended takes · {detectedHands === 2 ? '2 hands' : '1 hand'} · ~{approxKb} KB landmarks only
             </Text>
           </View>
-          <View style={[styles.tierBadge, { backgroundColor: tierMeta.bg }]}>
-            <Text style={[styles.tierBadgeText, { color: tierMeta.fg }]}>
-              {takes.length >= 2
+          <StatusBadge
+            tone={tierMeta.tone}
+            label={
+              takes.length >= 2
                 ? `${Math.round(consistency.score * 100)}% · ${tierMeta.label}`
-                : tierMeta.label}
-            </Text>
-          </View>
+                : tierMeta.label
+            }
+          />
         </View>
 
         <ProgressBar
           progress={Math.min(1, takes.length / RECOMMENDED_TAKES)}
           color={
             consistency.tier === 'excellent' || consistency.tier === 'good'
-              ? Palette.green
+              ? Palette.primary
               : consistency.tier === 'low'
-                ? Palette.red
-                : Palette.blue
+                ? Palette.danger
+                : Palette.secondary
           }
-          height={10}
+          height={8}
         />
 
         <View
@@ -634,9 +677,9 @@ export function AdminSignTrainer() {
             {
               backgroundColor:
                 consistency.outlierIndices.length > 0
-                  ? 'rgba(255, 150, 0, 0.12)'
+                  ? theme.orangeSoft
                   : consistency.tier === 'excellent' || consistency.tier === 'good'
-                    ? 'rgba(88, 204, 2, 0.1)'
+                    ? theme.greenSoft
                     : theme.muted,
             },
           ]}>
@@ -651,10 +694,10 @@ export function AdminSignTrainer() {
             size={18}
             color={
               consistency.outlierIndices.length > 0
-                ? Palette.orangeDark
+                ? theme.accentOrange
                 : consistency.tier === 'excellent' || consistency.tier === 'good'
-                  ? Palette.greenDark
-                  : Palette.blue
+                  ? theme.accentGreen
+                  : theme.accentBlue
             }
           />
           <Text style={[styles.checkBannerText, { color: theme.text }]}>
@@ -679,13 +722,11 @@ export function AdminSignTrainer() {
                     styles.takeRow,
                     {
                       borderColor: isOutlier
-                        ? Palette.orange
+                        ? theme.accentOrange
                         : isMedoid
-                          ? Palette.green
+                          ? theme.tint
                           : theme.border,
-                      backgroundColor: isOutlier
-                        ? 'rgba(255, 150, 0, 0.08)'
-                        : theme.background,
+                      backgroundColor: isOutlier ? theme.orangeSoft : theme.background,
                     },
                   ]}>
                   <View style={{ flex: 1 }}>
@@ -698,23 +739,25 @@ export function AdminSignTrainer() {
                     <Text
                       style={[
                         styles.takeMeta,
-                        { color: isOutlier ? Palette.orangeDark : theme.textSecondary },
+                        { color: isOutlier ? theme.accentOrange : theme.textSecondary },
                       ]}>
                       {scorePct !== null
                         ? isOutlier
-                          ? `⚠️ Outlier (${scorePct}% match) — consider deleting & re-recording`
+                          ? `Outlier (${scorePct}% match) — consider deleting & re-recording`
                           : isMedoid
-                            ? `★ Best representative take (${scorePct}% consistency)`
+                            ? `Best representative take (${scorePct}% consistency)`
                             : `${scorePct}% match with other takes`
                         : 'Capture more takes to score consistency'}
                     </Text>
                   </View>
-                  <Pressable
+                  <IconButton
+                    icon="trash-outline"
+                    label={`Remove take ${idx + 1}`}
+                    tone="danger"
+                    shape="rounded"
+                    size={36}
                     onPress={() => removeTake(t.id)}
-                    style={styles.deleteTakeBtn}
-                    accessibilityLabel={`Remove take ${idx + 1}`}>
-                    <Ionicons name="trash-outline" size={16} color={Palette.red} />
-                  </Pressable>
+                  />
                 </View>
               );
             })}
@@ -738,18 +781,22 @@ export function AdminSignTrainer() {
 
         <View style={styles.switchRow}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.text, fontWeight: '800' }}>
+            <Text style={{ color: theme.text, fontWeight: '700' }}>
               Publish live to all users immediately
             </Text>
             <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
               Appears automatically in Camera Recognition, Sign Guide, FIL → Sign, and Practice.
             </Text>
           </View>
-          <Switch value={isPublished} onValueChange={setIsPublished} />
+          <Switch
+            value={isPublished}
+            onValueChange={setIsPublished}
+            trackColor={{ false: theme.border, true: Palette.primary }}
+          />
         </View>
 
         {takes.length > 0 && takes.length < MIN_RECOMMENDED_TAKES && (
-          <Text style={{ color: Palette.orangeDark, fontSize: 12, fontWeight: '700' }}>
+          <Text style={{ color: theme.accentOrange, fontSize: 12, fontWeight: '700' }}>
             Tip: You have {takes.length} take{takes.length === 1 ? '' : 's'}. Recording at least {MIN_RECOMMENDED_TAKES}–{RECOMMENDED_TAKES} takes significantly improves live recognition accuracy.
           </Text>
         )}
@@ -775,7 +822,6 @@ export function AdminSignTrainer() {
             <ChunkyButton
               title="Reset"
               variant="outline"
-              compact
               onPress={resetForm}
             />
           )}
@@ -886,23 +932,10 @@ export function AdminSignTrainer() {
                     <Text style={[styles.savedName, { color: theme.text }]}>
                       {LANGUAGES[sign.language].flag} {sign.english}
                     </Text>
-                    <View
-                      style={[
-                        styles.pubBadge,
-                        {
-                          backgroundColor: sign.is_published
-                            ? 'rgba(88, 204, 2, 0.16)'
-                            : 'rgba(255, 150, 0, 0.16)',
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.pubBadgeText,
-                          { color: sign.is_published ? Palette.greenDark : Palette.orangeDark },
-                        ]}>
-                        {sign.is_published ? 'Live' : 'Draft'}
-                      </Text>
-                    </View>
+                    <StatusBadge
+                      label={sign.is_published ? 'Live' : 'Draft'}
+                      tone={sign.is_published ? 'success' : 'warning'}
+                    />
                   </View>
                   <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
                     {sign.gloss} · {sign.motion === 'dynamic' ? 'Motion' : 'Static'} · {sign.hands}H ·{' '}
@@ -933,12 +966,22 @@ export function AdminSignTrainer() {
                           setTogglingId(null);
                         }
                       }}
-                      trackColor={{ true: Palette.green }}
+                      trackColor={{ false: theme.border, true: Palette.primary }}
                     />
-                    <Pressable onPress={() => loadForEdit(sign)} style={styles.iconBtn}>
-                      <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                    </Pressable>
-                    <Pressable
+                    <IconButton
+                      icon="create-outline"
+                      label={`Edit ${sign.english}`}
+                      tone="info"
+                      shape="rounded"
+                      size={38}
+                      onPress={() => loadForEdit(sign)}
+                    />
+                    <IconButton
+                      icon="trash-outline"
+                      label={`Delete ${sign.english}`}
+                      tone="danger"
+                      shape="rounded"
+                      size={38}
                       onPress={() =>
                         confirmDelete(
                           'Delete custom sign',
@@ -958,9 +1001,7 @@ export function AdminSignTrainer() {
                           },
                         )
                       }
-                      style={styles.iconBtn}>
-                      <Ionicons name="trash-outline" size={20} color={Palette.red} />
-                    </Pressable>
+                    />
                   </>
                 )}
               </View>
@@ -974,8 +1015,9 @@ export function AdminSignTrainer() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
   card: { gap: Spacing.sm },
-  heading: { fontSize: 17, fontWeight: '900' },
+  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
   sub: { fontSize: 12, lineHeight: 18, marginTop: 2 },
   label: { fontSize: 13, fontWeight: '700', marginTop: 4 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.sm, flexWrap: 'wrap' },
@@ -1002,23 +1044,17 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: Radius.lg,
     overflow: 'hidden',
-    backgroundColor: '#131F24',
+    backgroundColor: '#0E1318',
   },
   camGate: {
     borderRadius: Radius.lg,
-    backgroundColor: '#1B2B32',
+    backgroundColor: '#151C23',
     padding: Spacing.xl,
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  camGateTitle: { color: '#F1F7FB', fontSize: 15, fontWeight: '800' },
-  camGateSub: { color: '#A6B4BF', fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  tierBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-  },
-  tierBadgeText: { fontSize: 11, fontWeight: '800' },
+  camGateTitle: { color: '#F3F6F8', fontSize: 15, fontWeight: '700' },
+  camGateSub: { color: '#94A3B8', fontSize: 13, textAlign: 'center', lineHeight: 19 },
   checkBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1037,14 +1073,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: 9,
   },
-  takeTitle: { fontSize: 13, fontWeight: '800' },
+  takeTitle: { fontSize: 13, fontWeight: '700' },
   takeMeta: { fontSize: 11, marginTop: 2 },
-  deleteTakeBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1056,19 +1086,11 @@ const styles = StyleSheet.create({
   savedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.xs + 2,
     borderTopWidth: 1,
     paddingTop: Spacing.sm,
     marginTop: 2,
   },
   savedTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  savedName: { fontSize: 15, fontWeight: '800' },
-  pubBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill },
-  pubBadgeText: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase' },
-  iconBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  savedName: { fontSize: 15, fontWeight: '700' },
 });

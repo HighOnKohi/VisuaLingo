@@ -1,6 +1,5 @@
 'use dom';
 
-import type { HandLandmarker as HandLandmarkerInstance } from '@mediapipe/tasks-vision';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CustomSign, SignDemoData } from '../lib/types';
@@ -21,96 +20,11 @@ import {
   sequenceV1,
   type HandObservation,
 } from '../recognition/sequence';
-
-type VisionModule = typeof import('@mediapipe/tasks-vision');
-
-const DEFAULT_BUNDLE_URL =
-  process.env.EXPO_PUBLIC_MEDIAPIPE_BUNDLE_URL ||
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs';
-const DEFAULT_WASM_URL =
-  process.env.EXPO_PUBLIC_MEDIAPIPE_WASM_URL ||
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm';
-const DEFAULT_MODEL_URL =
-  process.env.EXPO_PUBLIC_HAND_LANDMARKER_MODEL_URL ||
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-
-let visionModulePromise: Promise<VisionModule> | null = null;
-let videoLandmarkerPromise: Promise<{
-  landmarker: HandLandmarkerInstance;
-  connections: typeof import('@mediapipe/tasks-vision').HandLandmarker.HAND_CONNECTIONS;
-}> | null = null;
-let imageLandmarkerPromise: Promise<HandLandmarkerInstance> | null = null;
-
-function loadVisionModule(): Promise<VisionModule> {
-  if (!visionModulePromise) {
-    const nativeImport = new Function('u', 'return import(u)') as (u: string) => Promise<VisionModule>;
-    visionModulePromise = nativeImport(DEFAULT_BUNDLE_URL);
-  }
-  return visionModulePromise;
-}
-
-function getTrainerVideoLandmarker() {
-  if (!videoLandmarkerPromise) {
-    videoLandmarkerPromise = (async () => {
-      const { FilesetResolver, HandLandmarker } = await loadVisionModule();
-      const vision = await FilesetResolver.forVisionTasks(DEFAULT_WASM_URL);
-      const createWith = (delegate: 'GPU' | 'CPU') =>
-        HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: DEFAULT_MODEL_URL, delegate },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.5,
-          minHandPresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      let landmarker: HandLandmarkerInstance;
-      try {
-        landmarker = await createWith('GPU');
-      } catch {
-        landmarker = await createWith('CPU');
-      }
-      return { landmarker, connections: HandLandmarker.HAND_CONNECTIONS };
-    })().catch((err) => {
-      videoLandmarkerPromise = null;
-      throw err;
-    });
-  }
-  return videoLandmarkerPromise;
-}
-
-function getTrainerImageLandmarker() {
-  if (!imageLandmarkerPromise) {
-    imageLandmarkerPromise = (async () => {
-      const { FilesetResolver, HandLandmarker } = await loadVisionModule();
-      const vision = await FilesetResolver.forVisionTasks(DEFAULT_WASM_URL);
-      const createWith = (delegate: 'GPU' | 'CPU') =>
-        HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: DEFAULT_MODEL_URL, delegate },
-          runningMode: 'IMAGE',
-          numHands: 2,
-          minHandDetectionConfidence: 0.45,
-          minHandPresenceConfidence: 0.45,
-          minTrackingConfidence: 0.45,
-        });
-      try {
-        return await createWith('GPU');
-      } catch {
-        return await createWith('CPU');
-      }
-    })().catch((err) => {
-      imageLandmarkerPromise = null;
-      throw err;
-    });
-  }
-  return imageLandmarkerPromise;
-}
-
-let lastTrainerTs = 0;
-function nextMonotonicTs(now: number): number {
-  const ts = Math.max(Math.floor(now), lastTrainerTs + 1);
-  lastTrainerTs = ts;
-  return ts;
-}
+import {
+  createGpuImageLandmarker,
+  getSharedWebGpuTracker,
+  isWebGpuTrackerWarm,
+} from '../recognition/web-gpu-tracker';
 
 export interface CapturedSignTake {
   /** Compact rounded feature vector: 63 floats (static) or 805 floats (dynamic). */
@@ -521,11 +435,10 @@ export default function AdminSignTrainerDom({
 
     const mobile = isNativeMobileWebView();
     const maxOverlayWidth = mobile ? 384 : 640;
-    let inferCanvas: HTMLCanvasElement | null = null;
-    let inferCtx: CanvasRenderingContext2D | null = null;
+    const maxInferWidth = mobile ? 320 : 480;
 
     async function initCamera() {
-      if (!videoLandmarkerPromise) {
+      if (!isWebGpuTrackerWarm()) {
         setCamStatus('loading');
       }
       setCamError(null);
@@ -540,8 +453,10 @@ export default function AdminSignTrainerDom({
         video.srcObject = stream;
         await video.play().catch(() => { });
 
-        const { landmarker, connections } = await getTrainerVideoLandmarker();
+        const tracker = await getSharedWebGpuTracker();
         if (cancelled) return;
+        await tracker.setNumHands(2).catch(() => { });
+        const connections = tracker.connections;
 
         setCamStatus('ready');
         const cachedCtx = canvasRef.current?.getContext('2d') ?? null;
@@ -598,205 +513,215 @@ export default function AdminSignTrainerDom({
 
           const now = performance.now();
           if (v.currentTime === lastVideoTime) return;
-          if (now - lastInferAt < 33) return;
+          if (now - lastInferAt < 33 || tracker.isBusy()) return;
 
           const targetW = Math.min(v.videoWidth, maxOverlayWidth);
           const targetH = Math.max(1, Math.round((targetW * v.videoHeight) / v.videoWidth));
-          if (canvas.width !== targetW || canvas.height !== targetH) {
-            canvas.width = targetW;
-            canvas.height = targetH;
-          }
-          const ctx = cachedCtx ?? canvas.getContext('2d');
-          if (!ctx) return;
-
           lastVideoTime = v.currentTime;
           lastInferAt = now;
 
-          let detectInput: HTMLVideoElement | HTMLCanvasElement = v;
-          if (mobile && v.videoWidth > 720) {
-            const iw = 320;
-            const ih = Math.max(1, Math.round((iw * v.videoHeight) / v.videoWidth));
-            if (!inferCanvas) {
-              inferCanvas = document.createElement('canvas');
-              inferCtx = inferCanvas.getContext('2d');
-            }
-            if (inferCanvas.width !== iw || inferCanvas.height !== ih) {
-              inferCanvas.width = iw;
-              inferCanvas.height = ih;
-            }
-            if (inferCtx) {
-              inferCtx.drawImage(v, 0, 0, iw, ih);
-              detectInput = inferCanvas;
-            }
-          }
-
-          // Detect on UNMIRRORED frame
-          const inferStart = performance.now();
-          const result = landmarker.detectForVideo(detectInput, nextMonotonicTs(inferStart));
-          const obs = extractObservations(result);
-
-          if (obs.length !== lastHandsReported) {
-            lastHandsReported = obs.length;
-            setHandCount(obs.length);
-          }
-
-          const s = stateRef.current;
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const primaryStroke =
-            s.phase === 'recording'
-              ? '#FF4B4B'
-              : s.phase === 'testing'
-                ? '#58CC02'
-                : s.phase === 'countdown'
-                  ? '#FF9600'
-                  : '#1CB0F6';
-          if (obs[0]) drawHand(ctx, canvas.width, canvas.height, obs[0].landmarks, primaryStroke, '#FFFFFF');
-          if (obs[1]) drawHand(ctx, canvas.width, canvas.height, obs[1].landmarks, '#CE82FF', '#F1E2FF');
-
-          // --- Countdown phase ---
-          if (s.phase === 'countdown') {
-            const remMs = s.countdownUntil - now;
-            if (remMs <= 0) {
-              s.phase = 'recording';
-              s.recStartAt = now;
-              lastCountdownReported = -1;
-              setPhase('recording');
-              setCountdownNum(0);
-              setRecBanner(
-                s.motion === 'dynamic'
-                  ? 'GO! Perform the sign now, then pause briefly (or press Stop).'
-                  : 'GO! Hold the handshape steady…',
-              );
-              setRecTone('rec');
-            } else {
-              const sec = Math.ceil(remMs / 1000);
-              if (sec !== lastCountdownReported) {
-                lastCountdownReported = sec;
-                setCountdownNum(sec);
+          tracker
+            .detectVideoFrame(v, maxInferWidth, now)
+            .then((detectRes) => {
+              if (cancelled || !detectRes) return;
+              const activeCanvas = canvasRef.current;
+              const ctx = cachedCtx ?? activeCanvas?.getContext('2d') ?? null;
+              if (!activeCanvas || !ctx) return;
+              if (activeCanvas.width !== targetW || activeCanvas.height !== targetH) {
+                activeCanvas.width = targetW;
+                activeCanvas.height = targetH;
               }
-            }
-            return;
-          }
 
-          // --- Recording phase ---
-          if (s.phase === 'recording') {
-            const elapsed = now - s.recStartAt;
-            if (s.motion === 'static') {
-              if (obs.length > 0) {
-                const ordered = orderHands(obs);
-                if (ordered.a) {
-                  s.staticVecs.push(landmarksV1(ordered.a.landmarks, ordered.a.handedness));
-                  const df = toRawDemoFrame(obs);
-                  if (df) s.rawDemoFrames.push(df);
-                  if (ordered.b) s.sawTwoHands = true;
-                }
+              const frameNow = performance.now();
+              const obs = detectRes.observations;
+
+              if (obs.length !== lastHandsReported) {
+                lastHandsReported = obs.length;
+                setHandCount(obs.length);
               }
-              if (s.staticVecs.length >= 8 || elapsed >= 2200) {
-                finalizeStaticRecording();
+
+              const s = stateRef.current;
+              ctx.clearRect(0, 0, activeCanvas.width, activeCanvas.height);
+              const primaryStroke =
+                s.phase === 'recording'
+                  ? '#E11D48'
+                  : s.phase === 'testing'
+                    ? '#10B981'
+                    : s.phase === 'countdown'
+                      ? '#F59E0B'
+                      : '#14B8A6';
+              if (obs[0]) {
+                drawHand(
+                  ctx,
+                  activeCanvas.width,
+                  activeCanvas.height,
+                  obs[0].landmarks,
+                  primaryStroke,
+                  '#FFFFFF',
+                );
               }
-              return;
-            }
+              if (obs[1]) {
+                drawHand(
+                  ctx,
+                  activeCanvas.width,
+                  activeCanvas.height,
+                  obs[1].landmarks,
+                  '#818CF8',
+                  '#E0E7FF',
+                );
+              }
 
-            // Dynamic recording
-            if (obs.length > 0) {
-              const fvec = frameVectorV1(obs);
-              if (fvec) {
-                if (obs.length >= 2) s.sawTwoHands = true;
-                s.dynVecs.push(fvec);
-                const df = toRawDemoFrame(obs);
-                if (df) s.rawDemoFrames.push(df);
-
-                // Auto-stop helper: detect motion followed by brief stillness
-                if (s.lastFrameVec) {
-                  const dt = Math.max(0.01, (now - s.lastFrameVec.t) / 1000);
-                  const sc = (s.lastFrameVec.v[32] + fvec[32]) / 2 || 1;
-                  const spd =
-                    Math.hypot(fvec[30] - s.lastFrameVec.v[30], fvec[31] - s.lastFrameVec.v[31]) /
-                    sc /
-                    dt;
-                  const scaleSpd = (Math.abs(fvec[32] - s.lastFrameVec.v[32]) / sc / dt) * 1.4;
-                  const effSpd = Math.max(spd, scaleSpd);
-                  if (effSpd > 0.75) {
-                    s.hadMotion = true;
-                    s.restSince = null;
-                  } else if (s.hadMotion && effSpd < 0.35) {
-                    if (s.restSince === null) s.restSince = now;
-                  } else {
-                    s.restSince = null;
+              // --- Countdown phase ---
+              if (s.phase === 'countdown') {
+                const remMs = s.countdownUntil - frameNow;
+                if (remMs <= 0) {
+                  s.phase = 'recording';
+                  s.recStartAt = frameNow;
+                  lastCountdownReported = -1;
+                  setPhase('recording');
+                  setCountdownNum(0);
+                  setRecBanner(
+                    s.motion === 'dynamic'
+                      ? 'GO! Perform the sign now, then pause briefly (or press Stop).'
+                      : 'GO! Hold the handshape steady…',
+                  );
+                  setRecTone('rec');
+                } else {
+                  const sec = Math.ceil(remMs / 1000);
+                  if (sec !== lastCountdownReported) {
+                    lastCountdownReported = sec;
+                    setCountdownNum(sec);
                   }
                 }
-                s.lastFrameVec = { t: now, v: fvec };
-              }
-            }
-
-            const restedAfterMotion =
-              s.hadMotion &&
-              s.restSince !== null &&
-              now - s.restSince >= 450 &&
-              elapsed >= 450 &&
-              s.dynVecs.length >= 8;
-            if (restedAfterMotion || elapsed >= 3400) {
-              finalizeDynamicRecording(now);
-            }
-            return;
-          }
-
-          // --- Live Accuracy Test phase ---
-          if (s.phase === 'testing' && s.testPrototypes.length > 0) {
-            const syntheticSign: CustomSign = {
-              id: 'draft-test',
-              language: 'fsl',
-              slug: s.signLabel || 'draft',
-              gloss: (s.signLabel || 'DRAFT').toUpperCase(),
-              english: s.signLabel || 'Draft sign',
-              category: 'general',
-              motion: s.motion,
-              hands: 1,
-              instructions: null,
-              preview_url: null,
-              demo: null,
-              prototypes: s.testPrototypes,
-              sample_count: s.testPrototypes.length,
-              consistency_score: null,
-              is_published: true,
-            };
-
-            if (s.motion === 'static') {
-              if (now - s.lastTestReportAt < 180) return;
-              s.lastTestReportAt = now;
-              if (obs.length === 0) {
-                setRecBanner('Live Test — show your hand to check match %');
-                setRecTone('neutral');
                 return;
               }
-              const ordered = orderHands(obs);
-              if (!ordered.a) return;
-              const feat = landmarksV1(ordered.a.landmarks, ordered.a.handedness);
-              const pred = matchCustomStatic(feat, [syntheticSign]);
-              const pct = Math.round(pred.confidence * 100);
-              if (pred.label) {
-                setRecBanner(`Matched "${s.signLabel || 'Sign'}" — ${pct}% accuracy ✓`);
-                setRecTone('ok');
-              } else {
-                setRecBanner(`Not matched yet (${pct}% similarity — needs ≥84%)`);
-                setRecTone('warn');
+
+              // --- Recording phase ---
+              if (s.phase === 'recording') {
+                const elapsed = frameNow - s.recStartAt;
+                if (s.motion === 'static') {
+                  if (obs.length > 0) {
+                    const ordered = orderHands(obs);
+                    if (ordered.a) {
+                      s.staticVecs.push(landmarksV1(ordered.a.landmarks, ordered.a.handedness));
+                      const df = toRawDemoFrame(obs);
+                      if (df) s.rawDemoFrames.push(df);
+                      if (ordered.b) s.sawTwoHands = true;
+                    }
+                  }
+                  if (s.staticVecs.length >= 8 || elapsed >= 2200) {
+                    finalizeStaticRecording();
+                  }
+                  return;
+                }
+
+                // Dynamic recording
+                if (obs.length > 0) {
+                  const fvec = frameVectorV1(obs);
+                  if (fvec) {
+                    if (obs.length >= 2) s.sawTwoHands = true;
+                    s.dynVecs.push(fvec);
+                    const df = toRawDemoFrame(obs);
+                    if (df) s.rawDemoFrames.push(df);
+
+                    // Auto-stop helper: detect motion followed by brief stillness
+                    if (s.lastFrameVec) {
+                      const dt = Math.max(0.01, (frameNow - s.lastFrameVec.t) / 1000);
+                      const sc = (s.lastFrameVec.v[32] + fvec[32]) / 2 || 1;
+                      const spd =
+                        Math.hypot(
+                          fvec[30] - s.lastFrameVec.v[30],
+                          fvec[31] - s.lastFrameVec.v[31],
+                        ) /
+                        sc /
+                        dt;
+                      const scaleSpd = (Math.abs(fvec[32] - s.lastFrameVec.v[32]) / sc / dt) * 1.4;
+                      const effSpd = Math.max(spd, scaleSpd);
+                      if (effSpd > 0.75) {
+                        s.hadMotion = true;
+                        s.restSince = null;
+                      } else if (s.hadMotion && effSpd < 0.35) {
+                        if (s.restSince === null) s.restSince = frameNow;
+                      } else {
+                        s.restSince = null;
+                      }
+                    }
+                    s.lastFrameVec = { t: frameNow, v: fvec };
+                  }
+                }
+
+                const restedAfterMotion =
+                  s.hadMotion &&
+                  s.restSince !== null &&
+                  frameNow - s.restSince >= 450 &&
+                  elapsed >= 450 &&
+                  s.dynVecs.length >= 8;
+                if (restedAfterMotion || elapsed >= 3400) {
+                  finalizeDynamicRecording(frameNow);
+                }
+                return;
               }
-            } else {
-              const fvec = obs.length > 0 ? frameVectorV1(obs) : null;
-              const seg = s.testSegmenter.push(now, fvec);
-              if (seg) {
-                const pred = matchCustomDynamic(seg, [syntheticSign]);
-                const pct = Math.round(pred.confidence * 100);
-                if (pred.label) {
-                  setRecBanner(`Matched "${s.signLabel || 'Sign'}" — ${pct}% similarity ✓`);
-                  setRecTone('ok');
+
+              // --- Live Accuracy Test phase ---
+              if (s.phase === 'testing' && s.testPrototypes.length > 0) {
+                const syntheticSign: CustomSign = {
+                  id: 'draft-test',
+                  language: 'fsl',
+                  slug: s.signLabel || 'draft',
+                  gloss: (s.signLabel || 'DRAFT').toUpperCase(),
+                  english: s.signLabel || 'Draft sign',
+                  category: 'general',
+                  motion: s.motion,
+                  hands: 1,
+                  instructions: null,
+                  preview_url: null,
+                  demo: null,
+                  prototypes: s.testPrototypes,
+                  sample_count: s.testPrototypes.length,
+                  consistency_score: null,
+                  is_published: true,
+                };
+
+                if (s.motion === 'static') {
+                  if (frameNow - s.lastTestReportAt < 180) return;
+                  s.lastTestReportAt = frameNow;
+                  if (obs.length === 0) {
+                    setRecBanner('Live Test — show your hand to check match %');
+                    setRecTone('neutral');
+                    return;
+                  }
+                  const ordered = orderHands(obs);
+                  if (!ordered.a) return;
+                  const feat = landmarksV1(ordered.a.landmarks, ordered.a.handedness);
+                  const pred = matchCustomStatic(feat, [syntheticSign]);
+                  const pct = Math.round(pred.confidence * 100);
+                  if (pred.label) {
+                    setRecBanner(`Matched "${s.signLabel || 'Sign'}" — ${pct}% accuracy ✓`);
+                    setRecTone('ok');
+                  } else {
+                    setRecBanner(`Not matched yet (${pct}% similarity — needs ≥84%)`);
+                    setRecTone('warn');
+                  }
                 } else {
-                  setRecBanner(`Not matched (${pct}% similarity — needs ≥76%; try adding another take)`);
-                  setRecTone('warn');
+                  const fvec = obs.length > 0 ? frameVectorV1(obs) : null;
+                  const seg = s.testSegmenter.push(frameNow, fvec);
+                  if (seg) {
+                    const pred = matchCustomDynamic(seg, [syntheticSign]);
+                    const pct = Math.round(pred.confidence * 100);
+                    if (pred.label) {
+                      setRecBanner(`Matched "${s.signLabel || 'Sign'}" — ${pct}% similarity ✓`);
+                      setRecTone('ok');
+                    } else {
+                      setRecBanner(
+                        `Not matched (${pct}% similarity — needs ≥76%; try adding another take)`,
+                      );
+                      setRecTone('warn');
+                    }
+                  }
                 }
               }
-            }
-          }
+            })
+            .catch(() => { });
         };
 
         rafId = requestAnimationFrame(loop);
@@ -878,11 +803,11 @@ export default function AdminSignTrainerDom({
 
     setExtractBusy(true);
     setClipMsg(null);
-    setExtractProgress('Loading MediaPipe HandLandmarker…');
+    setExtractProgress('Initializing WebGL2 GPU hand detector…');
 
     try {
       video.pause();
-      const landmarker = await getTrainerImageLandmarker();
+      const { landmarker } = await createGpuImageLandmarker();
       const offscreen = document.createElement('canvas');
       const w = Math.min(640, video.videoWidth || 640);
       const scale = w / Math.max(1, video.videoWidth || 640);
@@ -998,12 +923,12 @@ export default function AdminSignTrainerDom({
     return (
       <div style={styles.videoRoot}>
         <div style={styles.privacyBanner}>
-          🔒 100% local landmark extraction — video pixels never leave your browser and are never saved to Supabase.
+          On-device extraction only — video stays in your browser and is never uploaded.
         </div>
 
         <div style={styles.sourceRow}>
           <label style={styles.fileBtn}>
-            📁 Pick Local Video (.mp4 / .webm / .mov)
+            Pick Local Video (.mp4 / .webm / .mov)
             <input
               type="file"
               accept="video/*"
@@ -1087,7 +1012,7 @@ export default function AdminSignTrainerDom({
               style={{
                 ...styles.primaryActionBtn,
                 opacity: extractBusy ? 0.65 : 1,
-                backgroundColor: '#58CC02',
+                backgroundColor: '#0F766E',
               }}>
               {extractBusy
                 ? extractProgress || 'Extracting landmarks…'
@@ -1106,16 +1031,16 @@ export default function AdminSignTrainerDom({
               ...styles.feedbackBox,
               borderColor:
                 clipMsg.tone === 'ok'
-                  ? 'rgba(88, 204, 2, 0.7)'
+                  ? 'rgba(45, 212, 191, 0.55)'
                   : clipMsg.tone === 'warn'
-                    ? 'rgba(255, 150, 0, 0.8)'
-                    : 'rgba(28, 176, 246, 0.5)',
+                    ? 'rgba(251, 191, 36, 0.65)'
+                    : 'rgba(56, 189, 248, 0.5)',
               color:
                 clipMsg.tone === 'ok'
-                  ? '#A5ED6E'
+                  ? '#2DD4BF'
                   : clipMsg.tone === 'warn'
-                    ? '#FFD166'
-                    : '#DDF4FF',
+                    ? '#FBBF24'
+                    : '#BAE6FD',
             }}>
             {clipMsg.text}
           </div>
@@ -1209,18 +1134,18 @@ export default function AdminSignTrainerDom({
               style={{
                 color:
                   recTone === 'ok'
-                    ? '#A5ED6E'
+                    ? '#2DD4BF'
                     : recTone === 'warn'
-                      ? '#FFD166'
+                      ? '#FBBF24'
                       : recTone === 'rec'
-                        ? '#FF8A8A'
-                        : '#DDF4FF',
+                        ? '#F87171'
+                        : '#BAE6FD',
                 fontWeight: 700,
               }}>
               {recBanner}
             </span>
           ) : (
-            <span style={{ color: '#B7CAD6' }}>{coachingTip}</span>
+            <span style={{ color: '#94A3B8' }}>{coachingTip}</span>
           )}
         </div>
 
@@ -1229,7 +1154,7 @@ export default function AdminSignTrainerDom({
             <button
               type="button"
               onClick={stopManualRecording}
-              style={{ ...styles.primaryActionBtn, backgroundColor: '#FF4B4B', flex: 1 }}>
+              style={{ ...styles.primaryActionBtn, backgroundColor: '#DC2626', flex: 1 }}>
               {phase === 'countdown' ? 'Cancel Countdown' : 'Stop & Save Take'}
             </button>
           ) : (
@@ -1239,7 +1164,7 @@ export default function AdminSignTrainerDom({
               onClick={startCaptureWithCountdown}
               style={{
                 ...styles.primaryActionBtn,
-                backgroundColor: '#58CC02',
+                backgroundColor: '#0F766E',
                 opacity: camStatus === 'ready' ? 1 : 0.5,
                 flex: 1.4,
               }}>
@@ -1255,8 +1180,9 @@ export default function AdminSignTrainerDom({
             onClick={toggleLiveTest}
             style={{
               ...styles.secondaryActionBtn,
-              backgroundColor: phase === 'testing' ? '#1CB0F6' : 'rgba(255,255,255,0.12)',
-              color: '#FFFFFF',
+              backgroundColor: phase === 'testing' ? '#0369A1' : '#1C2630',
+              borderColor: phase === 'testing' ? '#38BDF8' : 'rgba(255,255,255,0.16)',
+              color: '#F3F6F8',
               opacity: camStatus === 'ready' && testPrototypes.length > 0 ? 1 : 0.45,
               flex: 1,
             }}>
@@ -1265,7 +1191,7 @@ export default function AdminSignTrainerDom({
         </div>
 
         <div style={styles.privacyMicro}>
-          🔒 Only 21-point hand coordinates are captured — no video is recorded or stored.
+          On-device processing only — 21-point hand landmarks are captured without storing video.
         </div>
       </div>
     </div>
@@ -1278,7 +1204,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: '100%',
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: '#131F24',
+    backgroundColor: '#0E1318',
     borderRadius: 16,
     overflow: 'hidden',
     fontFamily: 'system-ui, -apple-system, sans-serif',
@@ -1288,7 +1214,7 @@ const styles: Record<string, React.CSSProperties> = {
     position: 'relative',
     flex: 1,
     minHeight: 230,
-    backgroundColor: '#0E171C',
+    backgroundColor: '#0E1318',
     overflow: 'hidden',
   },
   media: {
@@ -1316,41 +1242,43 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
   },
   badge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.84)',
-    color: '#F1F7FB',
+    backgroundColor: 'rgba(14, 19, 24, 0.86)',
+    border: '1px solid rgba(255,255,255,0.12)',
+    color: '#F3F6F8',
     fontSize: 12,
-    fontWeight: 800,
+    fontWeight: 700,
     padding: '4px 10px',
     borderRadius: 999,
   },
   handBadge: {
-    backgroundColor: 'rgba(28, 176, 246, 0.28)',
-    color: '#DDF4FF',
+    backgroundColor: 'rgba(3, 105, 161, 0.34)',
+    border: '1px solid rgba(56, 189, 248, 0.45)',
+    color: '#BAE6FD',
+    fontSize: 11,
+    fontWeight: 700,
+    padding: '4px 9px',
+    borderRadius: 999,
+  },
+  recPill: {
+    backgroundColor: '#DC2626',
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: 800,
     padding: '4px 9px',
     borderRadius: 999,
   },
-  recPill: {
-    backgroundColor: '#FF4B4B',
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: 900,
-    padding: '4px 9px',
-    borderRadius: 999,
-  },
   testPill: {
-    backgroundColor: '#1CB0F6',
+    backgroundColor: '#0369A1',
     color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: 900,
+    fontWeight: 800,
     padding: '4px 9px',
     borderRadius: 999,
   },
   flipBtn: {
-    backgroundColor: 'rgba(19, 31, 36, 0.82)',
-    color: '#FFFFFF',
-    border: '1px solid rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(14, 19, 24, 0.86)',
+    color: '#F3F6F8',
+    border: '1px solid rgba(255,255,255,0.18)',
     borderRadius: 999,
     padding: '5px 12px',
     fontSize: 12,
@@ -1364,7 +1292,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(14, 23, 28, 0.45)',
+    backgroundColor: 'rgba(14, 19, 24, 0.5)',
     zIndex: 3,
     gap: 8,
   },
@@ -1372,25 +1300,25 @@ const styles: Record<string, React.CSSProperties> = {
     width: 72,
     height: 72,
     borderRadius: 999,
-    backgroundColor: '#FF9600',
+    backgroundColor: '#D97706',
     color: '#FFFFFF',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     fontSize: 36,
-    fontWeight: 900,
+    fontWeight: 800,
     boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
   },
   countdownLabel: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: 800,
+    fontWeight: 700,
     textShadow: '0 2px 6px rgba(0,0,0,0.6)',
   },
   overlay: {
     position: 'absolute',
     inset: 0,
-    backgroundColor: 'rgba(19, 31, 36, 0.9)',
+    backgroundColor: 'rgba(14, 19, 24, 0.9)',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
@@ -1400,23 +1328,24 @@ const styles: Record<string, React.CSSProperties> = {
     textAlign: 'center',
     zIndex: 4,
   },
-  overlayTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: 800 },
-  overlayText: { color: '#B7CAD6', fontSize: 13, lineHeight: '19px', maxWidth: 320 },
+  overlayTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: 700 },
+  overlayText: { color: '#94A3B8', fontSize: 13, lineHeight: '19px', maxWidth: 320 },
   retryBtn: {
     marginTop: 6,
-    backgroundColor: '#58CC02',
+    minHeight: 40,
+    backgroundColor: '#0F766E',
     color: '#FFFFFF',
     border: 'none',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: '8px 18px',
     fontSize: 13,
-    fontWeight: 800,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   controlsPanel: {
     padding: '10px 12px 12px',
-    backgroundColor: '#16242B',
-    borderTop: '1px solid rgba(255,255,255,0.08)',
+    backgroundColor: '#151C23',
+    borderTop: '1px solid #24303B',
     display: 'flex',
     flexDirection: 'column',
     gap: 8,
@@ -1433,24 +1362,26 @@ const styles: Record<string, React.CSSProperties> = {
   },
   primaryActionBtn: {
     border: 'none',
-    borderRadius: 10,
+    borderRadius: 12,
+    minHeight: 42,
     padding: '10px 14px',
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: 800,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   secondaryActionBtn: {
-    border: '1px solid rgba(255,255,255,0.2)',
-    borderRadius: 10,
+    border: '1px solid rgba(255,255,255,0.16)',
+    borderRadius: 12,
+    minHeight: 42,
     padding: '10px 12px',
     fontSize: 13,
-    fontWeight: 800,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   privacyMicro: {
     fontSize: 11,
-    color: '#8EA4B2',
+    color: '#94A3B8',
   },
   // Video extractor styles
   videoRoot: {
@@ -1461,19 +1392,19 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     flexDirection: 'column',
     gap: 10,
-    backgroundColor: '#131F24',
-    color: '#F1F7FB',
+    backgroundColor: '#0E1318',
+    color: '#F3F6F8',
     borderRadius: 16,
     fontFamily: 'system-ui, -apple-system, sans-serif',
     overflowY: 'auto',
   },
   privacyBanner: {
-    backgroundColor: 'rgba(88, 204, 2, 0.14)',
-    border: '1px solid rgba(88, 204, 2, 0.4)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(45, 212, 191, 0.14)',
+    border: '1px solid rgba(45, 212, 191, 0.38)',
+    borderRadius: 12,
     padding: '8px 10px',
     fontSize: 12,
-    color: '#C7F5A6',
+    color: '#2DD4BF',
     fontWeight: 700,
   },
   sourceRow: {
@@ -1486,17 +1417,19 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1CB0F6',
+    minHeight: 40,
+    boxSizing: 'border-box',
+    backgroundColor: '#0369A1',
     color: '#FFFFFF',
-    padding: '8px 12px',
-    borderRadius: 10,
-    fontSize: 12,
-    fontWeight: 800,
+    padding: '8px 14px',
+    borderRadius: 12,
+    fontSize: 12.5,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   fileTag: {
     fontSize: 12,
-    color: '#B7CAD6',
+    color: '#94A3B8',
     fontWeight: 600,
   },
   urlRow: {
@@ -1505,22 +1438,23 @@ const styles: Record<string, React.CSSProperties> = {
   },
   urlInput: {
     flex: 1,
-    backgroundColor: '#1B2C35',
-    border: '1px solid rgba(255,255,255,0.16)',
-    borderRadius: 10,
-    padding: '8px 10px',
-    color: '#FFFFFF',
-    fontSize: 12,
+    backgroundColor: '#151C23',
+    border: '1px solid #24303B',
+    borderRadius: 12,
+    padding: '8px 12px',
+    color: '#F3F6F8',
+    fontSize: 12.5,
     outline: 'none',
   },
   loadBtn: {
-    backgroundColor: '#29404D',
-    color: '#FFFFFF',
-    border: '1px solid rgba(255,255,255,0.2)',
-    borderRadius: 10,
+    backgroundColor: '#1C2630',
+    color: '#F3F6F8',
+    border: '1px solid #24303B',
+    borderRadius: 12,
+    minHeight: 40,
     padding: '8px 14px',
-    fontSize: 12,
-    fontWeight: 800,
+    fontSize: 12.5,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   playerBox: {
@@ -1531,7 +1465,7 @@ const styles: Record<string, React.CSSProperties> = {
   clipVideo: {
     width: '100%',
     maxHeight: 205,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: '#000000',
   },
   trimRow: {
@@ -1541,42 +1475,42 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
   },
   trimBtn: {
-    backgroundColor: '#1E333E',
-    color: '#DDF4FF',
-    border: '1px solid rgba(28, 176, 246, 0.45)',
-    borderRadius: 8,
+    backgroundColor: '#1C2630',
+    color: '#BAE6FD',
+    border: '1px solid rgba(56, 189, 248, 0.45)',
+    borderRadius: 10,
     padding: '6px 10px',
     fontSize: 12,
-    fontWeight: 800,
+    fontWeight: 700,
     cursor: 'pointer',
   },
   trimInfo: {
     fontSize: 11,
-    color: '#9FB3C0',
+    color: '#94A3B8',
     fontWeight: 700,
     marginLeft: 'auto',
   },
   emptyClipBox: {
     flex: 1,
     minHeight: 150,
-    border: '1px dashed rgba(255,255,255,0.2)',
+    border: '1px dashed #24303B',
     borderRadius: 12,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     textAlign: 'center',
     padding: 18,
-    color: '#9FB3C0',
+    color: '#94A3B8',
     fontSize: 13,
     lineHeight: '19px',
   },
   feedbackBox: {
-    border: '1px solid rgba(255,255,255,0.2)',
-    borderRadius: 10,
+    border: '1px solid #24303B',
+    borderRadius: 12,
     padding: '8px 10px',
     fontSize: 12,
     lineHeight: '17px',
     fontWeight: 600,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
 };

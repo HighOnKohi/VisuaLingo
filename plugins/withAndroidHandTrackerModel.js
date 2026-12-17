@@ -1,6 +1,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
+
+const OPTIONAL_GPU_NATIVE_LIBS = [
+  'libOpenCL.so',
+  'libOpenCL-car.so',
+  'libOpenCL-pixel.so',
+  'libGLES_mali.so',
+  'libPVROCL.so',
+  'libGLESv3.so',
+];
 
 const MODEL_FILENAME = 'hand_landmarker.task';
 const MODEL_URL =
@@ -52,6 +61,30 @@ async function ensureCachedModel(projectRoot) {
  * (uncompressed so MediaPipe C++ can memory-map it with zero startup decompression cost).
  */
 function withAndroidHandTrackerModel(config) {
+  config = withAndroidManifest(config, (modConfig) => {
+    const manifest = modConfig.modResults;
+    const app = manifest.manifest.application?.[0];
+    if (app) {
+      app.$ = app.$ || {};
+      app.$['android:hardwareAccelerated'] = 'true';
+      app['uses-native-library'] = app['uses-native-library'] || [];
+      const existingNames = new Set(
+        app['uses-native-library'].map((entry) => entry.$?.['android:name']).filter(Boolean),
+      );
+      for (const libName of OPTIONAL_GPU_NATIVE_LIBS) {
+        if (!existingNames.has(libName)) {
+          app['uses-native-library'].push({
+            $: {
+              'android:name': libName,
+              'android:required': 'false',
+            },
+          });
+        }
+      }
+    }
+    return modConfig;
+  });
+
   config = withAppBuildGradle(config, (modConfig) => {
     if (
       modConfig.modResults.language === 'groovy' &&

@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 
 import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/AdminBulkBar';
-import { Card, Chip, ChunkyButton } from '@/components/ui';
+import { Card, Chip, ChunkyButton, IconButton, StatusBadge } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { getRawBuiltInVocabulary, type VocabEntry } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
@@ -327,21 +327,33 @@ export function AdminBuiltInSigns() {
       {statusMsg && (
         <Card
           style={{
-            borderColor: statusMsg.tone === 'err' ? Palette.red : Palette.blue,
-            backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.card,
+            borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
+            backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
           }}>
-          <Text
-            style={{
-              color: statusMsg.tone === 'err' ? theme.accentRed : theme.text,
-              fontWeight: '700',
-            }}>
-            {statusMsg.text}
-          </Text>
+          <View style={styles.statusRow}>
+            <Ionicons
+              name={
+                statusMsg.tone === 'err' ? 'alert-circle-outline' : 'checkmark-circle-outline'
+              }
+              size={18}
+              color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
+            />
+            <Text
+              style={{
+                flex: 1,
+                color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
+                fontWeight: '700',
+                fontSize: 13.5,
+                lineHeight: 19,
+              }}>
+              {statusMsg.text}
+            </Text>
+          </View>
         </Card>
       )}
 
       {editingEntry && (
-        <Card style={styles.editorCard}>
+        <Card style={[styles.editorCard, { borderColor: theme.tint }]}>
           <View style={styles.rowBetween}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.heading, { color: theme.text }]}>
@@ -351,12 +363,14 @@ export function AdminBuiltInSigns() {
                 ID: {editingEntry.id} · {editingRow?.aiBadge ?? 'Reference'}
               </Text>
             </View>
-            <Pressable
+            <IconButton
+              icon="close"
+              label="Close sign editor"
+              tone="neutral"
+              shape="rounded"
+              size={36}
               onPress={() => setEditingEntry(null)}
-              style={styles.iconBtn}
-              accessibilityLabel="Close sign editor">
-              <Ionicons name="close" size={20} color={theme.textSecondary} />
-            </Pressable>
+            />
           </View>
 
           <Text style={[styles.label, { color: theme.textSecondary }]}>Filipino label</Text>
@@ -416,36 +430,40 @@ export function AdminBuiltInSigns() {
             <Switch
               value={editEnabled}
               onValueChange={setEditEnabled}
-              trackColor={{ true: Palette.green }}
+              trackColor={{ false: theme.border, true: Palette.primary }}
             />
           </View>
 
           <View style={styles.actionRow}>
-            <ChunkyButton
-              title={busyKey === editingEntry.id ? 'Saving…' : 'Save changes'}
-              variant="green"
-              compact
-              disabled={busyKey === editingEntry.id}
-              onPress={handleSaveEdit}
-              style={{ flex: 1 }}
-            />
-            {(editingRow?.customized || !editingRow?.enabled) && (
-              <ChunkyButton
-                title="Reset default"
-                variant="outline"
-                compact
-                disabled={busyKey === editingEntry.id}
-                onPress={handleResetDefault}
-              />
-            )}
             <ChunkyButton
               title="Cancel"
               variant="outline"
               compact
               disabled={busyKey === editingEntry.id}
               onPress={() => setEditingEntry(null)}
+              style={{ flex: 1 }}
+            />
+            <ChunkyButton
+              title={busyKey === editingEntry.id ? 'Saving…' : 'Save changes'}
+              variant="green"
+              compact
+              disabled={busyKey === editingEntry.id}
+              onPress={handleSaveEdit}
+              style={{ flex: 1.4 }}
             />
           </View>
+
+          {(editingRow?.customized || !editingRow?.enabled) && (
+            <ChunkyButton
+              title="Reset to built-in default"
+              variant="outline"
+              compact
+              fullWidth
+              icon="refresh-outline"
+              disabled={busyKey === editingEntry.id}
+              onPress={handleResetDefault}
+            />
+          )}
         </Card>
       )}
 
@@ -512,7 +530,7 @@ export function AdminBuiltInSigns() {
               key={f.id}
               label={f.label}
               active={statusFilter === f.id}
-              color={Palette.purple}
+              color={Palette.primary}
               onPress={() => setStatusFilter(f.id)}
             />
           ))}
@@ -531,7 +549,7 @@ export function AdminBuiltInSigns() {
               key={g.id}
               label={g.label}
               active={groupFilter === g.id}
-              color={Palette.blue}
+              color={Palette.secondary}
               onPress={() => setGroupFilter(g.id)}
             />
           ))}
@@ -576,26 +594,11 @@ export function AdminBuiltInSigns() {
                     <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
                       {row.displayFilipino}
                     </Text>
-                    <View
-                      style={[
-                        styles.badge,
-                        { backgroundColor: row.enabled ? theme.greenSoft : theme.orangeSoft },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: row.enabled ? theme.accentGreen : theme.accentOrange },
-                        ]}>
-                        {row.enabled ? 'Active' : 'Off'}
-                      </Text>
-                    </View>
-                    {row.customized && (
-                      <View style={[styles.badge, { backgroundColor: theme.purpleSoft }]}>
-                        <Text style={[styles.badgeText, { color: theme.accentPurple }]}>
-                          Customized
-                        </Text>
-                      </View>
-                    )}
+                    <StatusBadge
+                      label={row.enabled ? 'Active' : 'Off'}
+                      tone={row.enabled ? 'success' : 'warning'}
+                    />
+                    {row.customized && <StatusBadge label="Customized" tone="indigo" />}
                   </View>
                   <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
                     {row.displayGloss} · {row.displayEnglish} ·{' '}
@@ -608,14 +611,16 @@ export function AdminBuiltInSigns() {
                       value={row.enabled}
                       disabled={busyKey === row.entry.id}
                       onValueChange={(next) => handleToggleEnabled(row, next)}
-                      trackColor={{ true: Palette.green }}
+                      trackColor={{ false: theme.border, true: Palette.primary }}
                     />
-                    <Pressable
+                    <IconButton
+                      icon="create-outline"
+                      label={`Edit ${row.displayFilipino}`}
+                      tone="info"
+                      shape="rounded"
+                      size={38}
                       onPress={() => openEditor(row)}
-                      style={styles.iconBtn}
-                      accessibilityLabel={`Edit ${row.displayFilipino}`}>
-                      <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                    </Pressable>
+                    />
                   </>
                 )}
               </View>
@@ -629,6 +634,7 @@ export function AdminBuiltInSigns() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
   editorCard: { gap: Spacing.sm + 2 },
   listCard: { gap: Spacing.sm + 2 },
   rowBetween: {
@@ -644,7 +650,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
   },
-  heading: { fontSize: 18, fontWeight: '900' },
+  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
   sub: { fontSize: 12, marginTop: 2 },
   label: { fontSize: 13, fontWeight: '700', marginTop: 2 },
   input: {
@@ -664,7 +670,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   switchLabel: { flex: 1, fontSize: 14, fontWeight: '700' },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: 4 },
+  actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: 4 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -686,16 +692,7 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  listTitle: { fontSize: 15, fontWeight: '800', flexShrink: 1 },
+  listTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   listSub: { fontSize: 12 },
-  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill },
-  badgeText: { fontSize: 10, fontWeight: '800' },
-  iconBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radius.md,
-  },
   emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.lg },
 });

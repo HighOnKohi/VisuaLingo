@@ -48,8 +48,8 @@ export interface NativeAdminSignTrainerProps {
   onCaptureTake: (take: CapturedSignTake) => Promise<void>;
 }
 
-function pointsToLandmarks(flat: number[]): Landmark[] | null {
-  if (!Array.isArray(flat) || flat.length < 63) return null;
+function pointsToLandmarks(flat: ArrayLike<number>): Landmark[] | null {
+  if (!flat || typeof flat.length !== 'number' || flat.length < 63) return null;
   const pts: Landmark[] = new Array(21);
   for (let i = 0; i < 21; i++) {
     const base = i * 3;
@@ -483,12 +483,12 @@ function NativeAdminSignTrainerInner({
 
   const bannerColor =
     recTone === 'ok'
-      ? '#A5ED6E'
+      ? '#2DD4BF'
       : recTone === 'warn'
-        ? '#FFD166'
+        ? '#FBBF24'
         : recTone === 'rec'
-          ? '#FF8A8A'
-          : '#DDF4FF';
+          ? '#F87171'
+          : '#BAE6FD';
 
   const testDisabled =
     camStatus !== 'ready' ||
@@ -590,7 +590,7 @@ function NativeAdminSignTrainerInner({
         <Text
           style={[
             styles.tipLine,
-            recBanner ? { color: bannerColor, fontWeight: '700' } : { color: '#B7CAD6' },
+            recBanner ? { color: bannerColor, fontWeight: '700' } : { color: '#94A3B8' },
           ]}>
           {recBanner ?? coachingTip}
         </Text>
@@ -599,7 +599,7 @@ function NativeAdminSignTrainerInner({
           {phase === 'recording' || phase === 'countdown' ? (
             <Pressable
               onPress={stopManualRecording}
-              style={[styles.primaryActionBtn, { backgroundColor: '#FF4B4B', flex: 1 }]}>
+              style={[styles.primaryActionBtn, { backgroundColor: '#DC2626', flex: 1 }]}>
               <Text style={styles.actionBtnText}>
                 {phase === 'countdown' ? 'Cancel Countdown' : 'Stop & Save Take'}
               </Text>
@@ -611,7 +611,7 @@ function NativeAdminSignTrainerInner({
               style={[
                 styles.primaryActionBtn,
                 {
-                  backgroundColor: '#58CC02',
+                  backgroundColor: '#0F766E',
                   opacity: camStatus === 'ready' ? 1 : 0.5,
                   flex: 1.4,
                 },
@@ -630,7 +630,8 @@ function NativeAdminSignTrainerInner({
             style={[
               styles.secondaryActionBtn,
               {
-                backgroundColor: phase === 'testing' ? '#1CB0F6' : 'rgba(255,255,255,0.12)',
+                backgroundColor: phase === 'testing' ? '#0369A1' : '#1C2630',
+                borderColor: phase === 'testing' ? '#38BDF8' : 'rgba(255,255,255,0.16)',
                 opacity: testDisabled ? 0.45 : 1,
                 flex: 1,
               },
@@ -642,7 +643,7 @@ function NativeAdminSignTrainerInner({
         </View>
 
         <Text style={styles.privacyMicro}>
-          🔒 Only 21-point hand coordinates are captured — no video is recorded or stored.
+          On-device processing only — 21-point hand landmarks are captured without storing video.
         </Text>
       </View>
     </View>
@@ -654,12 +655,12 @@ export const NativeAdminSignTrainer = React.memo(NativeAdminSignTrainerInner);
 const styles = StyleSheet.create({
   camRoot: {
     flex: 1,
-    backgroundColor: '#131F24',
+    backgroundColor: '#0E1318',
   },
   stageWrap: {
     flex: 1,
     minHeight: 230,
-    backgroundColor: '#0E171C',
+    backgroundColor: '#0E1318',
     overflow: 'hidden',
   },
   topHud: {
@@ -680,48 +681,50 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   badge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.86)',
+    backgroundColor: 'rgba(14, 19, 24, 0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
   badgeText: {
-    color: '#F1F7FB',
+    color: '#F3F6F8',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   handBadge: {
-    backgroundColor: 'rgba(15, 48, 66, 0.86)',
+    backgroundColor: 'rgba(3, 105, 161, 0.34)',
     borderWidth: 1,
-    borderColor: 'rgba(28, 176, 246, 0.5)',
+    borderColor: 'rgba(56, 189, 248, 0.45)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
   },
   handBadgeText: {
-    color: '#DDF4FF',
+    color: '#BAE6FD',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   perfBadge: {
-    backgroundColor: 'rgba(19, 31, 36, 0.78)',
+    backgroundColor: 'rgba(14, 19, 24, 0.8)',
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 999,
   },
   perfBadgeText: {
-    color: '#A6B4BF',
+    color: '#94A3B8',
     fontSize: 10,
     fontWeight: '700',
   },
   recPill: {
-    backgroundColor: '#FF4B4B',
+    backgroundColor: '#DC2626',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
   },
   testPill: {
-    backgroundColor: '#1CB0F6',
+    backgroundColor: '#0369A1',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
@@ -729,18 +732,18 @@ const styles = StyleSheet.create({
   pillText: {
     color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '900',
+    fontWeight: '800',
   },
   flipBtn: {
-    backgroundColor: 'rgba(19, 31, 36, 0.86)',
+    backgroundColor: 'rgba(14, 19, 24, 0.86)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+    borderColor: 'rgba(255,255,255,0.18)',
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 5,
   },
   flipBtnText: {
-    color: '#FFFFFF',
+    color: '#F3F6F8',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -750,7 +753,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(14, 23, 28, 0.45)',
+    backgroundColor: 'rgba(14, 19, 24, 0.5)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -759,19 +762,19 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#FF9600',
+    backgroundColor: '#D97706',
     alignItems: 'center',
     justifyContent: 'center',
   },
   countdownNum: {
     color: '#FFFFFF',
     fontSize: 36,
-    fontWeight: '900',
+    fontWeight: '800',
   },
   countdownLabel: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   overlay: {
     position: 'absolute',
@@ -779,7 +782,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(19, 31, 36, 0.90)',
+    backgroundColor: 'rgba(14, 19, 24, 0.9)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -788,10 +791,10 @@ const styles = StyleSheet.create({
   overlayTitle: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   overlayText: {
-    color: '#B7CAD6',
+    color: '#94A3B8',
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
@@ -799,23 +802,26 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 6,
-    backgroundColor: '#58CC02',
-    borderRadius: 10,
+    minHeight: 40,
+    backgroundColor: '#0F766E',
+    borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   retryBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   controlsPanel: {
     paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 12,
-    backgroundColor: '#16242B',
+    backgroundColor: '#151C23',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    borderTopColor: '#24303B',
     gap: 8,
   },
   tipLine: {
@@ -828,7 +834,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryActionBtn: {
-    borderRadius: 10,
+    borderRadius: 12,
+    minHeight: 42,
     paddingHorizontal: 12,
     paddingVertical: 10,
     alignItems: 'center',
@@ -836,8 +843,9 @@ const styles = StyleSheet.create({
   },
   secondaryActionBtn: {
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 10,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 12,
+    minHeight: 42,
     paddingHorizontal: 10,
     paddingVertical: 10,
     alignItems: 'center',
@@ -845,12 +853,12 @@ const styles = StyleSheet.create({
   },
   actionBtnText: {
     color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '700',
     textAlign: 'center',
   },
   privacyMicro: {
     fontSize: 11,
-    color: '#8EA4B2',
+    color: '#94A3B8',
   },
 });

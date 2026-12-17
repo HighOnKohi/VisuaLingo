@@ -37,6 +37,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -68,6 +69,7 @@ internal class HandTrackerView(
     private const val MODEL_ASSET_PATH = "hand_landmarker.task"
     private const val EMPTY_HEARTBEAT_MS = 250L
     private const val INFER_STUCK_TIMEOUT_MS = 1500L
+    private const val MAX_GPU_ERRORS_BEFORE_FALLBACK = 3
   }
 
   private val onLandmarks by EventDispatcher<Map<String, Any>>()
@@ -113,6 +115,7 @@ internal class HandTrackerView(
   private val lastTimestampMs = AtomicLong(0L)
   private val consecutiveEmptyCount = AtomicInteger(0)
   private val lastEmptyEmitMs = AtomicLong(0L)
+  private val gpuConsecutiveErrors = AtomicInteger(0)
 
   // FPS & latency tracking (updated on camera/MediaPipe threads)
   private var perfWindowStartMs = SystemClock.uptimeMillis()
@@ -150,7 +153,7 @@ internal class HandTrackerView(
   }
 
   init {
-    setBackgroundColor(Color.parseColor("#131F24"))
+    setBackgroundColor(Color.parseColor("#0E1318"))
 
     // Mirror ExpoCameraView's exact Fabric workaround when PreviewView adds its TextureView child.
     previewView.setOnHierarchyChangeListener(object : OnHierarchyChangeListener {
@@ -314,6 +317,7 @@ internal class HandTrackerView(
         }
         handLandmarker = null
         isInferring.set(false)
+        gpuConsecutiveErrors.set(0)
 
         val created = createLandmarker(targetHands, tryGpu)
         if (created != null) {
@@ -345,18 +349,29 @@ internal class HandTrackerView(
     var firstErr: Throwable? = null
     for ((delegate, label) in delegates) {
       try {
-        val baseOptions = BaseOptions.builder()
+        val baseOptionsBuilder = BaseOptions.builder()
           .setModelAssetPath(MODEL_ASSET_PATH)
           .setDelegate(delegate)
-          .build()
+        if (delegate == Delegate.GPU) {
+          val gpuCacheDir = File(context.applicationContext.codeCacheDir, "mp_gpu_cache").apply {
+            mkdirs()
+          }
+          val gpuOptions = BaseOptions.DelegateOptions.GpuOptions.builder()
+            .setCachedKernelPath(gpuCacheDir.absolutePath)
+            .setSerializedModelDir(gpuCacheDir.absolutePath)
+            .setModelToken("visualingo_hand_landmarker_v1_h$numHands")
+            .build()
+          baseOptionsBuilder.setDelegateOptions(gpuOptions)
+        }
+        val baseOptions = baseOptionsBuilder.build()
 
         val options = HandLandmarker.HandLandmarkerOptions.builder()
           .setBaseOptions(baseOptions)
           .setRunningMode(RunningMode.LIVE_STREAM)
           .setNumHands(numHands)
-          .setMinHandDetectionConfidence(0.55f)
-          .setMinHandPresenceConfidence(0.55f)
-          .setMinTrackingConfidence(0.55f)
+          .setMinHandDetectionConfidence(0.50f)
+          .setMinHandPresenceConfidence(0.40f)
+          .setMinTrackingConfidence(0.35f)
           .setResultListener { result, inputImage ->
             onLandmarkerResult(result, inputImage)
           }
@@ -366,8 +381,9 @@ internal class HandTrackerView(
           .build()
 
         val instance = HandLandmarker.createFromOptions(context.applicationContext, options)
-        Log.i(TAG, "Initialized native HandLandmarker (delegate=$label, numHands=$numHands)")
-        return instance to label
+        val resolvedLabel = if (tryGpu && delegate != Delegate.GPU) "CPU (GPU err)" else label
+        Log.i(TAG, "Initialized native HandLandmarker (delegate=$resolvedLabel, numHands=$numHands)")
+        return instance to resolvedLabel
       } catch (t: Throwable) {
         if (firstErr == null) firstErr = t
         Log.w(TAG, "Failed to init HandLandmarker with delegate=$label: ${t.javaClass.simpleName}: ${t.message}", t)
@@ -392,9 +408,11 @@ internal class HandTrackerView(
     isInferring.set(false)
     Log.w(TAG, "HandLandmarker runtime error (delegate=$activeDelegate): ${error.message}")
     if (activeDelegate == "GPU" && preferGpu && !destroyed) {
-      // Automatically heal devices with broken OpenGL ES TFLite shaders by falling back to CPU NEON.
-      preferGpu = false
-      initLandmarkerAsync()
+      if (gpuConsecutiveErrors.incrementAndGet() >= MAX_GPU_ERRORS_BEFORE_FALLBACK) {
+        // Fallback to CPU NEON only after repeated GPU errors (avoid disabling on 1 transient frame).
+        preferGpu = false
+        initLandmarkerAsync()
+      }
       return
     }
     post {
@@ -405,6 +423,7 @@ internal class HandTrackerView(
   }
 
   private fun onLandmarkerResult(result: HandLandmarkerResult, inputImage: MPImage) {
+    gpuConsecutiveErrors.set(0)
     val nowNs = SystemClock.elapsedRealtimeNanos()
     val inferMs = ((nowNs - lastInferStartNs.get()).coerceAtLeast(0L)) / 1_000_000.0
     isInferring.set(false)
@@ -467,17 +486,18 @@ internal class HandTrackerView(
       val pts = landmarkLists[i]
       if (pts.size != 21) continue
 
-      val flat = ArrayList<Double>(63)
+      val flat = DoubleArray(63)
       val dstOverlay = if (renderedCount == 0) overlayPts0 else overlayPts1
+      var fi = 0
       var oi = 0
       for (j in 0 until 21) {
         val lm = pts[j]
         val x = lm.x()
         val y = lm.y()
         val z = lm.z()
-        flat.add(x.toDouble())
-        flat.add(y.toDouble())
-        flat.add(z.toDouble())
+        flat[fi++] = x.toDouble()
+        flat[fi++] = y.toDouble()
+        flat[fi++] = z.toDouble()
         dstOverlay[oi++] = x
         dstOverlay[oi++] = y
       }

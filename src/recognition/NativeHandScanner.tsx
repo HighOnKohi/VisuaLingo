@@ -67,8 +67,8 @@ export interface NativeHandScannerProps {
   onEngineState?: (telemetry: EngineTelemetryPayload) => void;
 }
 
-function pointsToLandmarks(flat: number[]): Landmark[] | null {
-  if (!Array.isArray(flat) || flat.length < 63) return null;
+function pointsToLandmarks(flat: ArrayLike<number>): Landmark[] | null {
+  if (!flat || typeof flat.length !== 'number' || flat.length < 63) return null;
   const pts: Landmark[] = new Array(21);
   for (let i = 0; i < 21; i++) {
     const base = i * 3;
@@ -668,7 +668,7 @@ export const NativeHandScanner = React.memo(NativeHandScannerInner);
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#131F24',
+    backgroundColor: '#0E1318',
   },
   topHud: {
     position: 'absolute',

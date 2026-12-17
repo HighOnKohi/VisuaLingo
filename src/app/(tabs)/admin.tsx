@@ -19,8 +19,8 @@ import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/Admin
 import { AdminBuiltInSigns } from '@/components/AdminBuiltInSigns';
 import { AdminSignTrainer } from '@/components/AdminSignTrainer';
 import { ResourceEmbed } from '@/components/ResourceEmbed';
-import { Card, Centered, Chip, ChunkyButton } from '@/components/ui';
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Card, Centered, Chip, ChunkyButton, IconButton, StatusBadge } from '@/components/ui';
+import { getCategoryAccent, Palette, Radius, Spacing } from '@/constants/theme';
 import {
   CATEGORIES,
   SEED_RESOURCE_CATEGORIES,
@@ -82,14 +82,14 @@ const LESSON_CATEGORIES: LessonCategory[] = ['alphabet', 'numbers', 'words', 'ph
 
 const TAB_CONFIG: Record<
   AdminTabKey,
-  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string }
+  { label: string; icon: keyof typeof Ionicons.glyphMap }
 > = {
-  resources: { label: 'Resources', icon: 'link', color: Palette.purple },
-  categories: { label: 'Categories', icon: 'folder', color: Palette.purple },
-  lessons: { label: 'Lessons', icon: 'school', color: Palette.purple },
-  'builtin-signs': { label: 'Built-in signs', icon: 'hand-left', color: Palette.purple },
-  signs: { label: 'Train signs', icon: 'sparkles', color: Palette.green },
-  accounts: { label: 'Accounts', icon: 'people-outline', color: Palette.blue },
+  resources: { label: 'Resources', icon: 'link' },
+  categories: { label: 'Categories', icon: 'folder' },
+  lessons: { label: 'Lessons', icon: 'school' },
+  'builtin-signs': { label: 'Built-in signs', icon: 'hand-left' },
+  signs: { label: 'Train signs', icon: 'sparkles' },
+  accounts: { label: 'Accounts', icon: 'people-outline' },
 };
 
 function confirmAction(title: string, message: string, onConfirm: () => void) {
@@ -284,19 +284,7 @@ export default function AdminScreen() {
 
       <View style={styles.topBarRight}>
         {hasAdminAccess && (
-          <View
-            style={[
-              styles.rolePill,
-              { backgroundColor: isAppManager ? theme.blueSoft : theme.purpleSoft },
-            ]}>
-            <Text
-              style={[
-                styles.rolePillText,
-                { color: isAppManager ? theme.accentBlue : theme.accentPurple },
-              ]}>
-              {roleLabel}
-            </Text>
-          </View>
+          <StatusBadge label={roleLabel} tone={isAppManager ? 'info' : 'indigo'} />
         )}
       </View>
     </View>
@@ -309,7 +297,9 @@ export default function AdminScreen() {
         <ScrollView contentContainerStyle={styles.scroll}>
           <Centered style={styles.content}>
             <Card style={styles.lockCard}>
-              <Ionicons name="lock-closed" size={36} color={Palette.purple} />
+              <View style={[styles.lockIconWrap, { backgroundColor: theme.purpleSoft }]}>
+                <Ionicons name="lock-closed" size={28} color={theme.accentPurple} />
+              </View>
               <Text style={[styles.lockTitle, { color: theme.text }]}>Admin access required</Text>
               <Text style={[styles.lockBody, { color: theme.textSecondary }]}>
                 Sign in with an account granted Admin Studio permissions, or promote an App Manager
@@ -856,7 +846,7 @@ export default function AdminScreen() {
                   label={cfg.label}
                   icon={cfg.icon}
                   active={activeTab === key}
-                  color={cfg.color}
+                  color={Palette.primary}
                   onPress={() => {
                     setTab(key);
                     setStatusMsg(null);
@@ -872,16 +862,30 @@ export default function AdminScreen() {
             activeTab !== 'accounts' && (
               <Card
                 style={{
-                  borderColor: statusMsg.tone === 'err' ? Palette.red : Palette.blue,
-                  backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.card,
+                  borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
+                  backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
                 }}>
-                <Text
-                  style={{
-                    color: statusMsg.tone === 'err' ? theme.accentRed : theme.text,
-                    fontWeight: '700',
-                  }}>
-                  {statusMsg.text}
-                </Text>
+                <View style={styles.statusRow}>
+                  <Ionicons
+                    name={
+                      statusMsg.tone === 'err'
+                        ? 'alert-circle-outline'
+                        : 'checkmark-circle-outline'
+                    }
+                    size={18}
+                    color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
+                  />
+                  <Text
+                    style={{
+                      flex: 1,
+                      color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
+                      fontWeight: '700',
+                      fontSize: 13.5,
+                      lineHeight: 19,
+                    }}>
+                    {statusMsg.text}
+                  </Text>
+                </View>
               </Card>
             )}
 
@@ -894,9 +898,12 @@ export default function AdminScreen() {
                     {resId ? 'Edit resource' : 'Add resource link'}
                   </Text>
                   {resId && (
-                    <Pressable onPress={resetResourceForm} style={styles.textBtn}>
-                      <Text style={styles.linkText}>New resource</Text>
-                    </Pressable>
+                    <ChunkyButton
+                      title="Cancel edit"
+                      variant="outline"
+                      compact
+                      onPress={resetResourceForm}
+                    />
                   )}
                 </View>
 
@@ -953,14 +960,14 @@ export default function AdminScreen() {
                     label="Embed in app"
                     icon="browsers-outline"
                     active={displayMode === 'embed'}
-                    color={Palette.green}
+                    color={Palette.primary}
                     onPress={() => setDisplayMode('embed')}
                   />
                   <Chip
                     label="Open external link"
                     icon="open-outline"
                     active={displayMode === 'link'}
-                    color={Palette.blue}
+                    color={Palette.primary}
                     onPress={() => setDisplayMode('link')}
                   />
                 </View>
@@ -972,7 +979,7 @@ export default function AdminScreen() {
                       key={t}
                       label={t}
                       active={resourceType === t}
-                      color={Palette.purple}
+                      color={Palette.primary}
                       onPress={() => setResourceType(t)}
                     />
                   ))}
@@ -1036,7 +1043,7 @@ export default function AdminScreen() {
                   <Switch
                     value={isFeatured}
                     onValueChange={setIsFeatured}
-                    trackColor={{ true: Palette.yellow }}
+                    trackColor={{ false: theme.border, true: Palette.warning }}
                   />
                 </View>
                 <View style={styles.switchRow}>
@@ -1046,17 +1053,19 @@ export default function AdminScreen() {
                   <Switch
                     value={isPublished}
                     onValueChange={setIsPublished}
-                    trackColor={{ true: Palette.green }}
+                    trackColor={{ false: theme.border, true: Palette.primary }}
                   />
                 </View>
 
                 {isSafeHttpUrl(url.trim()) && (
-                  <View style={{ gap: Spacing.sm }}>
-                    <Pressable onPress={() => setShowPreview((p) => !p)} style={styles.textBtn}>
-                      <Text style={styles.linkText}>
-                        {showPreview ? 'Hide live embed preview' : 'Show live embed preview'}
-                      </Text>
-                    </Pressable>
+                  <View style={{ gap: Spacing.sm, alignItems: 'flex-start' }}>
+                    <ChunkyButton
+                      title={showPreview ? 'Hide preview' : 'Preview embed'}
+                      variant="outline"
+                      compact
+                      icon={showPreview ? 'eye-off-outline' : 'eye-outline'}
+                      onPress={() => setShowPreview((p) => !p)}
+                    />
                     {showPreview && (
                       <ResourceEmbed
                         url={url.trim()}
@@ -1117,7 +1126,7 @@ export default function AdminScreen() {
                       key={f.id}
                       label={f.label}
                       active={resFilter === f.id}
-                      color={Palette.purple}
+                      color={Palette.primary}
                       onPress={() => setResFilter(f.id)}
                     />
                   ))}
@@ -1163,19 +1172,10 @@ export default function AdminScreen() {
                             <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
                               {r.title}
                             </Text>
-                            <View
-                              style={[
-                                styles.statusPill,
-                                { backgroundColor: r.is_published ? theme.greenSoft : theme.orangeSoft },
-                              ]}>
-                              <Text
-                                style={[
-                                  styles.statusPillText,
-                                  { color: r.is_published ? theme.accentGreen : theme.accentOrange },
-                                ]}>
-                                {r.is_published ? 'Visible' : 'Hidden'}
-                              </Text>
-                            </View>
+                            <StatusBadge
+                              label={r.is_published ? 'Visible' : 'Hidden'}
+                              tone={r.is_published ? 'success' : 'warning'}
+                            />
                           </View>
                           <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
                             {r.display_mode} · {r.resource_type}
@@ -1188,28 +1188,31 @@ export default function AdminScreen() {
                               value={r.is_published}
                               disabled={togglingKey === `res:${r.id}`}
                               onValueChange={(next) => handleToggleResourcePublished(r, next)}
-                              trackColor={{ true: Palette.green }}
+                              trackColor={{ false: theme.border, true: Palette.primary }}
                             />
-                            <Pressable
-                              onPress={() => handleToggleResourceFeatured(r)}
+                            <IconButton
+                              icon={r.is_featured ? 'star' : 'star-outline'}
+                              label={r.is_featured ? 'Unfeature resource' : 'Feature resource'}
+                              tone={r.is_featured ? 'warning' : 'neutral'}
+                              shape="rounded"
+                              size={38}
                               disabled={togglingKey === `feat:${r.id}`}
-                              style={styles.iconBtn}
-                              accessibilityLabel={
-                                r.is_featured ? 'Unfeature resource' : 'Feature resource'
-                              }>
-                              <Ionicons
-                                name={r.is_featured ? 'star' : 'star-outline'}
-                                size={20}
-                                color={r.is_featured ? Palette.yellow : theme.textSecondary}
-                              />
-                            </Pressable>
-                            <Pressable
+                              onPress={() => handleToggleResourceFeatured(r)}
+                            />
+                            <IconButton
+                              icon="create-outline"
+                              label={`Edit ${r.title}`}
+                              tone="info"
+                              shape="rounded"
+                              size={38}
                               onPress={() => loadResourceIntoForm(r)}
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Edit ${r.title}`}>
-                              <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                            </Pressable>
-                            <Pressable
+                            />
+                            <IconButton
+                              icon="trash-outline"
+                              label={`Delete ${r.title}`}
+                              tone="danger"
+                              shape="rounded"
+                              size={38}
                               onPress={() =>
                                 confirmAction('Delete resource?', r.title, async () => {
                                   try {
@@ -1228,10 +1231,7 @@ export default function AdminScreen() {
                                   }
                                 })
                               }
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Delete ${r.title}`}>
-                              <Ionicons name="trash-outline" size={20} color={Palette.red} />
-                            </Pressable>
+                            />
                           </>
                         )}
                       </View>
@@ -1251,9 +1251,12 @@ export default function AdminScreen() {
                     {catId ? 'Edit category' : 'New category'}
                   </Text>
                   {catId && (
-                    <Pressable onPress={resetCategoryForm} style={styles.textBtn}>
-                      <Text style={styles.linkText}>New category</Text>
-                    </Pressable>
+                    <ChunkyButton
+                      title="Cancel edit"
+                      variant="outline"
+                      compact
+                      onPress={resetCategoryForm}
+                    />
                   )}
                 </View>
 
@@ -1331,13 +1334,13 @@ export default function AdminScreen() {
                   <Switch
                     value={catPublished}
                     onValueChange={setCatPublished}
-                    trackColor={{ true: Palette.green }}
+                    trackColor={{ false: theme.border, true: Palette.primary }}
                   />
                 </View>
 
                 <ChunkyButton
                   title={busy ? 'Saving…' : catId ? 'Update category' : 'Create category'}
-                  variant="purple"
+                  variant="green"
                   disabled={busy}
                   onPress={submitCategory}
                 />
@@ -1382,7 +1385,7 @@ export default function AdminScreen() {
                       key={f.id}
                       label={f.label}
                       active={catFilter === f.id}
-                      color={Palette.purple}
+                      color={Palette.primary}
                       onPress={() => setCatFilter(f.id)}
                     />
                   ))}
@@ -1428,19 +1431,10 @@ export default function AdminScreen() {
                             <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
                               {c.name}
                             </Text>
-                            <View
-                              style={[
-                                styles.statusPill,
-                                { backgroundColor: isVis ? theme.greenSoft : theme.orangeSoft },
-                              ]}>
-                              <Text
-                                style={[
-                                  styles.statusPillText,
-                                  { color: isVis ? theme.accentGreen : theme.accentOrange },
-                                ]}>
-                                {isVis ? 'Visible' : 'Hidden'}
-                              </Text>
-                            </View>
+                            <StatusBadge
+                              label={isVis ? 'Visible' : 'Hidden'}
+                              tone={isVis ? 'success' : 'warning'}
+                            />
                           </View>
                           <Text style={[styles.listSub, { color: theme.textSecondary }]}>
                             /{c.slug} · {count} {count === 1 ? 'resource' : 'resources'}
@@ -1452,15 +1446,22 @@ export default function AdminScreen() {
                               value={isVis}
                               disabled={togglingKey === `cat:${c.id}`}
                               onValueChange={(next) => handleToggleCategoryPublished(c, next)}
-                              trackColor={{ true: Palette.green }}
+                              trackColor={{ false: theme.border, true: Palette.primary }}
                             />
-                            <Pressable
+                            <IconButton
+                              icon="create-outline"
+                              label={`Edit ${c.name}`}
+                              tone="info"
+                              shape="rounded"
+                              size={38}
                               onPress={() => loadCategoryIntoForm(c)}
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Edit ${c.name}`}>
-                              <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                            </Pressable>
-                            <Pressable
+                            />
+                            <IconButton
+                              icon="trash-outline"
+                              label={`Delete ${c.name}`}
+                              tone="danger"
+                              shape="rounded"
+                              size={38}
                               onPress={() =>
                                 confirmAction('Delete category?', c.name, async () => {
                                   try {
@@ -1479,10 +1480,7 @@ export default function AdminScreen() {
                                   }
                                 })
                               }
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Delete ${c.name}`}>
-                              <Ionicons name="trash-outline" size={20} color={Palette.red} />
-                            </Pressable>
+                            />
                           </>
                         )}
                       </View>
@@ -1512,9 +1510,10 @@ export default function AdminScreen() {
                       />
                     )}
                     <ChunkyButton
-                      title={lessonEditorOpen ? 'Close' : '+ New lesson'}
-                      variant={lessonEditorOpen ? 'outline' : 'purple'}
+                      title={lessonEditorOpen ? 'Close' : 'New lesson'}
+                      variant={lessonEditorOpen ? 'outline' : 'green'}
                       compact
+                      icon={lessonEditorOpen ? 'close-outline' : 'add'}
                       onPress={() => {
                         if (lessonEditorOpen) setLessonEditorOpen(false);
                         else openNewLessonEditor();
@@ -1535,7 +1534,7 @@ export default function AdminScreen() {
                       key={f.id}
                       label={f.label}
                       active={lessonFilter === f.id}
-                      color={Palette.green}
+                      color={Palette.primary}
                       onPress={() => setLessonFilter(f.id)}
                     />
                   ))}
@@ -1558,7 +1557,7 @@ export default function AdminScreen() {
                   <View
                     style={[
                       styles.itemEditor,
-                      { borderColor: Palette.purple, backgroundColor: theme.muted },
+                      { borderColor: theme.tint, backgroundColor: theme.muted },
                     ]}>
                     <Text style={[styles.listTitle, { color: theme.text }]}>
                       {editLessonId ? 'Edit lesson' : 'Create lesson'}
@@ -1589,7 +1588,7 @@ export default function AdminScreen() {
                           key={catKey}
                           label={CATEGORIES[catKey].title}
                           active={lessonCat === catKey}
-                          color={CATEGORIES[catKey].color}
+                          color={getCategoryAccent(catKey, false).color}
                           onPress={() => setLessonCat(catKey)}
                         />
                       ))}
@@ -1632,7 +1631,7 @@ export default function AdminScreen() {
                       <Switch
                         value={lessonPublished}
                         onValueChange={setLessonPublished}
-                        trackColor={{ true: Palette.green }}
+                        trackColor={{ false: theme.border, true: Palette.primary }}
                       />
                     </View>
 
@@ -1671,7 +1670,7 @@ export default function AdminScreen() {
                         style={[
                           styles.lessonSelectRow,
                           {
-                            borderColor: selected ? Palette.green : theme.border,
+                            borderColor: selected ? theme.tint : theme.border,
                             backgroundColor: selected ? theme.greenSoft : theme.card,
                           },
                         ]}>
@@ -1701,19 +1700,10 @@ export default function AdminScreen() {
                             <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
                               {l.title}
                             </Text>
-                            <View
-                              style={[
-                                styles.statusPill,
-                                { backgroundColor: l.is_published ? theme.greenSoft : theme.orangeSoft },
-                              ]}>
-                              <Text
-                                style={[
-                                  styles.statusPillText,
-                                  { color: l.is_published ? theme.accentGreen : theme.accentOrange },
-                                ]}>
-                                {l.is_published ? 'Visible' : 'Hidden'}
-                              </Text>
-                            </View>
+                            <StatusBadge
+                              label={l.is_published ? 'Visible' : 'Hidden'}
+                              tone={l.is_published ? 'success' : 'warning'}
+                            />
                           </View>
                           <Text style={[styles.listSub, { color: theme.textSecondary }]}>
                             {CATEGORIES[l.category]?.title ?? l.category} · {activeItemCount}/
@@ -1726,15 +1716,22 @@ export default function AdminScreen() {
                               value={l.is_published}
                               disabled={togglingKey === `lesson:${l.id}`}
                               onValueChange={(next) => handleToggleLessonPublished(l, next)}
-                              trackColor={{ true: Palette.green }}
+                              trackColor={{ false: theme.border, true: Palette.primary }}
                             />
-                            <Pressable
+                            <IconButton
+                              icon="create-outline"
+                              label={`Edit ${l.title}`}
+                              tone="info"
+                              shape="rounded"
+                              size={38}
                               onPress={() => openEditLessonEditor(l)}
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Edit ${l.title}`}>
-                              <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                            </Pressable>
-                            <Pressable
+                            />
+                            <IconButton
+                              icon="trash-outline"
+                              label={`Delete ${l.title}`}
+                              tone="danger"
+                              shape="rounded"
+                              size={38}
                               onPress={() =>
                                 confirmAction(
                                   'Delete lesson?',
@@ -1756,10 +1753,7 @@ export default function AdminScreen() {
                                   },
                                 )
                               }
-                              style={styles.iconBtn}
-                              accessibilityLabel={`Delete ${l.title}`}>
-                              <Ionicons name="trash-outline" size={20} color={Palette.red} />
-                            </Pressable>
+                            />
                           </>
                         )}
                       </View>
@@ -1790,9 +1784,10 @@ export default function AdminScreen() {
                         />
                       )}
                       <ChunkyButton
-                        title={itemEditorOpen && !editingItemId ? 'Close' : '+ Add sign'}
+                        title={itemEditorOpen && !editingItemId ? 'Close' : 'Add sign'}
                         variant={itemEditorOpen && !editingItemId ? 'outline' : 'green'}
                         compact
+                        icon={itemEditorOpen && !editingItemId ? 'close-outline' : 'add'}
                         onPress={() => {
                           if (itemEditorOpen && !editingItemId) {
                             setItemEditorOpen(false);
@@ -1821,7 +1816,7 @@ export default function AdminScreen() {
                     <View
                       style={[
                         styles.itemEditor,
-                        { borderColor: Palette.blue, backgroundColor: theme.muted },
+                        { borderColor: theme.tint, backgroundColor: theme.muted },
                       ]}>
                       <Text style={[styles.listTitle, { color: theme.text }]}>
                         {editingItemId ? `Edit sign: ${itemMeaning}` : 'Add sign to lesson'}
@@ -1875,7 +1870,7 @@ export default function AdminScreen() {
                         <Switch
                           value={itemRecog}
                           onValueChange={setItemRecog}
-                          trackColor={{ true: Palette.green }}
+                          trackColor={{ false: theme.border, true: Palette.primary }}
                         />
                       </View>
                       <View style={styles.switchRow}>
@@ -1885,7 +1880,7 @@ export default function AdminScreen() {
                         <Switch
                           value={itemPublished}
                           onValueChange={setItemPublished}
-                          trackColor={{ true: Palette.green }}
+                          trackColor={{ false: theme.border, true: Palette.primary }}
                         />
                       </View>
 
@@ -1937,19 +1932,10 @@ export default function AdminScreen() {
                               <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
                                 {it.meaning} ({it.sign_label})
                               </Text>
-                              <View
-                                style={[
-                                  styles.statusPill,
-                                  { backgroundColor: isVis ? theme.greenSoft : theme.orangeSoft },
-                                ]}>
-                                <Text
-                                  style={[
-                                    styles.statusPillText,
-                                    { color: isVis ? theme.accentGreen : theme.accentOrange },
-                                  ]}>
-                                  {isVis ? 'Visible' : 'Hidden'}
-                                </Text>
-                              </View>
+                              <StatusBadge
+                                label={isVis ? 'Visible' : 'Hidden'}
+                                tone={isVis ? 'success' : 'warning'}
+                              />
                             </View>
                             <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
                               {it.media_url ? `Media: ${it.media_url}` : 'Default demo preview'}
@@ -1961,15 +1947,22 @@ export default function AdminScreen() {
                                 value={isVis}
                                 disabled={togglingKey === `item:${it.id}`}
                                 onValueChange={(next) => handleToggleItemPublished(it, next)}
-                                trackColor={{ true: Palette.green }}
+                                trackColor={{ false: theme.border, true: Palette.primary }}
                               />
-                              <Pressable
+                              <IconButton
+                                icon="create-outline"
+                                label={`Edit ${it.meaning}`}
+                                tone="info"
+                                shape="rounded"
+                                size={38}
                                 onPress={() => startEditItem(it)}
-                                style={styles.iconBtn}
-                                accessibilityLabel={`Edit ${it.meaning}`}>
-                                <Ionicons name="create-outline" size={20} color={Palette.blue} />
-                              </Pressable>
-                              <Pressable
+                              />
+                              <IconButton
+                                icon="trash-outline"
+                                label={`Delete ${it.meaning}`}
+                                tone="danger"
+                                shape="rounded"
+                                size={38}
                                 onPress={() =>
                                   confirmAction(
                                     'Delete sign?',
@@ -1995,10 +1988,7 @@ export default function AdminScreen() {
                                     },
                                   )
                                 }
-                                style={styles.iconBtn}
-                                accessibilityLabel={`Delete ${it.meaning}`}>
-                                <Ionicons name="trash-outline" size={20} color={Palette.red} />
-                              </Pressable>
+                              />
                             </>
                           )}
                         </View>
@@ -2040,35 +2030,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 40,
+    minHeight: 38,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.md,
   },
-  backBtnText: { fontSize: 14, fontWeight: '700' },
+  backBtnText: { fontSize: 13.5, fontWeight: '700' },
   topBarTitle: {
     flex: 1,
     fontSize: 17,
-    fontWeight: '900',
+    fontWeight: '800',
+    letterSpacing: -0.3,
     textAlign: 'center',
   },
   topBarRight: {
     minWidth: 74,
     alignItems: 'flex-end',
   },
-  rolePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-  },
-  rolePillText: { fontSize: 11, fontWeight: '800' },
   scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
   content: { gap: Spacing.lg },
   tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
   formCard: { gap: Spacing.md },
   listCard: { gap: Spacing.sm },
-  heading: { fontSize: 18, fontWeight: '900' },
+  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2113,12 +2103,10 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   switchLabel: { flex: 1, fontSize: 14, fontWeight: '700' },
-  textBtn: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 4 },
-  linkText: { fontSize: 14, fontWeight: '700', color: Palette.blue },
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.xs + 2,
     paddingTop: Spacing.md,
     borderTopWidth: 1,
     minHeight: 56,
@@ -2126,7 +2114,7 @@ const styles = StyleSheet.create({
   lessonSelectRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: Spacing.xs + 2,
     borderWidth: 1,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
@@ -2134,22 +2122,20 @@ const styles = StyleSheet.create({
     minHeight: 58,
   },
   titleBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.pill },
-  statusPillText: { fontSize: 10, fontWeight: '800' },
-  listTitle: { fontSize: 15, fontWeight: '800', flexShrink: 1 },
+  listTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   listSub: { fontSize: 12, marginTop: 2 },
-  iconBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radius.md,
-  },
   catDot: { width: 14, height: 14, borderRadius: 7 },
   itemEditor: { padding: Spacing.md, borderRadius: Radius.lg, borderWidth: 1, gap: Spacing.sm },
   emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.md },
   lockCard: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl },
-  lockTitle: { fontSize: 20, fontWeight: '900' },
+  lockIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockTitle: { fontSize: 19, fontWeight: '800' },
   lockBody: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
   codeBox: { width: '100%', padding: Spacing.md, borderRadius: Radius.md },
   codeText: { fontFamily: 'monospace', fontSize: 12, lineHeight: 18 },
