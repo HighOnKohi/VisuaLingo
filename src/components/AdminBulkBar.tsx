@@ -73,11 +73,16 @@ export function AdminBulkBar({
 
   const allSelected = totalCount > 0 && selectedCount >= totalCount;
 
+  const hasSelection = selectedCount > 0;
+
   return (
     <View
       style={[
         styles.barWrap,
-        { backgroundColor: theme.muted, borderColor: theme.border },
+        {
+          backgroundColor: hasSelection ? theme.greenSoft : theme.muted,
+          borderColor: hasSelection ? theme.tint : theme.border,
+        },
       ]}>
       <View style={styles.barTop}>
         <Text style={[styles.countText, { color: theme.text }]}>
@@ -89,8 +94,8 @@ export function AdminBulkBar({
               accessibilityRole="button"
               onPress={onSelectAll}
               disabled={busy}
-              style={styles.linkBtn}>
-              <Text style={[styles.linkText, { color: theme.accentBlue }]}>
+              style={({ pressed }) => [styles.linkBtn, { opacity: pressed ? 0.7 : 1 }]}>
+              <Text style={[styles.linkText, { color: theme.tint }]}>
                 Select all ({totalCount})
               </Text>
             </Pressable>
@@ -100,7 +105,7 @@ export function AdminBulkBar({
               accessibilityRole="button"
               onPress={onClear}
               disabled={busy}
-              style={styles.linkBtn}>
+              style={({ pressed }) => [styles.linkBtn, { opacity: pressed ? 0.7 : 1 }]}>
               <Text style={[styles.linkText, { color: theme.textSecondary }]}>Clear</Text>
             </Pressable>
           )}
@@ -189,20 +194,23 @@ const styles = StyleSheet.create({
   countText: {
     fontSize: 13,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   barLinks: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   linkBtn: {
     minHeight: 36,
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 8,
+    borderRadius: Radius.sm,
   },
   linkText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   actionRow: {
     flexDirection: 'row',

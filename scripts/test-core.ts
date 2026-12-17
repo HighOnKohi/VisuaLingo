@@ -78,6 +78,12 @@ const { normalizeEnglish, translateEnglishToSign } = await import(
 const { findVocabById, getAllVocabulary, getSuggestedPhrases } = await import(
   '../src/content/vocabulary.ts'
 );
+const {
+  computeHandGeometry,
+  computeHandScale,
+  computeMotionTrail,
+  taperedCapsuleSvgPath,
+} = await import('../src/components/hand-overlay-geometry.ts');
 
 // 1. Streak logic
 assert.equal(nextStreak(0, null, '2026-12-03'), 1);
@@ -999,6 +1005,54 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
     statSess.pushEvent({ kind: 'dynamic', label: 'hello', confidence: 0.95, source: 'model', handCount: 1, at: 100 }).committed,
     null,
   );
+}
+
+// 12. Hand-overlay preview geometry across all bundled FSL demos
+{
+  const zeroCap = taperedCapsuleSvgPath({ x: 50, y: 50 }, { x: 50, y: 50 }, 8, 8);
+  assert.ok(zeroCap.startsWith('M ') && zeroCap.endsWith(' Z') && !zeroCap.includes('NaN'));
+  const nestedCap = taperedCapsuleSvgPath({ x: 40, y: 40 }, { x: 41, y: 41 }, 12, 6);
+  assert.ok(!nestedCap.includes('NaN') && !nestedCap.includes('Infinity'));
+
+  const demoBundle = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'demos', 'sign-demos.json'), 'utf8'));
+  const entries = Object.entries(demoBundle.fsl) as [string, { kind: 'static' | 'dynamic'; hands: 1 | 2; frames: { a: [number, number][]; b?: [number, number][] }[] }][];
+  assert.ok(entries.length >= 57, `expected >= 57 bundled FSL demos, got ${entries.length}`);
+
+  for (const [label, demo] of entries) {
+    const scaleA = computeHandScale(demo.frames, 'a');
+    assert.ok(Number.isFinite(scaleA) && scaleA >= 0.085 && scaleA <= 0.62, `bad scaleA for ${label}: ${scaleA}`);
+    const scaleB = computeHandScale(demo.frames, 'b');
+    assert.ok(Number.isFinite(scaleB) && scaleB >= 0.085 && scaleB <= 0.62, `bad scaleB for ${label}: ${scaleB}`);
+
+    for (let fi = 0; fi < demo.frames.length; fi++) {
+      const frame = demo.frames[fi];
+      const geomA = computeHandGeometry(frame.a, 210, scaleA);
+      assert.equal(geomA.fingers.length, 5);
+      assert.deepEqual(
+        geomA.fingers.map((f) => f.name),
+        ['pinky', 'ring', 'middle', 'index', 'thumb'],
+      );
+      assert.ok(!geomA.palmSvgPath.includes('NaN') && !geomA.palmSvgPath.includes('undefined'), `invalid palm path for ${label}#${fi}`);
+      assert.ok(!geomA.cuff.svgPolygon.includes('NaN'), `invalid cuff for ${label}#${fi}`);
+      for (const f of geomA.fingers) {
+        assert.equal(f.segments.length, 3);
+        for (const seg of f.segments) {
+          assert.ok(Number.isFinite(seg.avgDiameter) && !seg.svgPath.includes('NaN') && !seg.svgPath.includes('Infinity'), `invalid segment in ${label}#${fi}:${f.name}`);
+        }
+      }
+      if (frame.b) {
+        const geomB = computeHandGeometry(frame.b, 210, scaleB);
+        assert.ok(!geomB.palmSvgPath.includes('NaN') && !geomB.palmSvgPath.includes('Infinity'), `invalid handB palm for ${label}#${fi}`);
+      }
+    }
+
+    if (demo.kind === 'dynamic' && demo.frames.length > 1) {
+      const trail = computeMotionTrail(demo.frames, 210);
+      assert.ok(trail !== null, `missing trail for dynamic demo ${label}`);
+      assert.ok(trail.pathA.startsWith('M ') && !trail.pathA.includes('NaN'), `invalid trailA for ${label}`);
+      assert.ok(Number.isFinite(trail.endAngleA), `invalid endAngleA for ${label}`);
+    }
+  }
 }
 
 console.log('All core TypeScript tests passed!');

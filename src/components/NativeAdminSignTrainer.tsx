@@ -692,6 +692,7 @@ const styles = StyleSheet.create({
     color: '#F3F6F8',
     fontSize: 12,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   handBadge: {
     backgroundColor: 'rgba(3, 105, 161, 0.34)',
@@ -770,6 +771,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 36,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   countdownLabel: {
     color: '#FFFFFF',

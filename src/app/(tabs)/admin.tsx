@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -10,22 +10,33 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdminAccountManager } from '@/components/AdminAccountManager';
-import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/AdminBulkBar';
 import { AdminBuiltInSigns } from '@/components/AdminBuiltInSigns';
+import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/AdminBulkBar';
+import {
+  AdminActionFooter,
+  AdminBanner,
+  AdminEditorSheet,
+  AdminField,
+  AdminSearchBar,
+  AdminSegmentedFilter,
+  AdminStatStrip,
+} from '@/components/AdminPrimitives';
 import { AdminSignTrainer } from '@/components/AdminSignTrainer';
 import { ResourceEmbed } from '@/components/ResourceEmbed';
 import { Card, Centered, Chip, ChunkyButton, IconButton, StatusBadge } from '@/components/ui';
-import { getCategoryAccent, Palette, Radius, Spacing } from '@/constants/theme';
+import { Fonts, getCategoryAccent, Palette, Radius, Spacing } from '@/constants/theme';
 import {
   CATEGORIES,
   SEED_RESOURCE_CATEGORIES,
   SEED_RESOURCES,
 } from '@/content/curriculum';
+import { getRawBuiltInVocabulary } from '@/content/vocabulary';
 import { useApp } from '@/context/AppContext';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -82,15 +93,64 @@ const LESSON_CATEGORIES: LessonCategory[] = ['alphabet', 'numbers', 'words', 'ph
 
 const TAB_CONFIG: Record<
   AdminTabKey,
-  { label: string; icon: keyof typeof Ionicons.glyphMap }
+  { label: string; subtitle: string; icon: keyof typeof Ionicons.glyphMap }
 > = {
-  resources: { label: 'Resources', icon: 'link' },
-  categories: { label: 'Categories', icon: 'folder' },
-  lessons: { label: 'Lessons', icon: 'school' },
-  'builtin-signs': { label: 'Built-in signs', icon: 'hand-left' },
-  signs: { label: 'Train signs', icon: 'sparkles' },
-  accounts: { label: 'Accounts', icon: 'people-outline' },
+  resources: {
+    label: 'Resources',
+    subtitle: 'Curated external videos, guides, and embeddable links',
+    icon: 'link-outline',
+  },
+  categories: {
+    label: 'Categories',
+    subtitle: 'Library topic groups, icons, and visibility',
+    icon: 'folder-outline',
+  },
+  lessons: {
+    label: 'Lessons',
+    subtitle: 'Units, XP goals, and individual sign demo media',
+    icon: 'school-outline',
+  },
+  'builtin-signs': {
+    label: 'Built-in signs',
+    subtitle: 'Toggle or customize pre-built FSL dictionary signs',
+    icon: 'hand-left-outline',
+  },
+  signs: {
+    label: 'Train signs',
+    subtitle: 'Record multi-take landmark models and live test',
+    icon: 'sparkles-outline',
+  },
+  accounts: {
+    label: 'Accounts',
+    subtitle: 'Manage staff roles and Admin Studio tool permissions',
+    icon: 'people-outline',
+  },
 };
+
+function getResourceIcon(type: ResourceType): keyof typeof Ionicons.glyphMap {
+  switch (type) {
+    case 'youtube':
+      return 'logo-youtube';
+    case 'video':
+      return 'videocam-outline';
+    case 'image':
+      return 'image-outline';
+    case 'pdf':
+      return 'document-text-outline';
+    case 'article':
+      return 'newspaper-outline';
+    default:
+      return 'link-outline';
+  }
+}
+
+function getSafeCategoryIcon(iconName?: string | null): keyof typeof Ionicons.glyphMap {
+  if (iconName && (ICONS as string[]).includes(iconName)) {
+    return iconName as keyof typeof Ionicons.glyphMap;
+  }
+  if (iconName === 'folder') return 'folder-outline';
+  return 'folder-outline';
+}
 
 function confirmAction(title: string, message: string, onConfirm: () => void) {
   if (Platform.OS === 'web') {
@@ -111,6 +171,15 @@ function toggleIdInList(list: string[], id: string): string[] {
 
 export default function AdminScreen() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 920;
+  const isCompactRow = width < 600;
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+
+  const scrollToTop = () => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
   const {
     profile,
     isAppManager,
@@ -119,6 +188,7 @@ export default function AdminScreen() {
     categories,
     resources,
     lessons,
+    customSigns,
     refreshAll,
     refreshResources,
   } = useApp();
@@ -135,7 +205,10 @@ export default function AdminScreen() {
   const [busy, setBusy] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
-  // Resource editor & bulk selection state
+  // Resource editor & directory state
+  const [resEditorOpen, setResEditorOpen] = useState(false);
+  const [resShowAdvanced, setResShowAdvanced] = useState(false);
+  const [resSearch, setResSearch] = useState('');
   const [resId, setResId] = useState<string | undefined>(undefined);
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -154,7 +227,9 @@ export default function AdminScreen() {
   const [resSelectMode, setResSelectMode] = useState(false);
   const [selectedResIds, setSelectedResIds] = useState<string[]>([]);
 
-  // Category editor & bulk selection state
+  // Category editor & directory state
+  const [catEditorOpen, setCatEditorOpen] = useState(false);
+  const [catSearch, setCatSearch] = useState('');
   const [catId, setCatId] = useState<string | undefined>(undefined);
   const [catName, setCatName] = useState('');
   const [catSlug, setCatSlug] = useState('');
@@ -168,6 +243,7 @@ export default function AdminScreen() {
 
   // Lesson & lesson item editor & bulk selection state
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(lessons[0]?.id ?? null);
+  const [lessonSearch, setLessonSearch] = useState('');
   const [lessonFilter, setLessonFilter] = useState<VisFilter>('all');
   const [lessonSelectMode, setLessonSelectMode] = useState(false);
   const [selectedLessonIds, setSelectedLessonIds] = useState<string[]>([]);
@@ -192,6 +268,12 @@ export default function AdminScreen() {
   const [itemRecog, setItemRecog] = useState(false);
   const [itemPublished, setItemPublished] = useState(true);
 
+  const builtInCount = useMemo(() => getRawBuiltInVocabulary('fsl').length, []);
+  const customSignCount = useMemo(
+    () => customSigns.filter((s) => s.language === 'fsl').length,
+    [customSigns],
+  );
+
   const catMap = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c])),
     [categories],
@@ -215,38 +297,113 @@ export default function AdminScreen() {
     return SEED_RESOURCE_CATEGORIES.filter((c) => !existingSlugs.has(c.slug)).length;
   }, [categories]);
 
-  const filteredResources = useMemo(
-    () =>
-      resources.filter((r) => {
-        if (resFilter === 'visible') return r.is_published;
-        if (resFilter === 'hidden') return !r.is_published;
-        return true;
-      }),
-    [resources, resFilter],
-  );
+  const resStats = useMemo(() => {
+    let visible = 0;
+    let featured = 0;
+    for (const r of resources) {
+      if (r.is_published) visible += 1;
+      if (r.is_featured) featured += 1;
+    }
+    return {
+      total: resources.length,
+      visible,
+      hidden: resources.length - visible,
+      featured,
+    };
+  }, [resources]);
 
-  const filteredCategories = useMemo(
-    () =>
-      categories.filter((c) => {
-        const pub = c.is_published !== false;
-        if (catFilter === 'visible') return pub;
-        if (catFilter === 'hidden') return !pub;
-        return true;
-      }),
-    [categories, catFilter],
-  );
+  const filteredResources = useMemo(() => {
+    const q = resSearch.trim().toLowerCase();
+    return resources.filter((r) => {
+      if (resFilter === 'visible' && !r.is_published) return false;
+      if (resFilter === 'hidden' && r.is_published) return false;
+      if (!q) return true;
+      const catName = r.category_id ? catMap[r.category_id]?.name ?? '' : '';
+      return (
+        r.title.toLowerCase().includes(q) ||
+        r.url.toLowerCase().includes(q) ||
+        catName.toLowerCase().includes(q) ||
+        r.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [resources, resFilter, resSearch, catMap]);
 
-  const filteredLessons = useMemo(
-    () =>
-      lessons.filter((l) => {
-        if (lessonFilter === 'visible') return l.is_published;
-        if (lessonFilter === 'hidden') return !l.is_published;
-        return true;
-      }),
-    [lessons, lessonFilter],
-  );
+  const catStats = useMemo(() => {
+    let visible = 0;
+    for (const c of categories) {
+      if (c.is_published !== false) visible += 1;
+    }
+    return {
+      total: categories.length,
+      visible,
+      hidden: categories.length - visible,
+      linkedResources: resources.filter((r) => r.category_id !== null).length,
+    };
+  }, [categories, resources]);
+
+  const filteredCategories = useMemo(() => {
+    const q = catSearch.trim().toLowerCase();
+    return categories.filter((c) => {
+      const pub = c.is_published !== false;
+      if (catFilter === 'visible' && !pub) return false;
+      if (catFilter === 'hidden' && pub) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.slug.toLowerCase().includes(q) ||
+        (c.description ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [categories, catFilter, catSearch]);
+
+  const lessonStats = useMemo(() => {
+    let visible = 0;
+    let totalSigns = 0;
+    for (const l of lessons) {
+      if (l.is_published) visible += 1;
+      totalSigns += l.items.length;
+    }
+    return {
+      total: lessons.length,
+      visible,
+      hidden: lessons.length - visible,
+      totalSigns,
+    };
+  }, [lessons]);
+
+  const filteredLessons = useMemo(() => {
+    const q = lessonSearch.trim().toLowerCase();
+    return lessons.filter((l) => {
+      if (lessonFilter === 'visible' && !l.is_published) return false;
+      if (lessonFilter === 'hidden' && l.is_published) return false;
+      if (!q) return true;
+      const catTitle = CATEGORIES[l.category]?.title ?? l.category;
+      return (
+        l.title.toLowerCase().includes(q) ||
+        catTitle.toLowerCase().includes(q) ||
+        (l.description ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [lessons, lessonFilter, lessonSearch]);
 
   const activeLesson = lessons.find((l) => l.id === selectedLessonId) ?? lessons[0];
+
+  const getTabCount = (key: AdminTabKey): number | null => {
+    switch (key) {
+      case 'resources':
+        return resources.length;
+      case 'categories':
+        return categories.length;
+      case 'lessons':
+        return lessons.length;
+      case 'builtin-signs':
+        return builtInCount;
+      case 'signs':
+        return customSignCount;
+      case 'accounts':
+        return null;
+    }
+  };
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -256,37 +413,58 @@ export default function AdminScreen() {
     }
   };
 
+  const handleSwitchTab = (key: AdminTabKey) => {
+    setTab(key);
+    setStatusMsg(null);
+    scrollToTop();
+  };
+
+  const activeTabInfo = TAB_CONFIG[activeTab];
+
   const renderTopBar = () => (
     <View
       style={[
         styles.topBar,
-        { backgroundColor: theme.background, borderBottomColor: theme.border },
+        { backgroundColor: theme.card, borderBottomColor: theme.border },
       ]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        onPress={handleBack}
-        style={({ pressed }) => [
-          styles.backBtn,
-          {
-            borderColor: theme.border,
-            backgroundColor: theme.card,
-            opacity: pressed ? 0.78 : 1,
-          },
-        ]}>
-        <Ionicons name="arrow-back" size={18} color={theme.text} />
-        <Text style={[styles.backBtnText, { color: theme.text }]}>Back</Text>
-      </Pressable>
+      <Centered style={styles.topBarInner}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={handleBack}
+          style={({ pressed }) => [
+            styles.backBtn,
+            {
+              borderColor: theme.border,
+              backgroundColor: theme.muted,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}>
+          <Ionicons name="arrow-back" size={17} color={theme.text} />
+          <Text style={[styles.backBtnText, { color: theme.text }]}>Back</Text>
+        </Pressable>
 
-      <Text style={[styles.topBarTitle, { color: theme.text }]} numberOfLines={1}>
-        Admin Studio
-      </Text>
+        <View style={styles.topBarCenter}>
+          <Text style={[styles.topBarTitle, { color: theme.text }]} numberOfLines={1}>
+            Admin Studio
+          </Text>
+          {hasAdminAccess && (
+            <Text style={[styles.topBarSub, { color: theme.textSecondary }]} numberOfLines={1}>
+              {activeTabInfo.label}
+            </Text>
+          )}
+        </View>
 
-      <View style={styles.topBarRight}>
-        {hasAdminAccess && (
-          <StatusBadge label={roleLabel} tone={isAppManager ? 'info' : 'indigo'} />
-        )}
-      </View>
+        <View style={styles.topBarRight}>
+          {hasAdminAccess && (
+            <StatusBadge
+              label={roleLabel}
+              icon={isAppManager ? 'shield-checkmark-outline' : undefined}
+              tone={isAppManager ? 'info' : 'indigo'}
+            />
+          )}
+        </View>
+      </Centered>
     </View>
   );
 
@@ -298,18 +476,29 @@ export default function AdminScreen() {
           <Centered style={styles.content}>
             <Card style={styles.lockCard}>
               <View style={[styles.lockIconWrap, { backgroundColor: theme.purpleSoft }]}>
-                <Ionicons name="lock-closed" size={28} color={theme.accentPurple} />
+                <Ionicons name="lock-closed-outline" size={26} color={theme.accentPurple} />
               </View>
               <Text style={[styles.lockTitle, { color: theme.text }]}>Admin access required</Text>
               <Text style={[styles.lockBody, { color: theme.textSecondary }]}>
                 Sign in with an account granted Admin Studio permissions, or promote an App Manager
                 directly in your Supabase SQL Editor:
               </Text>
-              <View style={[styles.codeBox, { backgroundColor: theme.muted }]}>
-                <Text style={[styles.codeText, { color: theme.text }]}>
+              <View
+                style={[
+                  styles.codeBox,
+                  { backgroundColor: theme.muted, borderColor: theme.border },
+                ]}>
+                <Text selectable style={[styles.codeText, { color: theme.text }]}>
                   {`update public.profiles set is_app_manager = true, is_admin = true\nwhere id = (select id from auth.users where email = 'you@example.com');`}
                 </Text>
               </View>
+              <ChunkyButton
+                title="Back to Settings"
+                variant="outline"
+                compact
+                icon="arrow-back"
+                onPress={handleBack}
+              />
             </Card>
           </Centered>
         </ScrollView>
@@ -318,7 +507,7 @@ export default function AdminScreen() {
   }
 
   // Resource handlers
-  const resetResourceForm = () => {
+  const resetResourceForm = (keepOpen = false) => {
     setResId(undefined);
     setTitle('');
     setUrl('');
@@ -333,6 +522,14 @@ export default function AdminScreen() {
     setIsPublished(true);
     setOrderIndex('0');
     setShowPreview(false);
+    setResShowAdvanced(false);
+    setResEditorOpen(keepOpen);
+  };
+
+  const openNewResourceEditor = () => {
+    resetResourceForm(true);
+    setStatusMsg(null);
+    scrollToTop();
   };
 
   const loadResourceIntoForm = (r: Resource) => {
@@ -350,7 +547,10 @@ export default function AdminScreen() {
     setIsPublished(r.is_published);
     setOrderIndex(String(r.order_index));
     setShowPreview(false);
+    setResShowAdvanced(Boolean(r.thumbnail_url || r.tags.length > 0 || r.order_index !== 0));
+    setResEditorOpen(true);
     setStatusMsg(null);
+    scrollToTop();
   };
 
   const handleUrlChange = (val: string) => {
@@ -392,8 +592,8 @@ export default function AdminScreen() {
         order_index: Number.parseInt(orderIndex, 10) || 0,
       });
       await refreshResources();
-      resetResourceForm();
-      setStatusMsg({ text: 'Resource saved.', tone: 'ok' });
+      resetResourceForm(false);
+      setStatusMsg({ text: resId ? 'Resource updated.' : 'Resource saved.', tone: 'ok' });
     } catch (err) {
       setStatusMsg({
         text: err instanceof Error ? err.message : 'Could not save resource.',
@@ -487,7 +687,7 @@ export default function AdminScreen() {
   };
 
   // Category handlers
-  const resetCategoryForm = () => {
+  const resetCategoryForm = (keepOpen = false) => {
     setCatId(undefined);
     setCatName('');
     setCatSlug('');
@@ -495,6 +695,13 @@ export default function AdminScreen() {
     setCatIcon('folder');
     setCatColor(SWATCHES[0]);
     setCatPublished(true);
+    setCatEditorOpen(keepOpen);
+  };
+
+  const openNewCategoryEditor = () => {
+    resetCategoryForm(true);
+    setStatusMsg(null);
+    scrollToTop();
   };
 
   const loadCategoryIntoForm = (c: ResourceCategory) => {
@@ -505,7 +712,9 @@ export default function AdminScreen() {
     setCatIcon(c.icon || 'folder');
     setCatColor(c.color || SWATCHES[0]);
     setCatPublished(c.is_published !== false);
+    setCatEditorOpen(true);
     setStatusMsg(null);
+    scrollToTop();
   };
 
   const submitCategory = async () => {
@@ -532,8 +741,8 @@ export default function AdminScreen() {
         order_index: existing ? existing.order_index : categories.length,
       });
       await refreshResources();
-      resetCategoryForm();
-      setStatusMsg({ text: 'Category saved.', tone: 'ok' });
+      resetCategoryForm(false);
+      setStatusMsg({ text: catId ? 'Category updated.' : 'Category saved.', tone: 'ok' });
     } catch (err) {
       setStatusMsg({
         text: err instanceof Error ? err.message : 'Could not save category.',
@@ -647,7 +856,8 @@ export default function AdminScreen() {
       `${lessonCat}-${trimmedTitle
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || Date.now()}`;
+        .replace(/^-|-$/g, '') || Date.now()
+      }`;
     const xpVal = Math.max(1, Number.parseInt(lessonXp, 10) || 10);
     const passVal = Math.min(100, Math.max(0, Number.parseInt(lessonPass, 10) || 70));
     const orderVal = Number.parseInt(lessonOrder, 10) || 0;
@@ -827,1204 +1037,1684 @@ export default function AdminScreen() {
 
   const inputStyle = [
     styles.input,
-    { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted },
+    { color: theme.text, borderColor: theme.border, backgroundColor: theme.card },
   ];
+
+  // Reusable active lesson signs inspector panel (rendered side-by-side on desktop, below on mobile)
+  const renderLessonSignsCard = () => {
+    if (!activeLesson) return null;
+    return (
+      <Card style={[styles.listCard, isWide && styles.splitPaneRight]}>
+        <View style={styles.rowBetween}>
+          <View style={styles.flexOne}>
+            <Text style={[styles.heading, { color: theme.text }]} numberOfLines={1}>
+              Signs in {activeLesson.title}
+            </Text>
+            <Text style={[styles.subText, { color: theme.textSecondary }]}>
+              {activeLesson.items.length} signs · +{activeLesson.xp_reward} XP ·{' '}
+              {activeLesson.pass_percent}% pass
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
+            {activeLesson.items.length > 0 && (
+              <AdminBulkTrigger
+                active={itemSelectMode}
+                onPress={() => {
+                  setItemSelectMode((m) => !m);
+                  setSelectedItemIds([]);
+                }}
+              />
+            )}
+            <ChunkyButton
+              title={itemEditorOpen && !editingItemId ? 'Close' : 'Add sign'}
+              variant={itemEditorOpen && !editingItemId ? 'outline' : 'green'}
+              compact
+              icon={itemEditorOpen && !editingItemId ? 'close-outline' : 'add'}
+              onPress={() => {
+                if (itemEditorOpen && !editingItemId) {
+                  setItemEditorOpen(false);
+                } else {
+                  startNewItem();
+                }
+              }}
+            />
+          </View>
+        </View>
+
+        <AdminBulkBar
+          active={itemSelectMode}
+          selectedCount={selectedItemIds.length}
+          totalCount={activeLesson.items.length}
+          busy={busy}
+          enableLabel="Show"
+          disableLabel="Hide"
+          onSelectAll={() => setSelectedItemIds(activeLesson.items.map((it) => it.id))}
+          onClear={() => setSelectedItemIds([])}
+          onBulkEnable={() => handleBulkItems(true)}
+          onBulkDisable={() => handleBulkItems(false)}
+        />
+
+        {itemEditorOpen && (
+          <AdminEditorSheet
+            title={editingItemId ? `Edit sign: ${itemMeaning}` : 'Add sign to lesson'}
+            subtitle={activeLesson.title}
+            badge={editingItemId ? { label: 'Editing', tone: 'info' } : undefined}
+            onClose={() => {
+              setItemEditorOpen(false);
+              setEditingItemId(undefined);
+            }}>
+            <AdminField label="Meaning" required>
+              <TextInput
+                value={itemMeaning}
+                onChangeText={setItemMeaning}
+                placeholder="Kumusta / Hello"
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+
+            <AdminField label="Sign label" required hint="e.g. A, 1, hello, thank-you">
+              <TextInput
+                value={itemSignLabel}
+                onChangeText={setItemSignLabel}
+                autoCapitalize="none"
+                placeholder="hello"
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+
+            <AdminField label="Demo media URL" hint="YouTube, GIF, video, or image">
+              <TextInput
+                value={itemMedia}
+                onChangeText={setItemMedia}
+                autoCapitalize="none"
+                placeholder="https://youtube.com/watch?v=..."
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+
+            <AdminField label="Instructions">
+              <TextInput
+                value={itemInstr}
+                onChangeText={setItemInstr}
+                multiline
+                placeholder="Describe handshape and movement cues…"
+                placeholderTextColor={theme.textSecondary}
+                style={[inputStyle, { minHeight: 68 }]}
+              />
+            </AdminField>
+
+            <View style={[styles.switchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: theme.text }]}>
+                  Recognizable by camera model
+                </Text>
+                <Switch
+                  value={itemRecog}
+                  onValueChange={setItemRecog}
+                  trackColor={{ false: theme.border, true: Palette.primary }}
+                />
+              </View>
+              <View style={[styles.switchRow, { borderTopWidth: 1, borderTopColor: theme.border }]}>
+                <Text style={[styles.switchLabel, { color: theme.text }]}>
+                  Visible to learners
+                </Text>
+                <Switch
+                  value={itemPublished}
+                  onValueChange={setItemPublished}
+                  trackColor={{ false: theme.border, true: Palette.primary }}
+                />
+              </View>
+            </View>
+
+            <AdminActionFooter
+              onCancel={() => {
+                setItemEditorOpen(false);
+                setEditingItemId(undefined);
+              }}
+              saveLabel={busy ? 'Saving…' : 'Save sign'}
+              onSave={submitItem}
+              disabled={busy}
+            />
+          </AdminEditorSheet>
+        )}
+
+        {activeLesson.items.length === 0 ? (
+          <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+            No signs in this lesson yet. Tap &ldquo;Add sign&rdquo; above.
+          </Text>
+        ) : (
+          activeLesson.items.map((it) => {
+            const isVis = it.is_published !== false;
+            const checked = selectedItemIds.includes(it.id);
+            return (
+              <View key={it.id} style={[styles.itemRowWrap, { borderTopColor: theme.border }]}>
+                <View style={styles.rowTop}>
+                  {itemSelectMode && (
+                    <BulkCheckbox
+                      checked={checked}
+                      onPress={() => setSelectedItemIds((prev) => toggleIdInList(prev, it.id))}
+                      label={`Select ${it.meaning}`}
+                    />
+                  )}
+                  <Pressable
+                    disabled={!itemSelectMode}
+                    onPress={() => setSelectedItemIds((prev) => toggleIdInList(prev, it.id))}
+                    style={styles.flexOne}>
+                    <View style={styles.titleBadgeRow}>
+                      <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
+                        {it.meaning}
+                      </Text>
+                      <StatusBadge label={it.sign_label} tone="neutral" />
+                      <StatusBadge
+                        label={isVis ? 'Visible' : 'Hidden'}
+                        tone={isVis ? 'success' : 'warning'}
+                      />
+                    </View>
+                    {!isCompactRow && (
+                      <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                        {it.media_url ? `Media: ${it.media_url}` : 'Default demo preview'}
+                      </Text>
+                    )}
+                  </Pressable>
+
+                  {!itemSelectMode && !isCompactRow && (
+                    <View style={styles.rowControls}>
+                      <Switch
+                        value={isVis}
+                        disabled={togglingKey === `item:${it.id}`}
+                        onValueChange={(next) => handleToggleItemPublished(it, next)}
+                        trackColor={{ false: theme.border, true: Palette.primary }}
+                      />
+                      <IconButton
+                        icon="create-outline"
+                        label={`Edit ${it.meaning}`}
+                        tone="info"
+                        shape="rounded"
+                        size={38}
+                        onPress={() => startEditItem(it)}
+                      />
+                      <IconButton
+                        icon="trash-outline"
+                        label={`Delete ${it.meaning}`}
+                        tone="danger"
+                        shape="rounded"
+                        size={38}
+                        onPress={() =>
+                          confirmAction(
+                            'Delete sign?',
+                            `Remove "${it.meaning}" from ${activeLesson.title}?`,
+                            async () => {
+                              try {
+                                await deleteLessonItem(it.id);
+                                await refreshAll();
+                                if (editingItemId === it.id) {
+                                  setItemEditorOpen(false);
+                                  setEditingItemId(undefined);
+                                }
+                                setStatusMsg({ text: `Deleted "${it.meaning}".`, tone: 'ok' });
+                              } catch (err) {
+                                setStatusMsg({
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not delete lesson sign.',
+                                  tone: 'err',
+                                });
+                              }
+                            },
+                          )
+                        }
+                      />
+                    </View>
+                  )}
+
+                  {!itemSelectMode && isCompactRow && (
+                    <Switch
+                      value={isVis}
+                      disabled={togglingKey === `item:${it.id}`}
+                      onValueChange={(next) => handleToggleItemPublished(it, next)}
+                      trackColor={{ false: theme.border, true: Palette.primary }}
+                    />
+                  )}
+                </View>
+
+                {!itemSelectMode && isCompactRow && (
+                  <View style={styles.rowBottomMobile}>
+                    <Text
+                      style={[styles.listSub, styles.flexOne, { color: theme.textSecondary }]}
+                      numberOfLines={1}>
+                      {it.media_url ? it.media_url : 'Default demo preview'}
+                    </Text>
+                    <View style={styles.rowControls}>
+                      <IconButton
+                        icon="create-outline"
+                        label={`Edit ${it.meaning}`}
+                        tone="info"
+                        shape="rounded"
+                        size={38}
+                        onPress={() => startEditItem(it)}
+                      />
+                      <IconButton
+                        icon="trash-outline"
+                        label={`Delete ${it.meaning}`}
+                        tone="danger"
+                        shape="rounded"
+                        size={38}
+                        onPress={() =>
+                          confirmAction(
+                            'Delete sign?',
+                            `Remove "${it.meaning}" from ${activeLesson.title}?`,
+                            async () => {
+                              try {
+                                await deleteLessonItem(it.id);
+                                await refreshAll();
+                                if (editingItemId === it.id) {
+                                  setItemEditorOpen(false);
+                                  setEditingItemId(undefined);
+                                }
+                                setStatusMsg({ text: `Deleted "${it.meaning}".`, tone: 'ok' });
+                              } catch (err) {
+                                setStatusMsg({
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not delete lesson sign.',
+                                  tone: 'err',
+                                });
+                              }
+                            },
+                          )
+                        }
+                      />
+                    </View>
+                  </View>
+                )}
+              </View>
+            );
+          })
+        )}
+      </Card>
+    );
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
       {renderTopBar()}
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Centered style={styles.content}>
-          {/* Tab switcher (filtered by account permissions) */}
-          <View style={styles.tabRow}>
+      {/* Mobile & Tablet (< 920px): clean single-row scrollable tab strip */}
+      {!isWide && (
+        <View style={[styles.mobileNavWrap, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.mobileNavScroll}>
             {allowedTabs.map((key) => {
               const cfg = TAB_CONFIG[key];
+              const active = activeTab === key;
+              const count = getTabCount(key);
               return (
-                <Chip
+                <Pressable
                   key={key}
-                  label={cfg.label}
-                  icon={cfg.icon}
-                  active={activeTab === key}
-                  color={Palette.primary}
-                  onPress={() => {
-                    setTab(key);
-                    setStatusMsg(null);
-                  }}
-                />
-              );
-            })}
-          </View>
-
-          {statusMsg &&
-            activeTab !== 'signs' &&
-            activeTab !== 'builtin-signs' &&
-            activeTab !== 'accounts' && (
-              <Card
-                style={{
-                  borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
-                  backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
-                }}>
-                <View style={styles.statusRow}>
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => handleSwitchTab(key)}
+                  style={({ pressed }) => [
+                    styles.mobileNavTab,
+                    {
+                      backgroundColor: active ? theme.greenSoft : 'transparent',
+                      borderColor: active ? theme.tint : 'transparent',
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}>
                   <Ionicons
-                    name={
-                      statusMsg.tone === 'err'
-                        ? 'alert-circle-outline'
-                        : 'checkmark-circle-outline'
-                    }
-                    size={18}
-                    color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
+                    name={cfg.icon}
+                    size={16}
+                    color={active ? theme.accentGreen : theme.textSecondary}
                   />
                   <Text
-                    style={{
-                      flex: 1,
-                      color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
-                      fontWeight: '700',
-                      fontSize: 13.5,
-                      lineHeight: 19,
-                    }}>
-                    {statusMsg.text}
+                    numberOfLines={1}
+                    style={[
+                      styles.mobileNavText,
+                      { color: active ? theme.accentGreen : theme.textSecondary },
+                    ]}>
+                    {cfg.label}
                   </Text>
-                </View>
-              </Card>
-            )}
-
-          {/* ------------------- RESOURCES TAB ------------------- */}
-          {activeTab === 'resources' && (
-            <>
-              <Card style={styles.formCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.heading, { color: theme.text }]}>
-                    {resId ? 'Edit resource' : 'Add resource link'}
-                  </Text>
-                  {resId && (
-                    <ChunkyButton
-                      title="Cancel edit"
-                      variant="outline"
-                      compact
-                      onPress={resetResourceForm}
-                    />
-                  )}
-                </View>
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Resource URL *</Text>
-                <TextInput
-                  value={url}
-                  onChangeText={handleUrlChange}
-                  autoCapitalize="none"
-                  placeholder="https://youtube.com/watch?v=... or image / PDF / article URL"
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Title *</Text>
-                <TextInput
-                  value={title}
-                  onChangeText={setTitle}
-                  placeholder="FSL Fingerspelling Guide"
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Description</Text>
-                <TextInput
-                  value={description}
-                  onChangeText={setDescription}
-                  multiline
-                  placeholder="Short summary shown on the resource card"
-                  placeholderTextColor={theme.textSecondary}
-                  style={[inputStyle, { minHeight: 72 }]}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Category</Text>
-                <View style={styles.chipWrap}>
-                  <Chip
-                    label="Uncategorized"
-                    active={categoryId === null}
-                    onPress={() => setCategoryId(null)}
-                  />
-                  {categories.map((c) => (
-                    <Chip
-                      key={c.id}
-                      label={c.name}
-                      active={categoryId === c.id}
-                      color={c.color || Palette.blue}
-                      onPress={() => setCategoryId(c.id)}
-                    />
-                  ))}
-                </View>
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Display mode</Text>
-                <View style={styles.chipWrap}>
-                  <Chip
-                    label="Embed in app"
-                    icon="browsers-outline"
-                    active={displayMode === 'embed'}
-                    color={Palette.primary}
-                    onPress={() => setDisplayMode('embed')}
-                  />
-                  <Chip
-                    label="Open external link"
-                    icon="open-outline"
-                    active={displayMode === 'link'}
-                    color={Palette.primary}
-                    onPress={() => setDisplayMode('link')}
-                  />
-                </View>
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Resource type</Text>
-                <View style={styles.chipWrap}>
-                  {RESOURCE_TYPES.map((t) => (
-                    <Chip
-                      key={t}
-                      label={t}
-                      active={resourceType === t}
-                      color={Palette.primary}
-                      onPress={() => setResourceType(t)}
-                    />
-                  ))}
-                </View>
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Accent color</Text>
-                <View style={styles.swatchRow}>
-                  {SWATCHES.map((hex) => (
-                    <Pressable
-                      key={hex}
-                      onPress={() => setAccentColor(hex)}
+                  {count !== null && (
+                    <Text
                       style={[
-                        styles.swatch,
+                        styles.mobileNavCount,
                         {
-                          backgroundColor: hex,
-                          borderColor: accentColor === hex ? theme.text : 'transparent',
+                          color: active ? theme.accentGreen : theme.textSecondary,
+                          backgroundColor: active ? theme.card : theme.muted,
                         },
-                      ]}
-                    />
-                  ))}
-                </View>
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  Thumbnail URL (optional — auto-filled for YouTube)
-                </Text>
-                <TextInput
-                  value={thumbnailUrl}
-                  onChangeText={setThumbnailUrl}
-                  autoCapitalize="none"
-                  placeholder="https://..."
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <View style={styles.twoCol}>
-                  <View style={{ flex: 2 }}>
-                    <Text style={[styles.label, { color: theme.textSecondary }]}>
-                      Tags (comma separated)
+                      ]}>
+                      {count}
                     </Text>
-                    <TextInput
-                      value={tagsText}
-                      onChangeText={setTagsText}
-                      placeholder="beginner, alphabet, video"
-                      placeholderTextColor={theme.textSecondary}
-                      style={inputStyle}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.label, { color: theme.textSecondary }]}>Order</Text>
-                    <TextInput
-                      value={orderIndex}
-                      onChangeText={setOrderIndex}
-                      keyboardType="numeric"
-                      style={inputStyle}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.switchRow}>
-                  <Text style={[styles.switchLabel, { color: theme.text }]}>Featured</Text>
-                  <Switch
-                    value={isFeatured}
-                    onValueChange={setIsFeatured}
-                    trackColor={{ false: theme.border, true: Palette.warning }}
-                  />
-                </View>
-                <View style={styles.switchRow}>
-                  <Text style={[styles.switchLabel, { color: theme.text }]}>
-                    Visible to learners
-                  </Text>
-                  <Switch
-                    value={isPublished}
-                    onValueChange={setIsPublished}
-                    trackColor={{ false: theme.border, true: Palette.primary }}
-                  />
-                </View>
-
-                {isSafeHttpUrl(url.trim()) && (
-                  <View style={{ gap: Spacing.sm, alignItems: 'flex-start' }}>
-                    <ChunkyButton
-                      title={showPreview ? 'Hide preview' : 'Preview embed'}
-                      variant="outline"
-                      compact
-                      icon={showPreview ? 'eye-off-outline' : 'eye-outline'}
-                      onPress={() => setShowPreview((p) => !p)}
-                    />
-                    {showPreview && (
-                      <ResourceEmbed
-                        url={url.trim()}
-                        resourceType={resourceType}
-                        displayMode={displayMode}
-                        title={title || 'Preview'}
-                        height={220}
-                      />
-                    )}
-                  </View>
-                )}
-
-                <ChunkyButton
-                  title={busy ? 'Saving…' : resId ? 'Update resource' : 'Save resource'}
-                  variant="green"
-                  disabled={busy}
-                  onPress={submitResource}
-                />
-              </Card>
-
-              {/* All Resources List */}
-              <Card style={styles.listCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.heading, { color: theme.text }]}>
-                    All resources ({resources.length})
-                  </Text>
-                  <View style={styles.headerActions}>
-                    {missingStarterResources > 0 && (
-                      <ChunkyButton
-                        title={`Restore starter (${missingStarterResources})`}
-                        variant="outline"
-                        compact
-                        disabled={busy}
-                        onPress={handleRestoreStarterResources}
-                      />
-                    )}
-                    {filteredResources.length > 0 && (
-                      <AdminBulkTrigger
-                        active={resSelectMode}
-                        onPress={() => {
-                          setResSelectMode((m) => !m);
-                          setSelectedResIds([]);
-                        }}
-                      />
-                    )}
-                  </View>
-                </View>
-
-                <View style={styles.chipWrap}>
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'visible', label: 'Visible' },
-                      { id: 'hidden', label: 'Hidden' },
-                    ] as const
-                  ).map((f) => (
-                    <Chip
-                      key={f.id}
-                      label={f.label}
-                      active={resFilter === f.id}
-                      color={Palette.primary}
-                      onPress={() => setResFilter(f.id)}
-                    />
-                  ))}
-                </View>
-
-                <AdminBulkBar
-                  active={resSelectMode}
-                  selectedCount={selectedResIds.length}
-                  totalCount={filteredResources.length}
-                  busy={busy}
-                  enableLabel="Show"
-                  disableLabel="Hide"
-                  onSelectAll={() => setSelectedResIds(filteredResources.map((r) => r.id))}
-                  onClear={() => setSelectedResIds([])}
-                  onBulkEnable={() => handleBulkResources(true)}
-                  onBulkDisable={() => handleBulkResources(false)}
-                />
-
-                {filteredResources.length === 0 ? (
-                  <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                    {resources.length === 0
-                      ? 'No resources yet. Add one above or restore starter FSL links.'
-                      : 'No resources match this visibility filter.'}
-                  </Text>
-                ) : (
-                  filteredResources.map((r) => {
-                    const cat = r.category_id ? catMap[r.category_id] : null;
-                    const checked = selectedResIds.includes(r.id);
-                    return (
-                      <View key={r.id} style={[styles.listRow, { borderTopColor: theme.border }]}>
-                        {resSelectMode && (
-                          <BulkCheckbox
-                            checked={checked}
-                            onPress={() => setSelectedResIds((prev) => toggleIdInList(prev, r.id))}
-                            label={`Select ${r.title}`}
-                          />
-                        )}
-                        <Pressable
-                          disabled={!resSelectMode}
-                          onPress={() => setSelectedResIds((prev) => toggleIdInList(prev, r.id))}
-                          style={{ flex: 1, gap: 2 }}>
-                          <View style={styles.titleBadgeRow}>
-                            <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
-                              {r.title}
-                            </Text>
-                            <StatusBadge
-                              label={r.is_published ? 'Visible' : 'Hidden'}
-                              tone={r.is_published ? 'success' : 'warning'}
-                            />
-                          </View>
-                          <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
-                            {r.display_mode} · {r.resource_type}
-                            {cat ? ` · ${cat.name}` : ''}
-                          </Text>
-                        </Pressable>
-                        {!resSelectMode && (
-                          <>
-                            <Switch
-                              value={r.is_published}
-                              disabled={togglingKey === `res:${r.id}`}
-                              onValueChange={(next) => handleToggleResourcePublished(r, next)}
-                              trackColor={{ false: theme.border, true: Palette.primary }}
-                            />
-                            <IconButton
-                              icon={r.is_featured ? 'star' : 'star-outline'}
-                              label={r.is_featured ? 'Unfeature resource' : 'Feature resource'}
-                              tone={r.is_featured ? 'warning' : 'neutral'}
-                              shape="rounded"
-                              size={38}
-                              disabled={togglingKey === `feat:${r.id}`}
-                              onPress={() => handleToggleResourceFeatured(r)}
-                            />
-                            <IconButton
-                              icon="create-outline"
-                              label={`Edit ${r.title}`}
-                              tone="info"
-                              shape="rounded"
-                              size={38}
-                              onPress={() => loadResourceIntoForm(r)}
-                            />
-                            <IconButton
-                              icon="trash-outline"
-                              label={`Delete ${r.title}`}
-                              tone="danger"
-                              shape="rounded"
-                              size={38}
-                              onPress={() =>
-                                confirmAction('Delete resource?', r.title, async () => {
-                                  try {
-                                    await deleteResource(r.id);
-                                    await refreshResources();
-                                    if (resId === r.id) resetResourceForm();
-                                    setStatusMsg({ text: `Deleted "${r.title}".`, tone: 'ok' });
-                                  } catch (err) {
-                                    setStatusMsg({
-                                      text:
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Could not delete resource.',
-                                      tone: 'err',
-                                    });
-                                  }
-                                })
-                              }
-                            />
-                          </>
-                        )}
-                      </View>
-                    );
-                  })
-                )}
-              </Card>
-            </>
-          )}
-
-          {/* ------------------- CATEGORIES TAB ------------------- */}
-          {activeTab === 'categories' && (
-            <>
-              <Card style={styles.formCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.heading, { color: theme.text }]}>
-                    {catId ? 'Edit category' : 'New category'}
-                  </Text>
-                  {catId && (
-                    <ChunkyButton
-                      title="Cancel edit"
-                      variant="outline"
-                      compact
-                      onPress={resetCategoryForm}
-                    />
                   )}
-                </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Name *</Text>
-                <TextInput
-                  value={catName}
-                  onChangeText={setCatName}
-                  placeholder="FSL Video Tutorials"
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Slug (optional)</Text>
-                <TextInput
-                  value={catSlug}
-                  onChangeText={setCatSlug}
-                  autoCapitalize="none"
-                  placeholder="fsl-video-tutorials"
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Description</Text>
-                <TextInput
-                  value={catDesc}
-                  onChangeText={setCatDesc}
-                  placeholder="Short category subtitle"
-                  placeholderTextColor={theme.textSecondary}
-                  style={inputStyle}
-                />
-
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Icon</Text>
-                <View style={styles.chipWrap}>
-                  {ICONS.map((ic) => (
-                    <Pressable
-                      key={ic}
-                      onPress={() => setCatIcon(ic)}
+      <View style={[styles.workspaceShell, isWide && styles.workspaceShellWide]}>
+        {/* Desktop (>= 920px): left vertical navigation rail */}
+        {isWide && (
+          <View
+            style={[
+              styles.rail,
+              { backgroundColor: theme.card, borderRightColor: theme.border },
+            ]}>
+            <Text style={[styles.railHeading, { color: theme.textSecondary }]}>
+              Sections
+            </Text>
+            <View style={styles.railList}>
+              {allowedTabs.map((key) => {
+                const cfg = TAB_CONFIG[key];
+                const active = activeTab === key;
+                const count = getTabCount(key);
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => handleSwitchTab(key)}
+                    style={({ pressed }) => [
+                      styles.railItem,
+                      {
+                        backgroundColor: active ? theme.greenSoft : 'transparent',
+                        borderColor: active ? theme.tint : 'transparent',
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}>
+                    <Ionicons
+                      name={cfg.icon}
+                      size={18}
+                      color={active ? theme.accentGreen : theme.textSecondary}
+                    />
+                    <Text
+                      numberOfLines={1}
                       style={[
-                        styles.iconPick,
+                        styles.railLabel,
+                        { color: active ? theme.accentGreen : theme.text },
+                      ]}>
+                      {cfg.label}
+                    </Text>
+                    {count !== null ? (
+                      <View
+                        style={[
+                          styles.railCount,
+                          { backgroundColor: active ? theme.card : theme.muted },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.railCountText,
+                            { color: active ? theme.accentGreen : theme.textSecondary },
+                          ]}>
+                          {count}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* Main Workspace Scroll Pane */}
+        <ScrollView
+          ref={scrollRef}
+          style={styles.flexOne}
+          contentContainerStyle={[styles.scroll, isWide && styles.scrollWide]}
+          keyboardShouldPersistTaps="handled">
+          <View style={[styles.workspaceInner, !isWide && styles.workspaceInnerNarrow]}>
+            {/* Section Title Header */}
+            <View style={styles.workspaceHeader}>
+              <Text style={[styles.workspaceTitle, { color: theme.text }]}>
+                {activeTabInfo.label}
+              </Text>
+              <Text style={[styles.workspaceSubtitle, { color: theme.textSecondary }]}>
+                {activeTabInfo.subtitle}
+              </Text>
+            </View>
+
+            {statusMsg &&
+              activeTab !== 'signs' &&
+              activeTab !== 'builtin-signs' &&
+              activeTab !== 'accounts' && (
+                <AdminBanner
+                  tone={statusMsg.tone}
+                  text={statusMsg.text}
+                  onDismiss={() => setStatusMsg(null)}
+                />
+              )}
+
+            {/* ------------------- RESOURCES TAB (DIRECTORY FIRST) ------------------- */}
+            {activeTab === 'resources' && (
+              <>
+                {resEditorOpen && (
+                  <AdminEditorSheet
+                    title={resId ? `Edit "${title || 'resource'}"` : 'Add resource link'}
+                    subtitle="Paste any YouTube, Vimeo, video, PDF, or web guide URL"
+                    badge={resId ? { label: 'Editing', tone: 'info' } : undefined}
+                    onClose={() => resetResourceForm(false)}>
+                    <AdminField
+                      label="Resource URL"
+                      required
+                      hint={
+                        isSafeHttpUrl(url.trim())
+                          ? `Detected: ${resourceType}`
+                          : 'https://…'
+                      }>
+                      <TextInput
+                        value={url}
+                        onChangeText={handleUrlChange}
+                        autoCapitalize="none"
+                        placeholder="https://youtube.com/watch?v=... or image / PDF / article URL"
+                        placeholderTextColor={theme.textSecondary}
+                        style={inputStyle}
+                      />
+                    </AdminField>
+
+                    <View style={isWide ? styles.twoCol : styles.stackGap}>
+                      <AdminField label="Title" required style={isWide ? styles.flexOne : undefined}>
+                        <TextInput
+                          value={title}
+                          onChangeText={setTitle}
+                          placeholder="FSL Fingerspelling Guide"
+                          placeholderTextColor={theme.textSecondary}
+                          style={inputStyle}
+                        />
+                      </AdminField>
+
+                      <AdminField label="Display mode" style={isWide ? { width: 250 } : undefined}>
+                        <AdminSegmentedFilter
+                          value={displayMode}
+                          onChange={setDisplayMode}
+                          options={[
+                            { id: 'embed', label: 'Embed', icon: 'browsers-outline' },
+                            { id: 'link', label: 'External', icon: 'open-outline' },
+                          ]}
+                        />
+                      </AdminField>
+                    </View>
+
+                    <AdminField label="Description">
+                      <TextInput
+                        value={description}
+                        onChangeText={setDescription}
+                        multiline
+                        placeholder="Short summary shown on the resource card"
+                        placeholderTextColor={theme.textSecondary}
+                        style={[inputStyle, { minHeight: 68 }]}
+                      />
+                    </AdminField>
+
+                    <AdminField label="Category">
+                      <View style={styles.chipWrap}>
+                        <Chip
+                          label="Uncategorized"
+                          active={categoryId === null}
+                          onPress={() => setCategoryId(null)}
+                        />
+                        {categories.map((c) => (
+                          <Chip
+                            key={c.id}
+                            label={c.name}
+                            active={categoryId === c.id}
+                            color={c.color || Palette.blue}
+                            onPress={() => setCategoryId(c.id)}
+                          />
+                        ))}
+                      </View>
+                    </AdminField>
+
+                    <View style={[styles.switchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                      <View style={styles.switchRow}>
+                        <Text style={[styles.switchLabel, { color: theme.text }]}>Featured</Text>
+                        <Switch
+                          value={isFeatured}
+                          onValueChange={setIsFeatured}
+                          trackColor={{ false: theme.border, true: Palette.warning }}
+                        />
+                      </View>
+                      <View style={[styles.switchRow, { borderTopWidth: 1, borderTopColor: theme.border }]}>
+                        <Text style={[styles.switchLabel, { color: theme.text }]}>
+                          Visible to learners
+                        </Text>
+                        <Switch
+                          value={isPublished}
+                          onValueChange={setIsPublished}
+                          trackColor={{ false: theme.border, true: Palette.primary }}
+                        />
+                      </View>
+                    </View>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setResShowAdvanced((v) => !v)}
+                      style={({ pressed }) => [
+                        styles.drawerToggle,
                         {
-                          borderColor: catIcon === ic ? catColor : theme.border,
-                          backgroundColor: catIcon === ic ? `${catColor}20` : theme.card,
+                          backgroundColor: theme.card,
+                          borderColor: theme.border,
+                          opacity: pressed ? 0.78 : 1,
                         },
                       ]}>
                       <Ionicons
-                        name={ic}
-                        size={20}
-                        color={catIcon === ic ? catColor : theme.textSecondary}
+                        name={resShowAdvanced ? 'chevron-up' : 'options-outline'}
+                        size={16}
+                        color={theme.tint}
                       />
+                      <Text style={[styles.drawerToggleText, { color: theme.text }]}>
+                        {resShowAdvanced
+                          ? 'Hide extra options'
+                          : 'More options (type, color, thumbnail, tags, order)'}
+                      </Text>
                     </Pressable>
-                  ))}
-                </View>
 
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Color</Text>
-                <View style={styles.swatchRow}>
-                  {SWATCHES.map((hex) => (
-                    <Pressable
-                      key={hex}
-                      onPress={() => setCatColor(hex)}
-                      style={[
-                        styles.swatch,
-                        {
-                          backgroundColor: hex,
-                          borderColor: catColor === hex ? theme.text : 'transparent',
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-
-                <View style={styles.switchRow}>
-                  <Text style={[styles.switchLabel, { color: theme.text }]}>
-                    Visible to learners
-                  </Text>
-                  <Switch
-                    value={catPublished}
-                    onValueChange={setCatPublished}
-                    trackColor={{ false: theme.border, true: Palette.primary }}
-                  />
-                </View>
-
-                <ChunkyButton
-                  title={busy ? 'Saving…' : catId ? 'Update category' : 'Create category'}
-                  variant="green"
-                  disabled={busy}
-                  onPress={submitCategory}
-                />
-              </Card>
-
-              <Card style={styles.listCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.heading, { color: theme.text }]}>
-                    Categories ({categories.length})
-                  </Text>
-                  <View style={styles.headerActions}>
-                    {missingStarterCategories > 0 && (
-                      <ChunkyButton
-                        title={`Restore defaults (${missingStarterCategories})`}
-                        variant="outline"
-                        compact
-                        disabled={busy}
-                        onPress={handleRestoreSeedCategories}
-                      />
-                    )}
-                    {filteredCategories.length > 0 && (
-                      <AdminBulkTrigger
-                        active={catSelectMode}
-                        onPress={() => {
-                          setCatSelectMode((m) => !m);
-                          setSelectedCatIds([]);
-                        }}
-                      />
-                    )}
-                  </View>
-                </View>
-
-                <View style={styles.chipWrap}>
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'visible', label: 'Visible' },
-                      { id: 'hidden', label: 'Hidden' },
-                    ] as const
-                  ).map((f) => (
-                    <Chip
-                      key={f.id}
-                      label={f.label}
-                      active={catFilter === f.id}
-                      color={Palette.primary}
-                      onPress={() => setCatFilter(f.id)}
-                    />
-                  ))}
-                </View>
-
-                <AdminBulkBar
-                  active={catSelectMode}
-                  selectedCount={selectedCatIds.length}
-                  totalCount={filteredCategories.length}
-                  busy={busy}
-                  enableLabel="Show"
-                  disableLabel="Hide"
-                  onSelectAll={() => setSelectedCatIds(filteredCategories.map((c) => c.id))}
-                  onClear={() => setSelectedCatIds([])}
-                  onBulkEnable={() => handleBulkCategories(true)}
-                  onBulkDisable={() => handleBulkCategories(false)}
-                />
-
-                {filteredCategories.length === 0 ? (
-                  <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                    No categories match this filter.
-                  </Text>
-                ) : (
-                  filteredCategories.map((c) => {
-                    const isVis = c.is_published !== false;
-                    const count = resourceCountByCat.get(c.id) ?? 0;
-                    const checked = selectedCatIds.includes(c.id);
-                    return (
-                      <View key={c.id} style={[styles.listRow, { borderTopColor: theme.border }]}>
-                        {catSelectMode && (
-                          <BulkCheckbox
-                            checked={checked}
-                            onPress={() => setSelectedCatIds((prev) => toggleIdInList(prev, c.id))}
-                            label={`Select ${c.name}`}
-                          />
-                        )}
-                        <View style={[styles.catDot, { backgroundColor: c.color || Palette.blue }]} />
-                        <Pressable
-                          disabled={!catSelectMode}
-                          onPress={() => setSelectedCatIds((prev) => toggleIdInList(prev, c.id))}
-                          style={{ flex: 1, gap: 2 }}>
-                          <View style={styles.titleBadgeRow}>
-                            <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
-                              {c.name}
-                            </Text>
-                            <StatusBadge
-                              label={isVis ? 'Visible' : 'Hidden'}
-                              tone={isVis ? 'success' : 'warning'}
-                            />
+                    {resShowAdvanced && (
+                      <View style={styles.stackGap}>
+                        <AdminField label="Resource type">
+                          <View style={styles.chipWrap}>
+                            {RESOURCE_TYPES.map((t) => (
+                              <Chip
+                                key={t}
+                                label={t}
+                                active={resourceType === t}
+                                color={Palette.primary}
+                                onPress={() => setResourceType(t)}
+                              />
+                            ))}
                           </View>
-                          <Text style={[styles.listSub, { color: theme.textSecondary }]}>
-                            /{c.slug} · {count} {count === 1 ? 'resource' : 'resources'}
-                          </Text>
-                        </Pressable>
-                        {!catSelectMode && (
-                          <>
-                            <Switch
-                              value={isVis}
-                              disabled={togglingKey === `cat:${c.id}`}
-                              onValueChange={(next) => handleToggleCategoryPublished(c, next)}
-                              trackColor={{ false: theme.border, true: Palette.primary }}
-                            />
-                            <IconButton
-                              icon="create-outline"
-                              label={`Edit ${c.name}`}
-                              tone="info"
-                              shape="rounded"
-                              size={38}
-                              onPress={() => loadCategoryIntoForm(c)}
-                            />
-                            <IconButton
-                              icon="trash-outline"
-                              label={`Delete ${c.name}`}
-                              tone="danger"
-                              shape="rounded"
-                              size={38}
-                              onPress={() =>
-                                confirmAction('Delete category?', c.name, async () => {
-                                  try {
-                                    await deleteCategory(c.id);
-                                    await refreshResources();
-                                    if (catId === c.id) resetCategoryForm();
-                                    setStatusMsg({ text: `Deleted "${c.name}".`, tone: 'ok' });
-                                  } catch (err) {
-                                    setStatusMsg({
-                                      text:
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Could not delete category.',
-                                      tone: 'err',
-                                    });
-                                  }
-                                })
-                              }
-                            />
-                          </>
-                        )}
-                      </View>
-                    );
-                  })
-                )}
-              </Card>
-            </>
-          )}
+                        </AdminField>
 
-          {/* ------------------- LESSONS & LESSON SIGNS TAB ------------------- */}
-          {activeTab === 'lessons' && (
-            <>
-              <Card style={styles.formCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.heading, { color: theme.text }]}>
-                    Lessons ({lessons.length})
-                  </Text>
-                  <View style={styles.headerActions}>
-                    {filteredLessons.length > 0 && (
-                      <AdminBulkTrigger
-                        active={lessonSelectMode}
-                        onPress={() => {
-                          setLessonSelectMode((m) => !m);
-                          setSelectedLessonIds([]);
-                        }}
-                      />
-                    )}
-                    <ChunkyButton
-                      title={lessonEditorOpen ? 'Close' : 'New lesson'}
-                      variant={lessonEditorOpen ? 'outline' : 'green'}
-                      compact
-                      icon={lessonEditorOpen ? 'close-outline' : 'add'}
-                      onPress={() => {
-                        if (lessonEditorOpen) setLessonEditorOpen(false);
-                        else openNewLessonEditor();
-                      }}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.chipWrap}>
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'visible', label: 'Visible' },
-                      { id: 'hidden', label: 'Hidden' },
-                    ] as const
-                  ).map((f) => (
-                    <Chip
-                      key={f.id}
-                      label={f.label}
-                      active={lessonFilter === f.id}
-                      color={Palette.primary}
-                      onPress={() => setLessonFilter(f.id)}
-                    />
-                  ))}
-                </View>
-
-                <AdminBulkBar
-                  active={lessonSelectMode}
-                  selectedCount={selectedLessonIds.length}
-                  totalCount={filteredLessons.length}
-                  busy={busy}
-                  enableLabel="Show"
-                  disableLabel="Hide"
-                  onSelectAll={() => setSelectedLessonIds(filteredLessons.map((l) => l.id))}
-                  onClear={() => setSelectedLessonIds([])}
-                  onBulkEnable={() => handleBulkLessons(true)}
-                  onBulkDisable={() => handleBulkLessons(false)}
-                />
-
-                {lessonEditorOpen && (
-                  <View
-                    style={[
-                      styles.itemEditor,
-                      { borderColor: theme.tint, backgroundColor: theme.muted },
-                    ]}>
-                    <Text style={[styles.listTitle, { color: theme.text }]}>
-                      {editLessonId ? 'Edit lesson' : 'Create lesson'}
-                    </Text>
-
-                    <Text style={[styles.label, { color: theme.textSecondary }]}>Title *</Text>
-                    <TextInput
-                      value={lessonTitle}
-                      onChangeText={setLessonTitle}
-                      placeholder="Mga Pagbati sa Paaralan"
-                      placeholderTextColor={theme.textSecondary}
-                      style={[inputStyle, { backgroundColor: theme.card }]}
-                    />
-
-                    <Text style={[styles.label, { color: theme.textSecondary }]}>Description</Text>
-                    <TextInput
-                      value={lessonDesc}
-                      onChangeText={setLessonDesc}
-                      placeholder="Short lesson summary"
-                      placeholderTextColor={theme.textSecondary}
-                      style={[inputStyle, { backgroundColor: theme.card }]}
-                    />
-
-                    <Text style={[styles.label, { color: theme.textSecondary }]}>Unit category</Text>
-                    <View style={styles.chipWrap}>
-                      {LESSON_CATEGORIES.map((catKey) => (
-                        <Chip
-                          key={catKey}
-                          label={CATEGORIES[catKey].title}
-                          active={lessonCat === catKey}
-                          color={getCategoryAccent(catKey, false).color}
-                          onPress={() => setLessonCat(catKey)}
-                        />
-                      ))}
-                    </View>
-
-                    <View style={styles.threeCol}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { color: theme.textSecondary }]}>XP reward</Text>
-                        <TextInput
-                          value={lessonXp}
-                          onChangeText={setLessonXp}
-                          keyboardType="numeric"
-                          style={[inputStyle, { backgroundColor: theme.card }]}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { color: theme.textSecondary }]}>Pass %</Text>
-                        <TextInput
-                          value={lessonPass}
-                          onChangeText={setLessonPass}
-                          keyboardType="numeric"
-                          style={[inputStyle, { backgroundColor: theme.card }]}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.label, { color: theme.textSecondary }]}>Order</Text>
-                        <TextInput
-                          value={lessonOrder}
-                          onChangeText={setLessonOrder}
-                          keyboardType="numeric"
-                          style={[inputStyle, { backgroundColor: theme.card }]}
-                        />
-                      </View>
-                    </View>
-
-                    <View style={styles.switchRow}>
-                      <Text style={[styles.switchLabel, { color: theme.text }]}>
-                        Visible to learners
-                      </Text>
-                      <Switch
-                        value={lessonPublished}
-                        onValueChange={setLessonPublished}
-                        trackColor={{ false: theme.border, true: Palette.primary }}
-                      />
-                    </View>
-
-                    <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-                      <ChunkyButton
-                        title="Cancel"
-                        variant="outline"
-                        compact
-                        onPress={() => setLessonEditorOpen(false)}
-                        style={{ flex: 1 }}
-                      />
-                      <ChunkyButton
-                        title={busy ? 'Saving…' : editLessonId ? 'Update lesson' : 'Create lesson'}
-                        variant="green"
-                        compact
-                        disabled={busy}
-                        onPress={submitLesson}
-                        style={{ flex: 1.3 }}
-                      />
-                    </View>
-                  </View>
-                )}
-
-                {filteredLessons.length === 0 ? (
-                  <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                    No lessons match this filter.
-                  </Text>
-                ) : (
-                  filteredLessons.map((l) => {
-                    const selected = activeLesson?.id === l.id;
-                    const activeItemCount = l.items.filter((it) => it.is_published !== false).length;
-                    const checked = selectedLessonIds.includes(l.id);
-                    return (
-                      <View
-                        key={l.id}
-                        style={[
-                          styles.lessonSelectRow,
-                          {
-                            borderColor: selected ? theme.tint : theme.border,
-                            backgroundColor: selected ? theme.greenSoft : theme.card,
-                          },
-                        ]}>
-                        {lessonSelectMode && (
-                          <BulkCheckbox
-                            checked={checked}
-                            onPress={() =>
-                              setSelectedLessonIds((prev) => toggleIdInList(prev, l.id))
-                            }
-                            label={`Select ${l.title}`}
-                          />
-                        )}
-                        <Pressable
-                          onPress={() => {
-                            if (lessonSelectMode) {
-                              setSelectedLessonIds((prev) => toggleIdInList(prev, l.id));
-                              return;
-                            }
-                            setSelectedLessonId(l.id);
-                            setItemEditorOpen(false);
-                            setEditingItemId(undefined);
-                            setSelectedItemIds([]);
-                            setItemSelectMode(false);
-                          }}
-                          style={{ flex: 1, gap: 2, paddingVertical: 4 }}>
-                          <View style={styles.titleBadgeRow}>
-                            <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
-                              {l.title}
-                            </Text>
-                            <StatusBadge
-                              label={l.is_published ? 'Visible' : 'Hidden'}
-                              tone={l.is_published ? 'success' : 'warning'}
-                            />
-                          </View>
-                          <Text style={[styles.listSub, { color: theme.textSecondary }]}>
-                            {CATEGORIES[l.category]?.title ?? l.category} · {activeItemCount}/
-                            {l.items.length} signs · +{l.xp_reward} XP
-                          </Text>
-                        </Pressable>
-                        {!lessonSelectMode && (
-                          <>
-                            <Switch
-                              value={l.is_published}
-                              disabled={togglingKey === `lesson:${l.id}`}
-                              onValueChange={(next) => handleToggleLessonPublished(l, next)}
-                              trackColor={{ false: theme.border, true: Palette.primary }}
-                            />
-                            <IconButton
-                              icon="create-outline"
-                              label={`Edit ${l.title}`}
-                              tone="info"
-                              shape="rounded"
-                              size={38}
-                              onPress={() => openEditLessonEditor(l)}
-                            />
-                            <IconButton
-                              icon="trash-outline"
-                              label={`Delete ${l.title}`}
-                              tone="danger"
-                              shape="rounded"
-                              size={38}
-                              onPress={() =>
-                                confirmAction(
-                                  'Delete lesson?',
-                                  `Remove "${l.title}" and all its lesson signs?`,
-                                  async () => {
-                                    try {
-                                      await deleteLesson(l.id);
-                                      await refreshAll();
-                                      setStatusMsg({ text: `Deleted "${l.title}".`, tone: 'ok' });
-                                    } catch (err) {
-                                      setStatusMsg({
-                                        text:
-                                          err instanceof Error
-                                            ? err.message
-                                            : 'Could not delete lesson.',
-                                        tone: 'err',
-                                      });
-                                    }
+                        <AdminField label="Accent color">
+                          <View style={styles.swatchRow}>
+                            {SWATCHES.map((hex) => (
+                              <Pressable
+                                key={hex}
+                                accessibilityLabel={`Color ${hex}`}
+                                onPress={() => setAccentColor(hex)}
+                                style={[
+                                  styles.swatch,
+                                  {
+                                    backgroundColor: hex,
+                                    borderColor: accentColor === hex ? theme.text : 'transparent',
                                   },
-                                )
-                              }
+                                ]}
+                              />
+                            ))}
+                          </View>
+                        </AdminField>
+
+                        <AdminField label="Thumbnail URL" hint="Auto-filled for YouTube">
+                          <TextInput
+                            value={thumbnailUrl}
+                            onChangeText={setThumbnailUrl}
+                            autoCapitalize="none"
+                            placeholder="https://..."
+                            placeholderTextColor={theme.textSecondary}
+                            style={inputStyle}
+                          />
+                        </AdminField>
+
+                        <View style={styles.twoCol}>
+                          <AdminField label="Tags" hint="Comma separated" style={{ flex: 2 }}>
+                            <TextInput
+                              value={tagsText}
+                              onChangeText={setTagsText}
+                              placeholder="beginner, alphabet, video"
+                              placeholderTextColor={theme.textSecondary}
+                              style={inputStyle}
                             />
-                          </>
+                          </AdminField>
+                          <AdminField label="Order" style={{ flex: 1 }}>
+                            <TextInput
+                              value={orderIndex}
+                              onChangeText={setOrderIndex}
+                              keyboardType="numeric"
+                              style={[inputStyle, styles.tabularInput]}
+                            />
+                          </AdminField>
+                        </View>
+                      </View>
+                    )}
+
+                    {isSafeHttpUrl(url.trim()) && (
+                      <View style={{ gap: Spacing.sm, alignItems: 'flex-start' }}>
+                        <ChunkyButton
+                          title={showPreview ? 'Hide preview' : 'Preview embed'}
+                          variant="outline"
+                          compact
+                          icon={showPreview ? 'eye-off-outline' : 'eye-outline'}
+                          onPress={() => setShowPreview((p) => !p)}
+                        />
+                        {showPreview && (
+                          <ResourceEmbed
+                            url={url.trim()}
+                            resourceType={resourceType}
+                            displayMode={displayMode}
+                            title={title || 'Preview'}
+                            height={220}
+                          />
                         )}
                       </View>
-                    );
-                  })
-                )}
-              </Card>
+                    )}
 
-              {activeLesson && (
-                <Card style={styles.formCard}>
+                    <AdminActionFooter
+                      onCancel={() => resetResourceForm(false)}
+                      saveLabel={busy ? 'Saving…' : resId ? 'Update resource' : 'Save resource'}
+                      onSave={submitResource}
+                      disabled={busy}
+                    />
+                  </AdminEditorSheet>
+                )}
+
+                <AdminStatStrip
+                  items={[
+                    { label: 'Total links', value: resStats.total, tone: 'neutral' },
+                    { label: 'Visible', value: resStats.visible, tone: 'success' },
+                    { label: 'Hidden', value: resStats.hidden, tone: 'warning' },
+                    { label: 'Featured', value: resStats.featured, tone: 'info' },
+                  ]}
+                />
+
+                <Card style={styles.listCard}>
                   <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.heading, { color: theme.text }]} numberOfLines={1}>
-                        Signs in {activeLesson.title}
-                      </Text>
-                      <Text style={[styles.listSub, { color: theme.textSecondary }]}>
-                        Edit media links, toggle sign visibility, or add signs to this lesson.
-                      </Text>
-                    </View>
+                    <Text style={[styles.heading, { color: theme.text }]}>
+                      All resources ({resources.length})
+                    </Text>
                     <View style={styles.headerActions}>
-                      {activeLesson.items.length > 0 && (
+                      {missingStarterResources > 0 && (
+                        <ChunkyButton
+                          title={`Restore starter (${missingStarterResources})`}
+                          variant="outline"
+                          compact
+                          disabled={busy}
+                          onPress={handleRestoreStarterResources}
+                        />
+                      )}
+                      {filteredResources.length > 0 && (
                         <AdminBulkTrigger
-                          active={itemSelectMode}
+                          active={resSelectMode}
                           onPress={() => {
-                            setItemSelectMode((m) => !m);
-                            setSelectedItemIds([]);
+                            setResSelectMode((m) => !m);
+                            setSelectedResIds([]);
                           }}
                         />
                       )}
                       <ChunkyButton
-                        title={itemEditorOpen && !editingItemId ? 'Close' : 'Add sign'}
-                        variant={itemEditorOpen && !editingItemId ? 'outline' : 'green'}
+                        title={resEditorOpen && !resId ? 'Close' : 'Add resource'}
+                        variant={resEditorOpen && !resId ? 'outline' : 'green'}
                         compact
-                        icon={itemEditorOpen && !editingItemId ? 'close-outline' : 'add'}
+                        icon={resEditorOpen && !resId ? 'close-outline' : 'add'}
                         onPress={() => {
-                          if (itemEditorOpen && !editingItemId) {
-                            setItemEditorOpen(false);
+                          if (resEditorOpen && !resId) {
+                            resetResourceForm(false);
                           } else {
-                            startNewItem();
+                            openNewResourceEditor();
                           }
                         }}
                       />
                     </View>
                   </View>
 
+                  <View style={isWide ? styles.toolbarRowWide : styles.stackGap}>
+                    <View style={isWide ? styles.flexOne : undefined}>
+                      <AdminSearchBar
+                        value={resSearch}
+                        onChangeText={setResSearch}
+                        placeholder="Search resources by title, URL, category, or tag…"
+                        resultCountLabel={`${filteredResources.length}/${resources.length}`}
+                      />
+                    </View>
+                    <AdminSegmentedFilter
+                      value={resFilter}
+                      onChange={setResFilter}
+                      style={isWide ? { minWidth: 280 } : undefined}
+                      options={[
+                        { id: 'all', label: 'All', count: resStats.total },
+                        { id: 'visible', label: 'Visible', count: resStats.visible },
+                        { id: 'hidden', label: 'Hidden', count: resStats.hidden },
+                      ]}
+                    />
+                  </View>
+
                   <AdminBulkBar
-                    active={itemSelectMode}
-                    selectedCount={selectedItemIds.length}
-                    totalCount={activeLesson.items.length}
+                    active={resSelectMode}
+                    selectedCount={selectedResIds.length}
+                    totalCount={filteredResources.length}
                     busy={busy}
                     enableLabel="Show"
                     disableLabel="Hide"
-                    onSelectAll={() => setSelectedItemIds(activeLesson.items.map((it) => it.id))}
-                    onClear={() => setSelectedItemIds([])}
-                    onBulkEnable={() => handleBulkItems(true)}
-                    onBulkDisable={() => handleBulkItems(false)}
+                    onSelectAll={() => setSelectedResIds(filteredResources.map((r) => r.id))}
+                    onClear={() => setSelectedResIds([])}
+                    onBulkEnable={() => handleBulkResources(true)}
+                    onBulkDisable={() => handleBulkResources(false)}
                   />
 
-                  {itemEditorOpen && (
-                    <View
-                      style={[
-                        styles.itemEditor,
-                        { borderColor: theme.tint, backgroundColor: theme.muted },
-                      ]}>
-                      <Text style={[styles.listTitle, { color: theme.text }]}>
-                        {editingItemId ? `Edit sign: ${itemMeaning}` : 'Add sign to lesson'}
-                      </Text>
-
-                      <Text style={[styles.label, { color: theme.textSecondary }]}>Meaning *</Text>
-                      <TextInput
-                        value={itemMeaning}
-                        onChangeText={setItemMeaning}
-                        placeholder="Kumusta / Hello"
-                        placeholderTextColor={theme.textSecondary}
-                        style={[inputStyle, { backgroundColor: theme.card }]}
-                      />
-
-                      <Text style={[styles.label, { color: theme.textSecondary }]}>
-                        Sign label * (e.g. A, 1, hello, thank-you)
-                      </Text>
-                      <TextInput
-                        value={itemSignLabel}
-                        onChangeText={setItemSignLabel}
-                        autoCapitalize="none"
-                        placeholder="hello"
-                        placeholderTextColor={theme.textSecondary}
-                        style={[inputStyle, { backgroundColor: theme.card }]}
-                      />
-
-                      <Text style={[styles.label, { color: theme.textSecondary }]}>
-                        Demo media URL (YouTube, GIF, video, or image)
-                      </Text>
-                      <TextInput
-                        value={itemMedia}
-                        onChangeText={setItemMedia}
-                        autoCapitalize="none"
-                        placeholder="https://youtube.com/watch?v=..."
-                        placeholderTextColor={theme.textSecondary}
-                        style={[inputStyle, { backgroundColor: theme.card }]}
-                      />
-
-                      <Text style={[styles.label, { color: theme.textSecondary }]}>Instructions</Text>
-                      <TextInput
-                        value={itemInstr}
-                        onChangeText={setItemInstr}
-                        multiline
-                        style={[inputStyle, { minHeight: 68, backgroundColor: theme.card }]}
-                      />
-
-                      <View style={styles.switchRow}>
-                        <Text style={[styles.switchLabel, { color: theme.text }]}>
-                          Recognizable by camera model
-                        </Text>
-                        <Switch
-                          value={itemRecog}
-                          onValueChange={setItemRecog}
-                          trackColor={{ false: theme.border, true: Palette.primary }}
-                        />
-                      </View>
-                      <View style={styles.switchRow}>
-                        <Text style={[styles.switchLabel, { color: theme.text }]}>
-                          Visible to learners
-                        </Text>
-                        <Switch
-                          value={itemPublished}
-                          onValueChange={setItemPublished}
-                          trackColor={{ false: theme.border, true: Palette.primary }}
-                        />
-                      </View>
-
-                      <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-                        <ChunkyButton
-                          title="Cancel"
-                          variant="outline"
-                          compact
-                          onPress={() => {
-                            setItemEditorOpen(false);
-                            setEditingItemId(undefined);
-                          }}
-                          style={{ flex: 1 }}
-                        />
-                        <ChunkyButton
-                          title={busy ? 'Saving…' : 'Save sign'}
-                          variant="green"
-                          compact
-                          disabled={busy}
-                          onPress={submitItem}
-                          style={{ flex: 1 }}
-                        />
-                      </View>
-                    </View>
-                  )}
-
-                  {activeLesson.items.length === 0 ? (
+                  {filteredResources.length === 0 ? (
                     <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                      No signs in this lesson yet. Tap &ldquo;+ Add sign&rdquo; above.
+                      {resources.length === 0
+                        ? 'No resources yet. Tap "+ Add resource" or restore starter FSL links.'
+                        : 'No resources match this search or visibility filter.'}
                     </Text>
                   ) : (
-                    activeLesson.items.map((it) => {
-                      const isVis = it.is_published !== false;
-                      const checked = selectedItemIds.includes(it.id);
+                    filteredResources.map((r) => {
+                      const cat = r.category_id ? catMap[r.category_id] : null;
+                      const checked = selectedResIds.includes(r.id);
+                      const tint = r.accent_color || Palette.primary;
                       return (
-                        <View key={it.id} style={[styles.listRow, { borderTopColor: theme.border }]}>
-                          {itemSelectMode && (
-                            <BulkCheckbox
-                              checked={checked}
-                              onPress={() => setSelectedItemIds((prev) => toggleIdInList(prev, it.id))}
-                              label={`Select ${it.meaning}`}
-                            />
-                          )}
-                          <Pressable
-                            disabled={!itemSelectMode}
-                            onPress={() => setSelectedItemIds((prev) => toggleIdInList(prev, it.id))}
-                            style={{ flex: 1, gap: 2 }}>
-                            <View style={styles.titleBadgeRow}>
-                              <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
-                                {it.meaning} ({it.sign_label})
-                              </Text>
-                              <StatusBadge
-                                label={isVis ? 'Visible' : 'Hidden'}
-                                tone={isVis ? 'success' : 'warning'}
+                        <View key={r.id} style={[styles.itemRowWrap, { borderTopColor: theme.border }]}>
+                          <View style={styles.rowTop}>
+                            {resSelectMode && (
+                              <BulkCheckbox
+                                checked={checked}
+                                onPress={() =>
+                                  setSelectedResIds((prev) => toggleIdInList(prev, r.id))
+                                }
+                                label={`Select ${r.title}`}
+                              />
+                            )}
+                            <View style={[styles.leadingIconBox, { backgroundColor: `${tint}1A` }]}>
+                              <Ionicons
+                                name={getResourceIcon(r.resource_type)}
+                                size={18}
+                                color={tint}
                               />
                             </View>
-                            <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
-                              {it.media_url ? `Media: ${it.media_url}` : 'Default demo preview'}
-                            </Text>
-                          </Pressable>
-                          {!itemSelectMode && (
-                            <>
-                              <Switch
-                                value={isVis}
-                                disabled={togglingKey === `item:${it.id}`}
-                                onValueChange={(next) => handleToggleItemPublished(it, next)}
-                                trackColor={{ false: theme.border, true: Palette.primary }}
-                              />
-                              <IconButton
-                                icon="create-outline"
-                                label={`Edit ${it.meaning}`}
-                                tone="info"
-                                shape="rounded"
-                                size={38}
-                                onPress={() => startEditItem(it)}
-                              />
-                              <IconButton
-                                icon="trash-outline"
-                                label={`Delete ${it.meaning}`}
-                                tone="danger"
-                                shape="rounded"
-                                size={38}
-                                onPress={() =>
-                                  confirmAction(
-                                    'Delete sign?',
-                                    `Remove "${it.meaning}" from ${activeLesson.title}?`,
-                                    async () => {
+                            <Pressable
+                              disabled={!resSelectMode}
+                              onPress={() =>
+                                setSelectedResIds((prev) => toggleIdInList(prev, r.id))
+                              }
+                              style={styles.flexOne}>
+                              <View style={styles.titleBadgeRow}>
+                                <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
+                                  {r.title}
+                                </Text>
+                                <StatusBadge
+                                  label={r.is_published ? 'Visible' : 'Hidden'}
+                                  tone={r.is_published ? 'success' : 'warning'}
+                                />
+                                {r.is_featured && <StatusBadge label="Featured" tone="info" />}
+                              </View>
+                              {!isCompactRow && (
+                                <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                                  {r.display_mode} · {r.resource_type}
+                                  {cat ? ` · ${cat.name}` : ''}
+                                </Text>
+                              )}
+                            </Pressable>
+
+                            {!resSelectMode && !isCompactRow && (
+                              <View style={styles.rowControls}>
+                                <Switch
+                                  value={r.is_published}
+                                  disabled={togglingKey === `res:${r.id}`}
+                                  onValueChange={(next) => handleToggleResourcePublished(r, next)}
+                                  trackColor={{ false: theme.border, true: Palette.primary }}
+                                />
+                                <IconButton
+                                  icon={r.is_featured ? 'star' : 'star-outline'}
+                                  label={r.is_featured ? 'Unfeature resource' : 'Feature resource'}
+                                  tone={r.is_featured ? 'warning' : 'neutral'}
+                                  shape="rounded"
+                                  size={38}
+                                  disabled={togglingKey === `feat:${r.id}`}
+                                  onPress={() => handleToggleResourceFeatured(r)}
+                                />
+                                <IconButton
+                                  icon="create-outline"
+                                  label={`Edit ${r.title}`}
+                                  tone="info"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() => loadResourceIntoForm(r)}
+                                />
+                                <IconButton
+                                  icon="trash-outline"
+                                  label={`Delete ${r.title}`}
+                                  tone="danger"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() =>
+                                    confirmAction('Delete resource?', r.title, async () => {
                                       try {
-                                        await deleteLessonItem(it.id);
-                                        await refreshAll();
-                                        if (editingItemId === it.id) {
-                                          setItemEditorOpen(false);
-                                          setEditingItemId(undefined);
-                                        }
-                                        setStatusMsg({ text: `Deleted "${it.meaning}".`, tone: 'ok' });
+                                        await deleteResource(r.id);
+                                        await refreshResources();
+                                        if (resId === r.id) resetResourceForm(false);
+                                        setStatusMsg({ text: `Deleted "${r.title}".`, tone: 'ok' });
                                       } catch (err) {
                                         setStatusMsg({
                                           text:
                                             err instanceof Error
                                               ? err.message
-                                              : 'Could not delete lesson sign.',
+                                              : 'Could not delete resource.',
                                           tone: 'err',
                                         });
                                       }
-                                    },
-                                  )
-                                }
+                                    })
+                                  }
+                                />
+                              </View>
+                            )}
+
+                            {!resSelectMode && isCompactRow && (
+                              <Switch
+                                value={r.is_published}
+                                disabled={togglingKey === `res:${r.id}`}
+                                onValueChange={(next) => handleToggleResourcePublished(r, next)}
+                                trackColor={{ false: theme.border, true: Palette.primary }}
                               />
-                            </>
+                            )}
+                          </View>
+
+                          {!resSelectMode && isCompactRow && (
+                            <View style={styles.rowBottomMobile}>
+                              <Text
+                                style={[styles.listSub, styles.flexOne, { color: theme.textSecondary }]}
+                                numberOfLines={1}>
+                                {r.display_mode} · {r.resource_type}
+                                {cat ? ` · ${cat.name}` : ''}
+                              </Text>
+                              <View style={styles.rowControls}>
+                                <IconButton
+                                  icon={r.is_featured ? 'star' : 'star-outline'}
+                                  label={r.is_featured ? 'Unfeature resource' : 'Feature resource'}
+                                  tone={r.is_featured ? 'warning' : 'neutral'}
+                                  shape="rounded"
+                                  size={38}
+                                  disabled={togglingKey === `feat:${r.id}`}
+                                  onPress={() => handleToggleResourceFeatured(r)}
+                                />
+                                <IconButton
+                                  icon="create-outline"
+                                  label={`Edit ${r.title}`}
+                                  tone="info"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() => loadResourceIntoForm(r)}
+                                />
+                                <IconButton
+                                  icon="trash-outline"
+                                  label={`Delete ${r.title}`}
+                                  tone="danger"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() =>
+                                    confirmAction('Delete resource?', r.title, async () => {
+                                      try {
+                                        await deleteResource(r.id);
+                                        await refreshResources();
+                                        if (resId === r.id) resetResourceForm(false);
+                                        setStatusMsg({ text: `Deleted "${r.title}".`, tone: 'ok' });
+                                      } catch (err) {
+                                        setStatusMsg({
+                                          text:
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Could not delete resource.',
+                                          tone: 'err',
+                                        });
+                                      }
+                                    })
+                                  }
+                                />
+                              </View>
+                            </View>
                           )}
                         </View>
                       );
                     })
                   )}
                 </Card>
-              )}
-            </>
-          )}
+              </>
+            )}
 
-          {/* ------------------- BUILT-IN SIGNS TAB ------------------- */}
-          {activeTab === 'builtin-signs' && <AdminBuiltInSigns />}
+            {/* ------------------- CATEGORIES TAB (DIRECTORY FIRST) ------------------- */}
+            {activeTab === 'categories' && (
+              <>
+                {catEditorOpen && (
+                  <AdminEditorSheet
+                    title={catId ? `Edit "${catName || 'category'}"` : 'New category'}
+                    subtitle="Organize Resources library cards with custom icon and accent color"
+                    badge={catId ? { label: 'Editing', tone: 'info' } : undefined}
+                    leading={
+                      <View style={[styles.leadingIconBox, { backgroundColor: `${catColor}20` }]}>
+                        <Ionicons
+                          name={getSafeCategoryIcon(catIcon)}
+                          size={19}
+                          color={catColor}
+                        />
+                      </View>
+                    }
+                    onClose={() => resetCategoryForm(false)}>
+                    <View style={isWide ? styles.twoCol : styles.stackGap}>
+                      <AdminField label="Name" required style={isWide ? styles.flexOne : undefined}>
+                        <TextInput
+                          value={catName}
+                          onChangeText={setCatName}
+                          placeholder="FSL Video Tutorials"
+                          placeholderTextColor={theme.textSecondary}
+                          style={inputStyle}
+                        />
+                      </AdminField>
 
-          {/* ------------------- TRAIN SIGNS TAB ------------------- */}
-          {activeTab === 'signs' && <AdminSignTrainer />}
+                      <AdminField
+                        label="Slug"
+                        hint="Optional auto-slug"
+                        style={isWide ? styles.flexOne : undefined}>
+                        <TextInput
+                          value={catSlug}
+                          onChangeText={setCatSlug}
+                          autoCapitalize="none"
+                          placeholder="fsl-video-tutorials"
+                          placeholderTextColor={theme.textSecondary}
+                          style={inputStyle}
+                        />
+                      </AdminField>
+                    </View>
 
-          {/* ------------------- ACCOUNTS TAB (APP MANAGER ONLY) ------------------- */}
-          {activeTab === 'accounts' && <AdminAccountManager />}
-        </Centered>
-      </ScrollView>
+                    <AdminField label="Description">
+                      <TextInput
+                        value={catDesc}
+                        onChangeText={setCatDesc}
+                        placeholder="Short category subtitle"
+                        placeholderTextColor={theme.textSecondary}
+                        style={inputStyle}
+                      />
+                    </AdminField>
+
+                    <View style={isWide ? styles.twoCol : styles.stackGap}>
+                      <AdminField label="Icon" style={isWide ? styles.flexOne : undefined}>
+                        <View style={styles.chipWrap}>
+                          {ICONS.map((ic) => (
+                            <Pressable
+                              key={ic}
+                              accessibilityLabel={`Select icon ${ic}`}
+                              onPress={() => setCatIcon(ic)}
+                              style={[
+                                styles.iconPick,
+                                {
+                                  borderColor: catIcon === ic ? catColor : theme.border,
+                                  backgroundColor: catIcon === ic ? `${catColor}20` : theme.card,
+                                },
+                              ]}>
+                              <Ionicons
+                                name={ic}
+                                size={19}
+                                color={catIcon === ic ? catColor : theme.textSecondary}
+                              />
+                            </Pressable>
+                          ))}
+                        </View>
+                      </AdminField>
+
+                      <AdminField label="Color" style={isWide ? styles.flexOne : undefined}>
+                        <View style={styles.swatchRow}>
+                          {SWATCHES.map((hex) => (
+                            <Pressable
+                              key={hex}
+                              accessibilityLabel={`Select color ${hex}`}
+                              onPress={() => setCatColor(hex)}
+                              style={[
+                                styles.swatch,
+                                {
+                                  backgroundColor: hex,
+                                  borderColor: catColor === hex ? theme.text : 'transparent',
+                                },
+                              ]}
+                            />
+                          ))}
+                        </View>
+                      </AdminField>
+                    </View>
+
+                    <View style={[styles.switchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                      <View style={styles.switchRow}>
+                        <Text style={[styles.switchLabel, { color: theme.text }]}>
+                          Visible to learners
+                        </Text>
+                        <Switch
+                          value={catPublished}
+                          onValueChange={setCatPublished}
+                          trackColor={{ false: theme.border, true: Palette.primary }}
+                        />
+                      </View>
+                    </View>
+
+                    <AdminActionFooter
+                      onCancel={() => resetCategoryForm(false)}
+                      saveLabel={busy ? 'Saving…' : catId ? 'Update category' : 'Create category'}
+                      onSave={submitCategory}
+                      disabled={busy}
+                    />
+                  </AdminEditorSheet>
+                )}
+
+                <AdminStatStrip
+                  items={[
+                    { label: 'Total categories', value: catStats.total, tone: 'neutral' },
+                    { label: 'Visible', value: catStats.visible, tone: 'success' },
+                    { label: 'Hidden', value: catStats.hidden, tone: 'warning' },
+                    { label: 'Mapped links', value: catStats.linkedResources, tone: 'info' },
+                  ]}
+                />
+
+                <Card style={styles.listCard}>
+                  <View style={styles.rowBetween}>
+                    <Text style={[styles.heading, { color: theme.text }]}>
+                      Categories ({categories.length})
+                    </Text>
+                    <View style={styles.headerActions}>
+                      {missingStarterCategories > 0 && (
+                        <ChunkyButton
+                          title={`Restore defaults (${missingStarterCategories})`}
+                          variant="outline"
+                          compact
+                          disabled={busy}
+                          onPress={handleRestoreSeedCategories}
+                        />
+                      )}
+                      {filteredCategories.length > 0 && (
+                        <AdminBulkTrigger
+                          active={catSelectMode}
+                          onPress={() => {
+                            setCatSelectMode((m) => !m);
+                            setSelectedCatIds([]);
+                          }}
+                        />
+                      )}
+                      <ChunkyButton
+                        title={catEditorOpen && !catId ? 'Close' : 'New category'}
+                        variant={catEditorOpen && !catId ? 'outline' : 'green'}
+                        compact
+                        icon={catEditorOpen && !catId ? 'close-outline' : 'add'}
+                        onPress={() => {
+                          if (catEditorOpen && !catId) {
+                            resetCategoryForm(false);
+                          } else {
+                            openNewCategoryEditor();
+                          }
+                        }}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={isWide ? styles.toolbarRowWide : styles.stackGap}>
+                    <View style={isWide ? styles.flexOne : undefined}>
+                      <AdminSearchBar
+                        value={catSearch}
+                        onChangeText={setCatSearch}
+                        placeholder="Search categories by name or slug…"
+                        resultCountLabel={`${filteredCategories.length}/${categories.length}`}
+                      />
+                    </View>
+                    <AdminSegmentedFilter
+                      value={catFilter}
+                      onChange={setCatFilter}
+                      style={isWide ? { minWidth: 280 } : undefined}
+                      options={[
+                        { id: 'all', label: 'All', count: catStats.total },
+                        { id: 'visible', label: 'Visible', count: catStats.visible },
+                        { id: 'hidden', label: 'Hidden', count: catStats.hidden },
+                      ]}
+                    />
+                  </View>
+
+                  <AdminBulkBar
+                    active={catSelectMode}
+                    selectedCount={selectedCatIds.length}
+                    totalCount={filteredCategories.length}
+                    busy={busy}
+                    enableLabel="Show"
+                    disableLabel="Hide"
+                    onSelectAll={() => setSelectedCatIds(filteredCategories.map((c) => c.id))}
+                    onClear={() => setSelectedCatIds([])}
+                    onBulkEnable={() => handleBulkCategories(true)}
+                    onBulkDisable={() => handleBulkCategories(false)}
+                  />
+
+                  {filteredCategories.length === 0 ? (
+                    <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                      No categories match this search or filter.
+                    </Text>
+                  ) : (
+                    filteredCategories.map((c) => {
+                      const isVis = c.is_published !== false;
+                      const count = resourceCountByCat.get(c.id) ?? 0;
+                      const checked = selectedCatIds.includes(c.id);
+                      const tint = c.color || Palette.blue;
+                      return (
+                        <View key={c.id} style={[styles.itemRowWrap, { borderTopColor: theme.border }]}>
+                          <View style={styles.rowTop}>
+                            {catSelectMode && (
+                              <BulkCheckbox
+                                checked={checked}
+                                onPress={() =>
+                                  setSelectedCatIds((prev) => toggleIdInList(prev, c.id))
+                                }
+                                label={`Select ${c.name}`}
+                              />
+                            )}
+                            <View style={[styles.leadingIconBox, { backgroundColor: `${tint}1F` }]}>
+                              <Ionicons
+                                name={getSafeCategoryIcon(c.icon)}
+                                size={18}
+                                color={tint}
+                              />
+                            </View>
+                            <Pressable
+                              disabled={!catSelectMode}
+                              onPress={() =>
+                                setSelectedCatIds((prev) => toggleIdInList(prev, c.id))
+                              }
+                              style={styles.flexOne}>
+                              <View style={styles.titleBadgeRow}>
+                                <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
+                                  {c.name}
+                                </Text>
+                                <StatusBadge
+                                  label={isVis ? 'Visible' : 'Hidden'}
+                                  tone={isVis ? 'success' : 'warning'}
+                                />
+                              </View>
+                              {!isCompactRow && (
+                                <Text style={[styles.listSub, { color: theme.textSecondary }]}>
+                                  /{c.slug} · {count} {count === 1 ? 'resource' : 'resources'}
+                                </Text>
+                              )}
+                            </Pressable>
+
+                            {!catSelectMode && !isCompactRow && (
+                              <View style={styles.rowControls}>
+                                <Switch
+                                  value={isVis}
+                                  disabled={togglingKey === `cat:${c.id}`}
+                                  onValueChange={(next) => handleToggleCategoryPublished(c, next)}
+                                  trackColor={{ false: theme.border, true: Palette.primary }}
+                                />
+                                <IconButton
+                                  icon="create-outline"
+                                  label={`Edit ${c.name}`}
+                                  tone="info"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() => loadCategoryIntoForm(c)}
+                                />
+                                <IconButton
+                                  icon="trash-outline"
+                                  label={`Delete ${c.name}`}
+                                  tone="danger"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() =>
+                                    confirmAction('Delete category?', c.name, async () => {
+                                      try {
+                                        await deleteCategory(c.id);
+                                        await refreshResources();
+                                        if (catId === c.id) resetCategoryForm(false);
+                                        setStatusMsg({ text: `Deleted "${c.name}".`, tone: 'ok' });
+                                      } catch (err) {
+                                        setStatusMsg({
+                                          text:
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Could not delete category.',
+                                          tone: 'err',
+                                        });
+                                      }
+                                    })
+                                  }
+                                />
+                              </View>
+                            )}
+
+                            {!catSelectMode && isCompactRow && (
+                              <Switch
+                                value={isVis}
+                                disabled={togglingKey === `cat:${c.id}`}
+                                onValueChange={(next) => handleToggleCategoryPublished(c, next)}
+                                trackColor={{ false: theme.border, true: Palette.primary }}
+                              />
+                            )}
+                          </View>
+
+                          {!catSelectMode && isCompactRow && (
+                            <View style={styles.rowBottomMobile}>
+                              <Text
+                                style={[styles.listSub, styles.flexOne, { color: theme.textSecondary }]}
+                                numberOfLines={1}>
+                                /{c.slug} · {count} {count === 1 ? 'resource' : 'resources'}
+                              </Text>
+                              <View style={styles.rowControls}>
+                                <IconButton
+                                  icon="create-outline"
+                                  label={`Edit ${c.name}`}
+                                  tone="info"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() => loadCategoryIntoForm(c)}
+                                />
+                                <IconButton
+                                  icon="trash-outline"
+                                  label={`Delete ${c.name}`}
+                                  tone="danger"
+                                  shape="rounded"
+                                  size={38}
+                                  onPress={() =>
+                                    confirmAction('Delete category?', c.name, async () => {
+                                      try {
+                                        await deleteCategory(c.id);
+                                        await refreshResources();
+                                        if (catId === c.id) resetCategoryForm(false);
+                                        setStatusMsg({ text: `Deleted "${c.name}".`, tone: 'ok' });
+                                      } catch (err) {
+                                        setStatusMsg({
+                                          text:
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Could not delete category.',
+                                          tone: 'err',
+                                        });
+                                      }
+                                    })
+                                  }
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })
+                  )}
+                </Card>
+              </>
+            )}
+
+            {/* ------------------- LESSONS & LESSON SIGNS TAB ------------------- */}
+            {activeTab === 'lessons' && (
+              <>
+                <AdminStatStrip
+                  items={[
+                    { label: 'Lessons', value: lessonStats.total, tone: 'neutral' },
+                    { label: 'Visible', value: lessonStats.visible, tone: 'success' },
+                    { label: 'Hidden', value: lessonStats.hidden, tone: 'warning' },
+                    { label: 'Total signs', value: lessonStats.totalSigns, tone: 'info' },
+                  ]}
+                />
+
+                <View style={isWide ? styles.splitWrap : styles.stackGap}>
+                  <Card style={[styles.listCard, isWide && styles.splitPaneLeft]}>
+                    <View style={styles.rowBetween}>
+                      <Text style={[styles.heading, { color: theme.text }]}>
+                        Lessons ({lessons.length})
+                      </Text>
+                      <View style={styles.headerActions}>
+                        {filteredLessons.length > 0 && (
+                          <AdminBulkTrigger
+                            active={lessonSelectMode}
+                            onPress={() => {
+                              setLessonSelectMode((m) => !m);
+                              setSelectedLessonIds([]);
+                            }}
+                          />
+                        )}
+                        <ChunkyButton
+                          title={lessonEditorOpen ? 'Close' : 'New lesson'}
+                          variant={lessonEditorOpen ? 'outline' : 'green'}
+                          compact
+                          icon={lessonEditorOpen ? 'close-outline' : 'add'}
+                          onPress={() => {
+                            if (lessonEditorOpen) setLessonEditorOpen(false);
+                            else openNewLessonEditor();
+                          }}
+                        />
+                      </View>
+                    </View>
+
+                    <AdminSearchBar
+                      value={lessonSearch}
+                      onChangeText={setLessonSearch}
+                      placeholder="Search lessons or unit…"
+                      resultCountLabel={`${filteredLessons.length}/${lessons.length}`}
+                    />
+
+                    <AdminSegmentedFilter
+                      value={lessonFilter}
+                      onChange={setLessonFilter}
+                      options={[
+                        { id: 'all', label: 'All', count: lessonStats.total },
+                        { id: 'visible', label: 'Visible', count: lessonStats.visible },
+                        { id: 'hidden', label: 'Hidden', count: lessonStats.hidden },
+                      ]}
+                    />
+
+                    <AdminBulkBar
+                      active={lessonSelectMode}
+                      selectedCount={selectedLessonIds.length}
+                      totalCount={filteredLessons.length}
+                      busy={busy}
+                      enableLabel="Show"
+                      disableLabel="Hide"
+                      onSelectAll={() => setSelectedLessonIds(filteredLessons.map((l) => l.id))}
+                      onClear={() => setSelectedLessonIds([])}
+                      onBulkEnable={() => handleBulkLessons(true)}
+                      onBulkDisable={() => handleBulkLessons(false)}
+                    />
+
+                    {lessonEditorOpen && (
+                      <AdminEditorSheet
+                        title={editLessonId ? 'Edit lesson' : 'Create lesson'}
+                        badge={editLessonId ? { label: 'Editing', tone: 'info' } : undefined}
+                        onClose={() => setLessonEditorOpen(false)}>
+                        <AdminField label="Title" required>
+                          <TextInput
+                            value={lessonTitle}
+                            onChangeText={setLessonTitle}
+                            placeholder="Mga Pagbati sa Paaralan"
+                            placeholderTextColor={theme.textSecondary}
+                            style={inputStyle}
+                          />
+                        </AdminField>
+
+                        <AdminField label="Description">
+                          <TextInput
+                            value={lessonDesc}
+                            onChangeText={setLessonDesc}
+                            placeholder="Short lesson summary"
+                            placeholderTextColor={theme.textSecondary}
+                            style={inputStyle}
+                          />
+                        </AdminField>
+
+                        <AdminField label="Unit category">
+                          <View style={styles.chipWrap}>
+                            {LESSON_CATEGORIES.map((catKey) => (
+                              <Chip
+                                key={catKey}
+                                label={CATEGORIES[catKey].title}
+                                active={lessonCat === catKey}
+                                color={getCategoryAccent(catKey, false).color}
+                                onPress={() => setLessonCat(catKey)}
+                              />
+                            ))}
+                          </View>
+                        </AdminField>
+
+                        <View style={styles.threeCol}>
+                          <AdminField label="XP reward" style={styles.flexOne}>
+                            <TextInput
+                              value={lessonXp}
+                              onChangeText={setLessonXp}
+                              keyboardType="numeric"
+                              style={[inputStyle, styles.tabularInput]}
+                            />
+                          </AdminField>
+                          <AdminField label="Pass %" style={styles.flexOne}>
+                            <TextInput
+                              value={lessonPass}
+                              onChangeText={setLessonPass}
+                              keyboardType="numeric"
+                              style={[inputStyle, styles.tabularInput]}
+                            />
+                          </AdminField>
+                          <AdminField label="Order" style={styles.flexOne}>
+                            <TextInput
+                              value={lessonOrder}
+                              onChangeText={setLessonOrder}
+                              keyboardType="numeric"
+                              style={[inputStyle, styles.tabularInput]}
+                            />
+                          </AdminField>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.switchBox,
+                            { backgroundColor: theme.card, borderColor: theme.border },
+                          ]}>
+                          <View style={styles.switchRow}>
+                            <Text style={[styles.switchLabel, { color: theme.text }]}>
+                              Visible to learners
+                            </Text>
+                            <Switch
+                              value={lessonPublished}
+                              onValueChange={setLessonPublished}
+                              trackColor={{ false: theme.border, true: Palette.primary }}
+                            />
+                          </View>
+                        </View>
+
+                        <AdminActionFooter
+                          onCancel={() => setLessonEditorOpen(false)}
+                          saveLabel={busy ? 'Saving…' : editLessonId ? 'Update lesson' : 'Create lesson'}
+                          onSave={submitLesson}
+                          disabled={busy}
+                        />
+                      </AdminEditorSheet>
+                    )}
+
+                    {filteredLessons.length === 0 ? (
+                      <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                        No lessons match this search or filter.
+                      </Text>
+                    ) : (
+                      filteredLessons.map((l) => {
+                        const selected = activeLesson?.id === l.id;
+                        const activeItemCount = l.items.filter(
+                          (it) => it.is_published !== false,
+                        ).length;
+                        const checked = selectedLessonIds.includes(l.id);
+                        return (
+                          <View
+                            key={l.id}
+                            style={[
+                              styles.lessonSelectRow,
+                              {
+                                borderColor: selected ? theme.tint : theme.border,
+                                backgroundColor: selected ? theme.greenSoft : theme.card,
+                              },
+                            ]}>
+                            <View style={styles.rowTop}>
+                              {lessonSelectMode && (
+                                <BulkCheckbox
+                                  checked={checked}
+                                  onPress={() =>
+                                    setSelectedLessonIds((prev) => toggleIdInList(prev, l.id))
+                                  }
+                                  label={`Select ${l.title}`}
+                                />
+                              )}
+                              <Pressable
+                                onPress={() => {
+                                  if (lessonSelectMode) {
+                                    setSelectedLessonIds((prev) => toggleIdInList(prev, l.id));
+                                    return;
+                                  }
+                                  setSelectedLessonId(l.id);
+                                  setItemEditorOpen(false);
+                                  setEditingItemId(undefined);
+                                  setSelectedItemIds([]);
+                                  setItemSelectMode(false);
+                                }}
+                                style={[styles.flexOne, { paddingVertical: 2 }]}>
+                                <View style={styles.titleBadgeRow}>
+                                  <Text
+                                    style={[styles.listTitle, { color: theme.text }]}
+                                    numberOfLines={1}>
+                                    {l.title}
+                                  </Text>
+                                  <StatusBadge
+                                    label={l.is_published ? 'Visible' : 'Hidden'}
+                                    tone={l.is_published ? 'success' : 'warning'}
+                                  />
+                                </View>
+                                <Text style={[styles.listSub, { color: theme.textSecondary }]}>
+                                  {CATEGORIES[l.category]?.title ?? l.category} · {activeItemCount}/
+                                  {l.items.length} signs · +{l.xp_reward} XP
+                                </Text>
+                              </Pressable>
+
+                              {!lessonSelectMode && !isCompactRow && (
+                                <View style={styles.rowControls}>
+                                  <Switch
+                                    value={l.is_published}
+                                    disabled={togglingKey === `lesson:${l.id}`}
+                                    onValueChange={(next) => handleToggleLessonPublished(l, next)}
+                                    trackColor={{ false: theme.border, true: Palette.primary }}
+                                  />
+                                  <IconButton
+                                    icon="create-outline"
+                                    label={`Edit ${l.title}`}
+                                    tone="info"
+                                    shape="rounded"
+                                    size={38}
+                                    onPress={() => openEditLessonEditor(l)}
+                                  />
+                                  <IconButton
+                                    icon="trash-outline"
+                                    label={`Delete ${l.title}`}
+                                    tone="danger"
+                                    shape="rounded"
+                                    size={38}
+                                    onPress={() =>
+                                      confirmAction(
+                                        'Delete lesson?',
+                                        `Remove "${l.title}" and all its lesson signs?`,
+                                        async () => {
+                                          try {
+                                            await deleteLesson(l.id);
+                                            await refreshAll();
+                                            setStatusMsg({
+                                              text: `Deleted "${l.title}".`,
+                                              tone: 'ok',
+                                            });
+                                          } catch (err) {
+                                            setStatusMsg({
+                                              text:
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : 'Could not delete lesson.',
+                                              tone: 'err',
+                                            });
+                                          }
+                                        },
+                                      )
+                                    }
+                                  />
+                                </View>
+                              )}
+
+                              {!lessonSelectMode && isCompactRow && (
+                                <Switch
+                                  value={l.is_published}
+                                  disabled={togglingKey === `lesson:${l.id}`}
+                                  onValueChange={(next) => handleToggleLessonPublished(l, next)}
+                                  trackColor={{ false: theme.border, true: Palette.primary }}
+                                />
+                              )}
+                            </View>
+
+                            {!lessonSelectMode && isCompactRow && (
+                              <View style={styles.rowBottomMobile}>
+                                <Text style={[styles.listSub, styles.flexOne, { color: selected ? theme.tint : theme.textSecondary }]}>
+                                  {selected ? 'Inspecting signs below' : 'Tap title to inspect signs'}
+                                </Text>
+                                <View style={styles.rowControls}>
+                                  <IconButton
+                                    icon="create-outline"
+                                    label={`Edit ${l.title}`}
+                                    tone="info"
+                                    shape="rounded"
+                                    size={38}
+                                    onPress={() => openEditLessonEditor(l)}
+                                  />
+                                  <IconButton
+                                    icon="trash-outline"
+                                    label={`Delete ${l.title}`}
+                                    tone="danger"
+                                    shape="rounded"
+                                    size={38}
+                                    onPress={() =>
+                                      confirmAction(
+                                        'Delete lesson?',
+                                        `Remove "${l.title}" and all its lesson signs?`,
+                                        async () => {
+                                          try {
+                                            await deleteLesson(l.id);
+                                            await refreshAll();
+                                            setStatusMsg({
+                                              text: `Deleted "${l.title}".`,
+                                              tone: 'ok',
+                                            });
+                                          } catch (err) {
+                                            setStatusMsg({
+                                              text:
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : 'Could not delete lesson.',
+                                              tone: 'err',
+                                            });
+                                          }
+                                        },
+                                      )
+                                    }
+                                  />
+                                </View>
+                              </View>
+                            )}
+                          </View>
+                        );
+                      })
+                    )}
+                  </Card>
+
+                  {renderLessonSignsCard()}
+                </View>
+              </>
+            )}
+
+            {/* ------------------- BUILT-IN SIGNS TAB ------------------- */}
+            {activeTab === 'builtin-signs' && (
+              <AdminBuiltInSigns onRequestScrollTop={scrollToTop} />
+            )}
+
+            {/* ------------------- TRAIN SIGNS TAB ------------------- */}
+            {activeTab === 'signs' && <AdminSignTrainer onRequestScrollTop={scrollToTop} />}
+
+            {/* ------------------- ACCOUNTS TAB (APP MANAGER ONLY) ------------------- */}
+            {activeTab === 'accounts' && <AdminAccountManager />}
+          </View>
+        </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  flexOne: { flex: 1 },
+  stackGap: { gap: Spacing.md },
   topBar: {
+    borderBottomWidth: 1,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
+  },
+  topBarInner: {
+    maxWidth: 1200,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 2,
-    borderBottomWidth: 1,
-    minHeight: 56,
+    minHeight: 40,
   },
   backBtn: {
     flexDirection: 'row',
@@ -2037,28 +2727,139 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
   },
   backBtnText: { fontSize: 13.5, fontWeight: '700' },
-  topBarTitle: {
+  topBarCenter: {
     flex: 1,
-    fontSize: 17,
+    alignItems: 'center',
+  },
+  topBarTitle: {
+    fontSize: 16.5,
     fontWeight: '800',
     letterSpacing: -0.3,
-    textAlign: 'center',
+  },
+  topBarSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
   },
   topBarRight: {
     minWidth: 74,
     alignItems: 'flex-end',
   },
-  scroll: { padding: Spacing.lg, paddingBottom: Spacing.xxl * 2 },
-  content: { gap: Spacing.lg },
-  tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  statusRow: {
+  mobileNavWrap: {
+    borderBottomWidth: 1,
+  },
+  mobileNavScroll: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.xs + 2,
+    alignItems: 'center',
+  },
+  mobileNavTab: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  mobileNavText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  mobileNavCount: {
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: Radius.pill,
+    overflow: 'hidden',
+    fontVariant: ['tabular-nums'],
+  },
+  workspaceShell: {
+    flex: 1,
+  },
+  workspaceShellWide: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 1200,
+  },
+  rail: {
+    width: 236,
+    borderRightWidth: 1,
+    padding: Spacing.md,
     gap: Spacing.sm,
   },
-  formCard: { gap: Spacing.md },
-  listCard: { gap: Spacing.sm },
-  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
+  railHeading: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    paddingHorizontal: Spacing.sm,
+    paddingTop: Spacing.xs,
+  },
+  railList: {
+    gap: 4,
+  },
+  railItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+    minHeight: 42,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  railLabel: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  railCount: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+  },
+  railCountText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  scroll: {
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xxl * 2,
+  },
+  scrollWide: {
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.xl,
+  },
+  workspaceInner: {
+    width: '100%',
+    maxWidth: 920,
+    gap: Spacing.md,
+  },
+  workspaceInnerNarrow: {
+    alignSelf: 'center',
+    maxWidth: 780,
+  },
+  workspaceHeader: {
+    gap: 2,
+  },
+  workspaceTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  workspaceSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  content: { gap: Spacing.lg },
+  listCard: { gap: Spacing.md },
+  heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
+  subText: { fontSize: 12, marginTop: 2 },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2072,22 +2873,29 @@ const styles = StyleSheet.create({
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
   },
-  label: { fontSize: 13, fontWeight: '700' },
+  toolbarRowWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
   input: {
     borderWidth: 1,
     borderRadius: Radius.md,
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 11,
-    fontSize: 15,
+    paddingVertical: 10,
+    fontSize: 14.5,
     fontWeight: '600',
+  },
+  tabularInput: {
+    fontVariant: ['tabular-nums'],
   },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   swatchRow: { flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' },
-  swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 2 },
+  swatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 2 },
   iconPick: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: Radius.md,
     borderWidth: 1,
     alignItems: 'center',
@@ -2095,38 +2903,86 @@ const styles = StyleSheet.create({
   },
   twoCol: { flexDirection: 'row', gap: Spacing.sm },
   threeCol: { flexDirection: 'row', gap: Spacing.sm },
+  switchBox: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 44,
+    minHeight: 46,
     gap: Spacing.md,
   },
   switchLabel: { flex: 1, fontSize: 14, fontWeight: '700' },
-  listRow: {
+  drawerToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs + 2,
+    gap: Spacing.sm,
+    minHeight: 42,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  drawerToggleText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  itemRowWrap: {
     paddingTop: Spacing.md,
     borderTopWidth: 1,
-    minHeight: 56,
+    gap: Spacing.xs + 2,
   },
-  lessonSelectRow: {
+  rowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minHeight: 44,
+  },
+  rowBottomMobile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingLeft: 2,
+  },
+  rowControls: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs + 2,
+  },
+  leadingIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  lessonSelectRow: {
     borderWidth: 1,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    minHeight: 58,
+    paddingVertical: Spacing.sm + 2,
+    gap: Spacing.xs + 2,
+  },
+  splitWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  splitPaneLeft: {
+    flex: 0.95,
+  },
+  splitPaneRight: {
+    flex: 1.15,
   },
   titleBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  listTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  listSub: { fontSize: 12, marginTop: 2 },
-  catDot: { width: 14, height: 14, borderRadius: 7 },
-  itemEditor: { padding: Spacing.md, borderRadius: Radius.lg, borderWidth: 1, gap: Spacing.sm },
-  emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.md },
+  listTitle: { fontSize: 14.5, fontWeight: '700', flexShrink: 1 },
+  listSub: { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
+  emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.lg },
   lockCard: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl },
   lockIconWrap: {
     width: 52,
@@ -2137,6 +2993,11 @@ const styles = StyleSheet.create({
   },
   lockTitle: { fontSize: 19, fontWeight: '800' },
   lockBody: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  codeBox: { width: '100%', padding: Spacing.md, borderRadius: Radius.md },
-  codeText: { fontFamily: 'monospace', fontSize: 12, lineHeight: 18 },
+  codeBox: {
+    width: '100%',
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  codeText: { fontFamily: Fonts?.mono ?? 'monospace', fontSize: 12, lineHeight: 18 },
 });

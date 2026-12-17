@@ -6,10 +6,20 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { AdminBulkBar, AdminBulkTrigger, BulkCheckbox } from '@/components/AdminBulkBar';
+import {
+  AdminActionFooter,
+  AdminBanner,
+  AdminEditorSheet,
+  AdminField,
+  AdminSearchBar,
+  AdminSegmentedFilter,
+  AdminStatStrip,
+} from '@/components/AdminPrimitives';
 import { Card, Chip, ChunkyButton, IconButton, StatusBadge } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { getRawBuiltInVocabulary, type VocabEntry } from '@/content/vocabulary';
@@ -47,8 +57,15 @@ function getAiBadgeLabel(
  * Admin panel for enabling/disabling and customizing every pre-built FSL sign
  * across Camera Recognition, Sign Guide, Type-to-Sign, and Practice.
  */
-export function AdminBuiltInSigns() {
+export function AdminBuiltInSigns({
+  onRequestScrollTop,
+}: {
+  onRequestScrollTop?: () => void;
+} = {}) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 920;
+  const isCompactRow = width < 600;
   const { builtInSignSettings, refreshBuiltInSignSettings } = useApp();
 
   const [search, setSearch] = useState('');
@@ -102,8 +119,23 @@ export function AdminBuiltInSigns() {
     });
   }, [rawEntries, settingsById, trainedStatic, trainedDynamic]);
 
-  const activeCount = useMemo(() => rows.filter((r) => r.enabled).length, [rows]);
-  const disabledCount = rows.length - activeCount;
+  const counts = useMemo(() => {
+    let active = 0;
+    let customized = 0;
+    let trained = 0;
+    for (const r of rows) {
+      if (r.enabled) active += 1;
+      if (r.customized) customized += 1;
+      if (r.aiBadge === 'Trained AI') trained += 1;
+    }
+    return {
+      total: rows.length,
+      active,
+      disabled: rows.length - active,
+      customized,
+      trained,
+    };
+  }, [rows]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -140,6 +172,7 @@ export function AdminBuiltInSigns() {
     setEditInstructions(row.setting?.instructions_override ?? row.entry.instructions);
     setEditEnabled(row.enabled);
     setStatusMsg(null);
+    onRequestScrollTop?.();
   };
 
   const handleToggleEnabled = async (row: (typeof rows)[number], nextEnabled: boolean) => {
@@ -325,133 +358,98 @@ export function AdminBuiltInSigns() {
   return (
     <View style={styles.root}>
       {statusMsg && (
-        <Card
-          style={{
-            borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
-            backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
-          }}>
-          <View style={styles.statusRow}>
-            <Ionicons
-              name={
-                statusMsg.tone === 'err' ? 'alert-circle-outline' : 'checkmark-circle-outline'
-              }
-              size={18}
-              color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
-            />
-            <Text
-              style={{
-                flex: 1,
-                color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
-                fontWeight: '700',
-                fontSize: 13.5,
-                lineHeight: 19,
-              }}>
-              {statusMsg.text}
-            </Text>
-          </View>
-        </Card>
+        <AdminBanner
+          tone={statusMsg.tone}
+          text={statusMsg.text}
+          onDismiss={() => setStatusMsg(null)}
+        />
       )}
 
       {editingEntry && (
-        <Card style={[styles.editorCard, { borderColor: theme.tint }]}>
-          <View style={styles.rowBetween}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.heading, { color: theme.text }]}>
-                Edit built-in sign
+        <AdminEditorSheet
+          title={`Edit "${editingEntry.filipino}"`}
+          subtitle={`ID: ${editingEntry.id} · ${editingRow?.aiBadge ?? 'Reference'}`}
+          badge={{ label: 'Built-in override', tone: 'indigo' }}
+          onClose={() => setEditingEntry(null)}>
+          <View style={isWide ? styles.twoCol : styles.stackGap}>
+            <AdminField label="Filipino label" style={isWide ? styles.flexOne : undefined}>
+              <TextInput
+                value={editFilipino}
+                onChangeText={setEditFilipino}
+                placeholder={editingEntry.filipino}
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+
+            <AdminField label="English label" style={isWide ? styles.flexOne : undefined}>
+              <TextInput
+                value={editEnglish}
+                onChangeText={setEditEnglish}
+                placeholder={editingEntry.english}
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+          </View>
+
+          <View style={isWide ? styles.twoCol : styles.stackGap}>
+            <AdminField label="Gloss" style={isWide ? styles.flexOne : undefined}>
+              <TextInput
+                value={editGloss}
+                onChangeText={setEditGloss}
+                autoCapitalize="characters"
+                placeholder={editingEntry.gloss}
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+
+            <AdminField
+              label="Demo / tutorial URL"
+              hint="Optional"
+              style={isWide ? styles.flexOne : undefined}>
+              <TextInput
+                value={editMediaUrl}
+                onChangeText={setEditMediaUrl}
+                autoCapitalize="none"
+                placeholder="https://youtube.com/watch?v=..."
+                placeholderTextColor={theme.textSecondary}
+                style={inputStyle}
+              />
+            </AdminField>
+          </View>
+
+          <AdminField label="Instructions">
+            <TextInput
+              value={editInstructions}
+              onChangeText={setEditInstructions}
+              multiline
+              placeholder={editingEntry.instructions}
+              placeholderTextColor={theme.textSecondary}
+              style={[inputStyle, { minHeight: 72 }]}
+            />
+          </AdminField>
+
+          <View style={[styles.switchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: theme.text }]}>
+                Enabled across Camera, Guide &amp; Translator
               </Text>
-              <Text style={[styles.sub, { color: theme.textSecondary }]}>
-                ID: {editingEntry.id} · {editingRow?.aiBadge ?? 'Reference'}
-              </Text>
+              <Switch
+                value={editEnabled}
+                onValueChange={setEditEnabled}
+                trackColor={{ false: theme.border, true: Palette.primary }}
+              />
             </View>
-            <IconButton
-              icon="close"
-              label="Close sign editor"
-              tone="neutral"
-              shape="rounded"
-              size={36}
-              onPress={() => setEditingEntry(null)}
-            />
           </View>
 
-          <Text style={[styles.label, { color: theme.textSecondary }]}>Filipino label</Text>
-          <TextInput
-            value={editFilipino}
-            onChangeText={setEditFilipino}
-            placeholder={editingEntry.filipino}
-            placeholderTextColor={theme.textSecondary}
-            style={inputStyle}
+          <AdminActionFooter
+            onCancel={() => setEditingEntry(null)}
+            saveLabel={busyKey === editingEntry.id ? 'Saving…' : 'Save changes'}
+            onSave={handleSaveEdit}
+            disabled={busyKey === editingEntry.id}
           />
-
-          <Text style={[styles.label, { color: theme.textSecondary }]}>English label</Text>
-          <TextInput
-            value={editEnglish}
-            onChangeText={setEditEnglish}
-            placeholder={editingEntry.english}
-            placeholderTextColor={theme.textSecondary}
-            style={inputStyle}
-          />
-
-          <Text style={[styles.label, { color: theme.textSecondary }]}>Gloss</Text>
-          <TextInput
-            value={editGloss}
-            onChangeText={setEditGloss}
-            autoCapitalize="characters"
-            placeholder={editingEntry.gloss}
-            placeholderTextColor={theme.textSecondary}
-            style={inputStyle}
-          />
-
-          <Text style={[styles.label, { color: theme.textSecondary }]}>
-            Demo / tutorial URL (optional)
-          </Text>
-          <TextInput
-            value={editMediaUrl}
-            onChangeText={setEditMediaUrl}
-            autoCapitalize="none"
-            placeholder="https://youtube.com/watch?v=..."
-            placeholderTextColor={theme.textSecondary}
-            style={inputStyle}
-          />
-
-          <Text style={[styles.label, { color: theme.textSecondary }]}>Instructions</Text>
-          <TextInput
-            value={editInstructions}
-            onChangeText={setEditInstructions}
-            multiline
-            placeholder={editingEntry.instructions}
-            placeholderTextColor={theme.textSecondary}
-            style={[inputStyle, { minHeight: 72 }]}
-          />
-
-          <View style={styles.switchRow}>
-            <Text style={[styles.switchLabel, { color: theme.text }]}>
-              Enabled across Camera, Guide &amp; Translator
-            </Text>
-            <Switch
-              value={editEnabled}
-              onValueChange={setEditEnabled}
-              trackColor={{ false: theme.border, true: Palette.primary }}
-            />
-          </View>
-
-          <View style={styles.actionRow}>
-            <ChunkyButton
-              title="Cancel"
-              variant="outline"
-              compact
-              disabled={busyKey === editingEntry.id}
-              onPress={() => setEditingEntry(null)}
-              style={{ flex: 1 }}
-            />
-            <ChunkyButton
-              title={busyKey === editingEntry.id ? 'Saving…' : 'Save changes'}
-              variant="green"
-              compact
-              disabled={busyKey === editingEntry.id}
-              onPress={handleSaveEdit}
-              style={{ flex: 1.4 }}
-            />
-          </View>
 
           {(editingRow?.customized || !editingRow?.enabled) && (
             <ChunkyButton
@@ -464,19 +462,28 @@ export function AdminBuiltInSigns() {
               onPress={handleResetDefault}
             />
           )}
-        </Card>
+        </AdminEditorSheet>
       )}
+
+      <AdminStatStrip
+        items={[
+          { label: 'Active', value: counts.active, tone: 'success' },
+          { label: 'Disabled', value: counts.disabled, tone: 'warning' },
+          { label: 'Customized', value: counts.customized, tone: 'indigo' },
+          { label: 'Trained AI', value: counts.trained, tone: 'info' },
+        ]}
+      />
 
       <Card style={styles.listCard}>
         <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flexOne}>
             <Text style={[styles.heading, { color: theme.text }]}>Pre-built FSL signs</Text>
             <Text style={[styles.sub, { color: theme.textSecondary }]}>
-              {activeCount} / {rows.length} active across Camera, Sign Guide &amp; Translator
+              {counts.active} / {counts.total} active across Camera, Sign Guide &amp; Translator
             </Text>
           </View>
           <View style={styles.headerActions}>
-            {disabledCount > 0 && !selectMode && (
+            {counts.disabled > 0 && !selectMode && (
               <ChunkyButton
                 title={busyKey === 'enable-all' ? 'Enabling…' : 'Enable all'}
                 variant="outline"
@@ -497,44 +504,23 @@ export function AdminBuiltInSigns() {
           </View>
         </View>
 
-        <View style={[styles.searchBox, { backgroundColor: theme.muted, borderColor: theme.border }]}>
-          <Ionicons name="search" size={18} color={theme.textSecondary} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search Filipino, English, gloss, or ID…"
-            placeholderTextColor={theme.textSecondary}
-            style={[styles.searchInput, { color: theme.text }]}
-          />
-          {search.length > 0 && (
-            <Pressable
-              onPress={() => setSearch('')}
-              hitSlop={8}
-              style={styles.clearBtn}
-              accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
-            </Pressable>
-          )}
-        </View>
+        <AdminSearchBar
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search Filipino, English, gloss, or ID…"
+          resultCountLabel={`${filteredRows.length}/${counts.total}`}
+        />
 
-        <View style={styles.chipRow}>
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'active', label: 'Active' },
-              { id: 'disabled', label: 'Disabled' },
-              { id: 'customized', label: 'Customized' },
-            ] as const
-          ).map((f) => (
-            <Chip
-              key={f.id}
-              label={f.label}
-              active={statusFilter === f.id}
-              color={Palette.primary}
-              onPress={() => setStatusFilter(f.id)}
-            />
-          ))}
-        </View>
+        <AdminSegmentedFilter
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { id: 'all', label: 'All', count: counts.total },
+            { id: 'active', label: 'Active', count: counts.active },
+            { id: 'disabled', label: 'Disabled', count: counts.disabled },
+            { id: 'customized', label: 'Customized', count: counts.customized },
+          ]}
+        />
 
         <View style={styles.chipRow}>
           {(
@@ -575,44 +561,86 @@ export function AdminBuiltInSigns() {
         ) : (
           filteredRows.map((row) => {
             const checked = selectedIds.includes(row.entry.id);
+            const isDyn = row.entry.motion === 'dynamic';
             return (
               <View
                 key={row.entry.id}
-                style={[styles.listRow, { borderTopColor: theme.border }]}>
-                {selectMode && (
-                  <BulkCheckbox
-                    checked={checked}
-                    onPress={() => toggleSelectId(row.entry.id)}
-                    label={`Select ${row.displayFilipino}`}
-                  />
-                )}
-                <Pressable
-                  disabled={!selectMode}
-                  onPress={() => toggleSelectId(row.entry.id)}
-                  style={{ flex: 1, gap: 2 }}>
-                  <View style={styles.titleRow}>
-                    <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
-                      {row.displayFilipino}
-                    </Text>
-                    <StatusBadge
-                      label={row.enabled ? 'Active' : 'Off'}
-                      tone={row.enabled ? 'success' : 'warning'}
+                style={[styles.itemRowWrap, { borderTopColor: theme.border }]}>
+                <View style={styles.rowTop}>
+                  {selectMode && (
+                    <BulkCheckbox
+                      checked={checked}
+                      onPress={() => toggleSelectId(row.entry.id)}
+                      label={`Select ${row.displayFilipino}`}
                     />
-                    {row.customized && <StatusBadge label="Customized" tone="indigo" />}
+                  )}
+                  <View
+                    style={[
+                      styles.leadingIconBox,
+                      { backgroundColor: isDyn ? theme.blueSoft : theme.greenSoft },
+                    ]}>
+                    <Ionicons
+                      name={isDyn ? 'pulse-outline' : 'hand-left-outline'}
+                      size={17}
+                      color={isDyn ? theme.accentBlue : theme.accentGreen}
+                    />
                   </View>
-                  <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
-                    {row.displayGloss} · {row.displayEnglish} ·{' '}
-                    {row.entry.motion === 'dynamic' ? 'Motion' : 'Static'} · {row.aiBadge}
-                  </Text>
-                </Pressable>
-                {!selectMode && (
-                  <>
+                  <Pressable
+                    disabled={!selectMode}
+                    onPress={() => toggleSelectId(row.entry.id)}
+                    style={styles.flexOne}>
+                    <View style={styles.titleRow}>
+                      <Text style={[styles.listTitle, { color: theme.text }]} numberOfLines={1}>
+                        {row.displayFilipino}
+                      </Text>
+                      <StatusBadge
+                        label={row.enabled ? 'Active' : 'Off'}
+                        tone={row.enabled ? 'success' : 'warning'}
+                      />
+                      {row.customized && <StatusBadge label="Customized" tone="indigo" />}
+                    </View>
+                    {!isCompactRow && (
+                      <Text style={[styles.listSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                        {row.displayGloss} · {row.displayEnglish} ·{' '}
+                        {isDyn ? 'Motion' : 'Static'} · {row.aiBadge}
+                      </Text>
+                    )}
+                  </Pressable>
+                  {!selectMode && !isCompactRow && (
+                    <View style={styles.rowControls}>
+                      <Switch
+                        value={row.enabled}
+                        disabled={busyKey === row.entry.id}
+                        onValueChange={(next) => handleToggleEnabled(row, next)}
+                        trackColor={{ false: theme.border, true: Palette.primary }}
+                      />
+                      <IconButton
+                        icon="create-outline"
+                        label={`Edit ${row.displayFilipino}`}
+                        tone="info"
+                        shape="rounded"
+                        size={38}
+                        onPress={() => openEditor(row)}
+                      />
+                    </View>
+                  )}
+                  {!selectMode && isCompactRow && (
                     <Switch
                       value={row.enabled}
                       disabled={busyKey === row.entry.id}
                       onValueChange={(next) => handleToggleEnabled(row, next)}
                       trackColor={{ false: theme.border, true: Palette.primary }}
                     />
+                  )}
+                </View>
+
+                {!selectMode && isCompactRow && (
+                  <View style={styles.rowBottomMobile}>
+                    <Text
+                      style={[styles.listSub, styles.flexOne, { color: theme.textSecondary }]}
+                      numberOfLines={1}>
+                      {row.displayGloss} · {row.displayEnglish} · {row.aiBadge}
+                    </Text>
                     <IconButton
                       icon="create-outline"
                       label={`Edit ${row.displayFilipino}`}
@@ -621,7 +649,7 @@ export function AdminBuiltInSigns() {
                       size={38}
                       onPress={() => openEditor(row)}
                     />
-                  </>
+                  </View>
                 )}
               </View>
             );
@@ -634,9 +662,10 @@ export function AdminBuiltInSigns() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
-  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
-  editorCard: { gap: Spacing.sm + 2 },
-  listCard: { gap: Spacing.sm + 2 },
+  flexOne: { flex: 1 },
+  stackGap: { gap: Spacing.md },
+  twoCol: { flexDirection: 'row', gap: Spacing.sm },
+  listCard: { gap: Spacing.md },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -650,49 +679,63 @@ const styles = StyleSheet.create({
     gap: Spacing.xs + 2,
     flexWrap: 'wrap',
   },
-  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
-  sub: { fontSize: 12, marginTop: 2 },
-  label: { fontSize: 13, fontWeight: '700', marginTop: 2 },
+  heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
+  sub: { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
   input: {
     borderWidth: 1,
     borderRadius: Radius.md,
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 11,
-    fontSize: 15,
+    paddingVertical: 10,
+    fontSize: 14.5,
     fontWeight: '600',
+  },
+  switchBox: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
   },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    minHeight: 44,
+    minHeight: 46,
   },
   switchLabel: { flex: 1, fontSize: 14, fontWeight: '700' },
-  actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: 4 },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    minHeight: 46,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-  },
-  searchInput: { flex: 1, fontSize: 14, fontWeight: '600' },
-  clearBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
+  itemRowWrap: {
     paddingTop: Spacing.md,
     borderTopWidth: 1,
-    minHeight: 56,
+    gap: Spacing.xs + 2,
+  },
+  rowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minHeight: 44,
+  },
+  rowBottomMobile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  rowControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
+  },
+  leadingIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  listTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  listSub: { fontSize: 12 },
+  listTitle: { fontSize: 14.5, fontWeight: '700', flexShrink: 1 },
+  listSub: { fontSize: 12, marginTop: 2 },
   emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.lg },
 });

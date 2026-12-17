@@ -25,8 +25,61 @@ function isNativeMobileWebView(): boolean {
   );
 }
 
-const MAX_INFER_INTERVAL_MS = 33; // ~30 fps cap keeps CPU/GPU cool without throttling below sensor speed
 const EVENT_FLASH_MS = 1350;
+
+type VideoFrameCallbackElement = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: () => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
+interface ScheduledFrameHandle {
+  kind: 'rvfc' | 'raf';
+  id: number;
+  video: VideoFrameCallbackElement | null;
+}
+
+function scheduleVideoTick(video: HTMLVideoElement | null, cb: () => void): ScheduledFrameHandle {
+  const v = video as VideoFrameCallbackElement | null;
+  if (v && typeof v.requestVideoFrameCallback === 'function') {
+    return { kind: 'rvfc', id: v.requestVideoFrameCallback(cb), video: v };
+  }
+  return { kind: 'raf', id: requestAnimationFrame(cb), video: null };
+}
+
+function cancelVideoTick(handle: ScheduledFrameHandle | null): void {
+  if (!handle) return;
+  if (handle.kind === 'rvfc' && handle.video && typeof handle.video.cancelVideoFrameCallback === 'function') {
+    try {
+      handle.video.cancelVideoFrameCallback(handle.id);
+      return;
+    } catch {
+      // Ignore if video already detached
+    }
+  }
+  cancelAnimationFrame(handle.id);
+}
+
+function computeDesiredHands(
+  language: SignLanguage,
+  loopMode: RecognitionMode,
+  enableDynamic: boolean,
+  targetLabel: string | null,
+  customSigns: CustomSign[],
+): 1 | 2 {
+  if (targetLabel) {
+    if (targetLabel.length <= 2) return 1;
+    const vocab = findVocabById(language, targetLabel);
+    if (vocab && vocab.hands === 1) return 1;
+  }
+  if (loopMode === 'alphabet' && !enableDynamic) return 1;
+  if (loopMode === 'static') {
+    const hasTwoHandStaticCustom = customSigns.some(
+      (s) => s.is_published && s.motion === 'static' && s.hands === 2,
+    );
+    if (!hasTwoHandStaticCustom) return 1;
+  }
+  return 2;
+}
 
 export interface DynamicResultPayload {
   label: string | null;
@@ -339,7 +392,7 @@ export default function HandScannerDom({
 
     let cancelled = false;
     let stream: MediaStream | null = null;
-    let rafId = 0;
+    let frameHandle: ScheduledFrameHandle | null = null;
     let loopRunning = false;
 
     const mobile = isNativeMobileWebView();
@@ -407,8 +460,7 @@ export default function HandScannerDom({
         const overlayCanvas = canvasRef.current;
         const cachedCtx = overlayCanvas?.getContext('2d') ?? null;
 
-        let lastVideoTime = -1;
-        let lastInferAt = 0;
+        let lastSeenVideoTime = -1;
         let activeNumHands: 1 | 2 = 2;
         let lastPerfReportAt = performance.now();
         let frameCounter = 0;
@@ -420,17 +472,22 @@ export default function HandScannerDom({
         let lastAvgInferMs = 0;
         let lastTickLatencyMs = 0;
 
-        // Keep 2-hand tracking active across Mixed/Static/Dynamic workspace switches so switching
-        // modes never calls setOptions / reinitializes MediaPipe mid-session.
-        const initialDesiredHands: 1 | 2 =
-          initProps.mode === 'alphabet' && !initProps.enableDynamic ? 1 : 2;
+        // Default to 1-hand tracking for pure alphabet / static handshape modes unless a
+        // 2-hand static custom sign is published, avoiding redundant 2nd-hand palm passes.
+        const initialDesiredHands = computeDesiredHands(
+          initProps.language,
+          effectiveMode,
+          initProps.enableDynamic,
+          initProps.targetLabel,
+          initProps.customSigns,
+        );
         if (initialDesiredHands !== activeNumHands) {
           activeNumHands = initialDesiredHands;
           await tracker.setNumHands(initialDesiredHands).catch(() => { });
         } else {
           await tracker.setNumHands(2).catch(() => { });
         }
-        let prevConfigKey = `${initProps.language}|${initProps.mode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${customSignsSignature(initProps.customSigns)}|${builtInSignSettingsSignature(initProps.builtInSignSettings)}`;
+        let prevConfigKey = `${initProps.language}|${effectiveMode}|${initProps.targetLabel ?? ''}|${initProps.enableDynamic}|${initProps.allowedLabels?.join(',') ?? ''}|${customSignsSignature(initProps.customSigns)}|${builtInSignSettingsSignature(initProps.builtInSignSettings)}`;
         let prevHud: HudBanner = {
           text: 'Show your hand…',
           confidence: null,
@@ -506,10 +563,8 @@ export default function HandScannerDom({
         };
 
         const stopLoopForPause = () => {
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = 0;
-          }
+          cancelVideoTick(frameHandle);
+          frameHandle = null;
           loopRunning = false;
           const v = videoRef.current;
           if (v && !v.paused) {
@@ -540,9 +595,9 @@ export default function HandScannerDom({
           if (v && v.paused && v.srcObject) {
             v.play().catch(() => { });
           }
-          lastVideoTime = -1;
+          lastSeenVideoTime = -1;
           loopRunning = true;
-          rafId = requestAnimationFrame(loop);
+          frameHandle = { kind: 'raf', id: requestAnimationFrame(loop), video: null };
         };
 
         loopControlRef.current = {
@@ -551,6 +606,7 @@ export default function HandScannerDom({
         };
 
         const loop = () => {
+          frameHandle = null;
           if (cancelled || !loopRunning) return;
           const curProps = propsRef.current;
           if (curProps.paused || (typeof document !== 'undefined' && document.hidden)) {
@@ -558,18 +614,18 @@ export default function HandScannerDom({
             return;
           }
 
-          rafId = requestAnimationFrame(loop);
-
           const v = videoRef.current;
+          frameHandle = scheduleVideoTick(v, loop);
+
           const canvas = canvasRef.current;
           if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
             return;
           }
 
-          const now = performance.now();
-          if (v.currentTime === lastVideoTime) return;
+          if (v.currentTime === lastSeenVideoTime) return;
+          lastSeenVideoTime = v.currentTime;
           camFrameCounter += 1;
-          if (now - lastInferAt < MAX_INFER_INTERVAL_MS || tracker.isBusy()) {
+          if (tracker.isBusy()) {
             skippedFrames += 1;
             return;
           }
@@ -582,8 +638,13 @@ export default function HandScannerDom({
           const configKey = `${curProps.language}|${loopMode}|${curProps.targetLabel ?? ''}|${curProps.enableDynamic}|${curProps.allowedLabels?.join(',') ?? ''}|${customSignsSignature(curProps.customSigns)}|${builtInSignSettingsSignature(curProps.builtInSignSettings)}`;
           if (configKey !== prevConfigKey) {
             prevConfigKey = configKey;
-            const desiredHands: 1 | 2 =
-              loopMode === 'alphabet' && !curProps.enableDynamic ? 1 : 2;
+            const desiredHands = computeDesiredHands(
+              curProps.language,
+              loopMode,
+              curProps.enableDynamic,
+              curProps.targetLabel,
+              curProps.customSigns,
+            );
             if (desiredHands !== activeNumHands) {
               activeNumHands = desiredHands;
               tracker.setNumHands(desiredHands).catch(() => { });
@@ -605,9 +666,6 @@ export default function HandScannerDom({
             });
             setHoldWidthDirect(0);
           }
-
-          lastVideoTime = v.currentTime;
-          lastInferAt = now;
 
           const frameW = Math.min(v.videoWidth, maxOverlayWidth);
           const frameH = Math.max(1, Math.round((frameW * v.videoHeight) / v.videoWidth));
@@ -647,9 +705,9 @@ export default function HandScannerDom({
                 lastPerfReportAt = doneAt;
               }
 
-              // Run 8-state temporal recognition engine
-              const tick = engine.tick(doneAt, observations);
-              lastTickLatencyMs = Math.max(inferMs, performance.now() - dispatchStart);
+              // Run 8-state temporal recognition engine with true chronological capture timestamp
+              const tick = engine.tick(detectRes.captureTs, observations);
+              lastTickLatencyMs = Math.max(inferMs, doneAt - dispatchStart);
 
               // --- Visualization pass (canvas only, zero React renders) ---
               ctx.clearRect(0, 0, activeCanvas.width, activeCanvas.height);
@@ -901,7 +959,8 @@ export default function HandScannerDom({
       cancelled = true;
       loopRunning = false;
       loopControlRef.current = null;
-      if (rafId) cancelAnimationFrame(rafId);
+      cancelVideoTick(frameHandle);
+      frameHandle = null;
       if (handleVisibilityChange && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }

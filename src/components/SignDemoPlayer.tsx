@@ -3,27 +3,16 @@ import { useIsFocused } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import {
+  computeHandScale,
+  computeMotionTrail,
+  PRIMARY_HAND_PALETTE,
+  SECONDARY_HAND_PALETTE,
+} from '@/components/hand-overlay-geometry';
+import { HandOverlayStage } from '@/components/HandOverlayStage';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import type { SignDemoData, SignDemoFrame } from '@/content/sign-demos';
 import { useTheme } from '@/hooks/use-theme';
-
-/** Standard MediaPipe 21-point hand skeleton connections. */
-const HAND_CONNECTIONS: readonly [number, number][] = [
-  // Thumb
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  // Index
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  // Middle
-  [0, 9], [9, 10], [10, 11], [11, 12],
-  // Ring
-  [0, 13], [13, 14], [14, 15], [15, 16],
-  // Pinky
-  [0, 17], [17, 18], [18, 19], [19, 20],
-  // Palm bridge
-  [5, 9], [9, 13], [13, 17],
-];
-
-const FINGERTIPS = new Set([4, 8, 12, 16, 20]);
 
 function lerpPoints(
   a: [number, number][],
@@ -57,123 +46,6 @@ function interpolateFrame(frames: SignDemoFrame[], phase: number): SignDemoFrame
   return { a, b };
 }
 
-interface BoneLayerProps {
-  points: [number, number][];
-  size: number;
-  boneColor: string;
-  tipColor: string;
-  jointColor: string;
-}
-
-function HandSkeletonLayer({ points, size, boneColor, tipColor, jointColor }: BoneLayerProps) {
-  return (
-    <>
-      {HAND_CONNECTIONS.map(([s, e], idx) => {
-        const p1 = points[s];
-        const p2 = points[e];
-        if (!p1 || !p2) return null;
-        const x1 = p1[0] * size;
-        const y1 = p1[1] * size;
-        const x2 = p2[0] * size;
-        const y2 = p2[1] * size;
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const len = Math.hypot(dx, dy);
-        if (len < 0.5) return null;
-        const angle = Math.atan2(dy, dx);
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
-        return (
-          <View
-            key={`b-${idx}`}
-            style={{
-              position: 'absolute',
-              left: mx - len / 2,
-              top: my - 1.75,
-              width: len,
-              height: 3.5,
-              borderRadius: 2,
-              backgroundColor: boneColor,
-              transform: [{ rotate: `${angle}rad` }],
-            }}
-          />
-        );
-      })}
-      {points.map((p, idx) => {
-        const isTip = FINGERTIPS.has(idx);
-        const isWrist = idx === 0;
-        const r = isWrist ? 5 : isTip ? 4.2 : 3;
-        return (
-          <View
-            key={`j-${idx}`}
-            style={{
-              position: 'absolute',
-              left: p[0] * size - r,
-              top: p[1] * size - r,
-              width: r * 2,
-              height: r * 2,
-              borderRadius: r,
-              backgroundColor: isWrist ? '#FF9600' : isTip ? tipColor : jointColor,
-            }}
-          />
-        );
-      })}
-    </>
-  );
-}
-
-const MotionTrails = React.memo(function MotionTrails({
-  trailA,
-  trailB,
-  size,
-}: {
-  trailA: [number, number][];
-  trailB: [number, number][];
-  size: number;
-}) {
-  return (
-    <>
-      {trailA.map((pt, idx) => {
-        const isStart = idx === 0;
-        const isEnd = idx === trailA.length - 1;
-        const r = isStart || isEnd ? 4 : 2;
-        return (
-          <View
-            key={`ta-${idx}`}
-            style={{
-              position: 'absolute',
-              left: pt[0] * size - r,
-              top: pt[1] * size - r,
-              width: r * 2,
-              height: r * 2,
-              borderRadius: r,
-              backgroundColor: isStart
-                ? '#58CC02'
-                : isEnd
-                  ? '#FF9600'
-                  : 'rgba(28, 176, 246, 0.35)',
-            }}
-          />
-        );
-      })}
-      {trailB.map((pt, idx) => (
-        <View
-          key={`tb-${idx}`}
-          style={{
-            position: 'absolute',
-            left: pt[0] * size - 2,
-            top: pt[1] * size - 2,
-            width: 4,
-            height: 4,
-            borderRadius: 2,
-            backgroundColor: 'rgba(206, 130, 255, 0.35)',
-          }}
-        />
-      ))}
-    </>
-  );
-});
-
 export interface SignDemoPlayerProps {
   demo: SignDemoData;
   title?: string;
@@ -182,8 +54,9 @@ export interface SignDemoPlayerProps {
 }
 
 /**
- * Pure React Native offline 21-point animated hand-skeleton sign demonstration player.
- * Works identically on Web, Android, and iOS with zero native SVG/video dependencies.
+ * Offline animated hand-overlay sign demonstration player.
+ * Renders an illustrated palm-and-finger hand overlay on Web (SVG) and
+ * React Native (Android/iOS View silhouettes) with zero native SVG/video deps.
  */
 function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignDemoPlayerProps) {
   const theme = useTheme();
@@ -225,22 +98,21 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
 
   const activeFrame = isDynamic ? interpolateFrame(demo.frames, phase) : demo.frames[0];
 
-  // Wrist trajectory dots for dynamic signs (memoized so trail views never churn per frame)
-  const { trailA, trailB } = useMemo(() => {
-    if (!isDynamic) return { trailA: [] as [number, number][], trailB: [] as [number, number][] };
+  const { scaleA, scaleB, motionTrail } = useMemo(() => {
     return {
-      trailA: demo.frames.map((f) => f.a[0]),
-      trailB: demo.frames.filter((f) => f.b).map((f) => f.b![0]),
+      scaleA: computeHandScale(demo.frames, 'a'),
+      scaleB: computeHandScale(demo.frames, 'b'),
+      motionTrail: isDynamic ? computeMotionTrail(demo.frames, size) : null,
     };
-  }, [isDynamic, demo]);
+  }, [demo, isDynamic, size]);
 
   return (
     <View
       style={[
         styles.wrapper,
         {
-          backgroundColor: '#121E26',
-          borderColor: theme.border,
+          backgroundColor: '#111920',
+          borderColor: theme.isDark ? 'rgba(148, 163, 184, 0.18)' : theme.border,
           padding: compact ? Spacing.sm : Spacing.md,
         },
       ]}>
@@ -250,7 +122,7 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
           <Ionicons
             name={demo.hands === 2 ? 'people-outline' : 'hand-left-outline'}
             size={12}
-            color="#FFFFFF"
+            color="#2DD4BF"
           />
           <Text style={styles.badgeText}>
             {demo.hands === 2 ? '2 hands' : '1 hand'} · {isDynamic ? 'Motion' : 'Hold'}
@@ -263,37 +135,29 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
         )}
       </View>
 
-      {/* Square skeleton stage */}
+      {/* Square illustrated hand overlay stage */}
       <View style={[styles.stage, { width: size, height: size }]}>
-        {/* Subtle reference crosshair */}
-        <View style={styles.crosshairH} />
-        <View style={styles.crosshairV} />
-
-        {/* Motion trail dots (green = start, orange = end) */}
-        {isDynamic && <MotionTrails trailA={trailA} trailB={trailB} size={size} />}
-
-        {/* Secondary hand first (behind primary if overlapping) */}
-        {activeFrame?.b && (
-          <HandSkeletonLayer
-            points={activeFrame.b}
+        {activeFrame?.a ? (
+          <HandOverlayStage
             size={size}
-            boneColor="#CE82FF"
-            tipColor="#F5E4FF"
-            jointColor="#E2B5FF"
+            frameA={activeFrame.a}
+            frameB={activeFrame.b}
+            scaleA={scaleA}
+            scaleB={scaleB}
+            trail={motionTrail}
           />
-        )}
-
-        {/* Primary hand */}
-        {activeFrame?.a && (
-          <HandSkeletonLayer
-            points={activeFrame.a}
-            size={size}
-            boneColor="#1CB0F6"
-            tipColor="#58CC02"
-            jointColor="#FFFFFF"
-          />
-        )}
+        ) : null}
       </View>
+
+      {/* Two-hand contrast legend on static 2-hand demos */}
+      {demo.hands === 2 && !isDynamic && (
+        <View style={styles.twoHandLegend}>
+          <Text style={styles.legendText}>
+            <Text style={{ color: PRIMARY_HAND_PALETTE.palmTop }}>●</Text> Primary{' '}
+            <Text style={{ color: SECONDARY_HAND_PALETTE.palmTop }}>●</Text> Support
+          </Text>
+        </View>
+      )}
 
       {/* Controls & progress */}
       {isDynamic && (
@@ -302,20 +166,33 @@ function SignDemoPlayerInner({ demo, title, size = 210, compact = false }: SignD
             <View style={[styles.trackFill, { width: `${Math.round(phase * 100)}%` }]} />
           </View>
           <View style={styles.btnRow}>
-            <Pressable onPress={() => setPlaying((p) => !p)} style={styles.ctrlBtn}>
+            <Pressable
+              onPress={() => setPlaying((p) => !p)}
+              style={({ pressed }) => [styles.ctrlBtn, pressed && { opacity: 0.8 }]}>
               <Ionicons name={playing ? 'pause' : 'play'} size={14} color="#FFFFFF" />
               <Text style={styles.ctrlText}>{playing ? 'Pause' : 'Play'}</Text>
             </Pressable>
             <Pressable
               onPress={() => setSlowMo((s) => !s)}
-              style={[styles.ctrlBtn, slowMo && { backgroundColor: Palette.blue }]}>
+              style={({ pressed }) => [
+                styles.ctrlBtn,
+                slowMo && { backgroundColor: Palette.primary },
+                pressed && { opacity: 0.8 },
+              ]}>
               <Ionicons name="speedometer-outline" size={14} color="#FFFFFF" />
               <Text style={styles.ctrlText}>{slowMo ? '0.5× Slow' : '1× Speed'}</Text>
             </Pressable>
             <View style={{ flex: 1 }} />
             <Text style={styles.legendText}>
-              <Text style={{ color: '#58CC02' }}>●</Text> start{' '}
-              <Text style={{ color: '#FF9600' }}>●</Text> end
+              <Text style={{ color: '#14B8A6' }}>●</Text> start{' '}
+              <Text style={{ color: '#F59E0B' }}>●</Text> end
+              {demo.hands === 2 ? (
+                <>
+                  {' · '}
+                  <Text style={{ color: PRIMARY_HAND_PALETTE.palmTop }}>●</Text>/
+                  <Text style={{ color: SECONDARY_HAND_PALETTE.palmTop }}>●</Text>
+                </>
+              ) : null}
             </Text>
           </View>
         </View>
@@ -345,54 +222,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(20, 184, 166, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(45, 212, 191, 0.28)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  badgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  titleText: { color: '#DCE8F0', fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  badgeText: { color: '#F3F6F8', fontSize: 11, fontWeight: '700' },
+  titleText: { color: '#CBD5E1', fontSize: 12, fontWeight: '700', flexShrink: 1 },
   stage: {
     position: 'relative',
-    backgroundColor: '#0D171E',
+    backgroundColor: '#0B1117',
     borderRadius: Radius.md,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(148, 163, 184, 0.14)',
   },
-  crosshairH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: '50%',
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  crosshairV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: '50%',
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  twoHandLegend: {
+    width: '100%',
+    alignItems: 'center',
   },
   controls: { width: '100%', gap: 6 },
   track: {
     width: '100%',
     height: 5,
     borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
     overflow: 'hidden',
   },
   trackFill: {
     height: '100%',
-    backgroundColor: '#1CB0F6',
+    backgroundColor: '#14B8A6',
     borderRadius: 3,
   },
   btnRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
+    flexWrap: 'wrap',
   },
   ctrlBtn: {
     flexDirection: 'row',
@@ -400,11 +268,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     minHeight: 36,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radius.pill,
   },
   ctrlText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  legendText: { color: '#9BB0BE', fontSize: 11, fontWeight: '700' },
+  legendText: { color: '#94A3B8', fontSize: 11, fontWeight: '700' },
 });

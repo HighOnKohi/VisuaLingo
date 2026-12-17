@@ -10,11 +10,11 @@
 }
 
 ::selection {
-  background: rgba(76, 184, 0, 0.28);
+  background: rgba(15, 118, 110, 0.24);
 }
 
 *:focus-visible {
-  outline: 2px solid #169fe2;
+  outline: 2px solid #0f766e;
   outline-offset: 2px;
 }
 
@@ -23,17 +23,26 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  ::selection {
+    background: rgba(45, 212, 191, 0.28);
+  }
+
+  *:focus-visible {
+    outline: 2px solid #2dd4bf;
+    outline-offset: 2px;
+  }
+
   html,
   body {
-    background-color: #0e171d;
-    scrollbar-color: #2a404e #0e171d;
+    background-color: #0e1318;
+    scrollbar-color: #24303b #0e1318;
   }
 }
 
 @media (prefers-color-scheme: light) {
   html,
   body {
-    background-color: #f4f7fa;
-    scrollbar-color: #c5d4df #f4f7fa;
+    background-color: #f6f7f5;
+    scrollbar-color: #cbd5e1 #f6f7f5;
   }
 }

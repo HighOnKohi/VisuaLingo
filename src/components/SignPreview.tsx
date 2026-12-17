@@ -9,7 +9,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { SignDemoData } from '@/lib/types';
 
 export interface SignPreviewProps {
-  /** Offline 21-point hand-skeleton preview (bundled dataset or admin custom sign). */
+  /** Offline hand-overlay preview (bundled dataset or admin custom sign). */
   demo?: SignDemoData | null;
   /** Optional real video / GIF / image tutorial URL (YouTube, admin media_url, or custom preview_url). */
   videoUrl?: string | null;
@@ -26,14 +26,14 @@ export interface SignPreviewProps {
   compact?: boolean;
   /** Label for the real video tutorial option tab. */
   videoLabel?: string;
-  /** Default view when both hand preview and video tutorial exist (defaults to consistent 'skeleton'). */
-  defaultTab?: 'skeleton' | 'video';
+  /** Default view when both hand preview and video tutorial exist (defaults to 'hand'). */
+  defaultTab?: 'hand' | 'skeleton' | 'video';
 }
 
 /**
  * Unified sign demonstration widget used across Sign Guide, FIL → Sign, Practice, and Lessons.
  *
- * Shows the consistent 21-point animated Hand Preview (`SignDemoPlayer`) by default for all
+ * Shows the consistent animated Hand Preview (`SignDemoPlayer`) by default for all
  * signs (built-in & custom alike) and offers a clean one-tap toggle to watch the real
  * video/photo tutorial whenever a tutorial URL is available.
  */
@@ -47,25 +47,26 @@ export function SignPreview({
   videoHeight = 235,
   compact = false,
   videoLabel = 'Video Tutorial',
-  defaultTab = 'skeleton',
+  defaultTab = 'hand',
 }: SignPreviewProps) {
   const theme = useTheme();
   const hasDemo = Boolean(demo && demo.frames && demo.frames.length > 0);
   const embedTarget = videoUrl || referenceUrl || null;
   const hasVideo = Boolean(embedTarget);
 
+  const normalizedDefault: 'hand' | 'video' = defaultTab === 'video' ? 'video' : 'hand';
   const contextKey = `${title ?? ''}|${demo?.source ?? ''}|${demo?.frames?.length ?? 0}|${embedTarget ?? ''}`;
-  const [picked, setPicked] = useState<{ key: string; tab: 'skeleton' | 'video' } | null>(null);
+  const [picked, setPicked] = useState<{ key: string; tab: 'hand' | 'video' } | null>(null);
 
   if (!hasDemo && !hasVideo) return null;
 
-  const activeTab: 'skeleton' | 'video' =
+  const activeTab: 'hand' | 'video' =
     hasDemo && hasVideo
       ? picked && picked.key === contextKey
         ? picked.tab
-        : defaultTab
+        : normalizedDefault
       : hasDemo
-        ? 'skeleton'
+        ? 'hand'
         : 'video';
 
   return (
@@ -77,23 +78,23 @@ export function SignPreview({
             { backgroundColor: theme.muted, borderColor: theme.border },
           ]}>
           <Pressable
-            onPress={() => setPicked({ key: contextKey, tab: 'skeleton' })}
+            onPress={() => setPicked({ key: contextKey, tab: 'hand' })}
             style={[
               styles.toggleBtn,
-              activeTab === 'skeleton' && {
-                backgroundColor: '#121E26',
-                borderColor: Palette.blue,
+              activeTab === 'hand' && {
+                backgroundColor: '#111920',
+                borderColor: Palette.primary,
               },
             ]}>
             <Ionicons
               name="hand-left-outline"
               size={14}
-              color={activeTab === 'skeleton' ? '#FFFFFF' : theme.textSecondary}
+              color={activeTab === 'hand' ? '#FFFFFF' : theme.textSecondary}
             />
             <Text
               style={[
                 styles.toggleText,
-                { color: activeTab === 'skeleton' ? '#FFFFFF' : theme.text },
+                { color: activeTab === 'hand' ? '#FFFFFF' : theme.text },
               ]}>
               Hand Preview
             </Text>
@@ -104,8 +105,8 @@ export function SignPreview({
             style={[
               styles.toggleBtn,
               activeTab === 'video' && {
-                backgroundColor: Palette.blue,
-                borderColor: Palette.blueDark,
+                backgroundColor: Palette.primary,
+                borderColor: Palette.primaryDark,
               },
             ]}>
             <Ionicons
@@ -124,7 +125,7 @@ export function SignPreview({
         </View>
       )}
 
-      {activeTab === 'skeleton' && demo ? (
+      {activeTab === 'hand' && demo ? (
         <SignDemoPlayer
           demo={demo}
           title={title}
@@ -136,8 +137,8 @@ export function SignPreview({
           style={[
             styles.videoCard,
             {
-              backgroundColor: '#121E26',
-              borderColor: theme.border,
+              backgroundColor: '#111920',
+              borderColor: theme.isDark ? 'rgba(148, 163, 184, 0.18)' : theme.border,
               padding: compact ? Spacing.sm : Spacing.md,
             },
           ]}>
@@ -215,7 +216,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(28, 176, 246, 0.28)',
+    backgroundColor: 'rgba(20, 184, 166, 0.22)',
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: Radius.pill,

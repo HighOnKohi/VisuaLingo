@@ -140,7 +140,7 @@ const FSL_VIDEO_NOTE =
   'Authentic FSL sign: attach a verified FSL video clip in Admin Studio → Lesson Media (or view FSL Resources).';
 
 const FSL_TRAINED_DEMO_NOTE =
-  'Trained on authentic FSL landmark data (FSL-105 / Transactional FSL). Follow the animated hand skeleton preview for exact handshape, hand count, and movement path.';
+  'Trained on authentic FSL landmark data (FSL-105 / Transactional FSL). Follow the animated hand preview for exact handshape, hand count, and movement path.';
 
 const fslWord = (
   id: string,

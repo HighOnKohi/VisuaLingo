@@ -129,6 +129,38 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 
 type CapturePhase = 'idle' | 'countdown' | 'recording' | 'testing';
 
+type VideoFrameCallbackElement = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: () => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
+interface ScheduledFrameHandle {
+  kind: 'rvfc' | 'raf';
+  id: number;
+  video: VideoFrameCallbackElement | null;
+}
+
+function scheduleVideoTick(video: HTMLVideoElement | null, cb: () => void): ScheduledFrameHandle {
+  const v = video as VideoFrameCallbackElement | null;
+  if (v && typeof v.requestVideoFrameCallback === 'function') {
+    return { kind: 'rvfc', id: v.requestVideoFrameCallback(cb), video: v };
+  }
+  return { kind: 'raf', id: requestAnimationFrame(cb), video: null };
+}
+
+function cancelVideoTick(handle: ScheduledFrameHandle | null): void {
+  if (!handle) return;
+  if (handle.kind === 'rvfc' && handle.video && typeof handle.video.cancelVideoFrameCallback === 'function') {
+    try {
+      handle.video.cancelVideoFrameCallback(handle.id);
+      return;
+    } catch {
+      // Ignore if video already detached
+    }
+  }
+  cancelAnimationFrame(handle.id);
+}
+
 async function openTrainerCameraStream(
   facingMode: 'user' | 'environment',
   mobile: boolean,
@@ -431,7 +463,7 @@ export default function AdminSignTrainerDom({
     }
     let cancelled = false;
     let stream: MediaStream | null = null;
-    let rafId = 0;
+    let frameHandle: ScheduledFrameHandle | null = null;
 
     const mobile = isNativeMobileWebView();
     const maxOverlayWidth = mobile ? 384 : 640;
@@ -460,8 +492,7 @@ export default function AdminSignTrainerDom({
 
         setCamStatus('ready');
         const cachedCtx = canvasRef.current?.getContext('2d') ?? null;
-        let lastVideoTime = -1;
-        let lastInferAt = 0;
+        let lastSeenVideoTime = -1;
         let lastHandsReported = -1;
         let lastCountdownReported = -1;
 
@@ -501,24 +532,24 @@ export default function AdminSignTrainerDom({
         };
 
         const loop = () => {
+          frameHandle = null;
           if (cancelled) return;
-          rafId = requestAnimationFrame(loop);
+          const v = videoRef.current;
+          frameHandle = scheduleVideoTick(v, loop);
           if (typeof document !== 'undefined' && document.hidden) return;
 
-          const v = videoRef.current;
           const canvas = canvasRef.current;
           if (!v || !canvas || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) {
             return;
           }
 
-          const now = performance.now();
-          if (v.currentTime === lastVideoTime) return;
-          if (now - lastInferAt < 33 || tracker.isBusy()) return;
+          if (v.currentTime === lastSeenVideoTime) return;
+          lastSeenVideoTime = v.currentTime;
+          if (tracker.isBusy()) return;
 
+          const now = performance.now();
           const targetW = Math.min(v.videoWidth, maxOverlayWidth);
           const targetH = Math.max(1, Math.round((targetW * v.videoHeight) / v.videoWidth));
-          lastVideoTime = v.currentTime;
-          lastInferAt = now;
 
           tracker
             .detectVideoFrame(v, maxInferWidth, now)
@@ -624,9 +655,9 @@ export default function AdminSignTrainerDom({
                     const df = toRawDemoFrame(obs);
                     if (df) s.rawDemoFrames.push(df);
 
-                    // Auto-stop helper: detect motion followed by brief stillness
+                    // Auto-stop helper: detect motion followed by brief stillness using chronological captureTs
                     if (s.lastFrameVec) {
-                      const dt = Math.max(0.01, (frameNow - s.lastFrameVec.t) / 1000);
+                      const dt = Math.max(0.01, (detectRes.captureTs - s.lastFrameVec.t) / 1000);
                       const sc = (s.lastFrameVec.v[32] + fvec[32]) / 2 || 1;
                       const spd =
                         Math.hypot(
@@ -646,7 +677,7 @@ export default function AdminSignTrainerDom({
                         s.restSince = null;
                       }
                     }
-                    s.lastFrameVec = { t: frameNow, v: fvec };
+                    s.lastFrameVec = { t: detectRes.captureTs, v: fvec };
                   }
                 }
 
@@ -704,7 +735,7 @@ export default function AdminSignTrainerDom({
                   }
                 } else {
                   const fvec = obs.length > 0 ? frameVectorV1(obs) : null;
-                  const seg = s.testSegmenter.push(frameNow, fvec);
+                  const seg = s.testSegmenter.push(detectRes.captureTs, fvec);
                   if (seg) {
                     const pred = matchCustomDynamic(seg, [syntheticSign]);
                     const pct = Math.round(pred.confidence * 100);
@@ -724,7 +755,7 @@ export default function AdminSignTrainerDom({
             .catch(() => { });
         };
 
-        rafId = requestAnimationFrame(loop);
+        frameHandle = { kind: 'raf', id: requestAnimationFrame(loop), video: null };
       } catch (err) {
         if (!cancelled) {
           setCamStatus('error');
@@ -743,7 +774,8 @@ export default function AdminSignTrainerDom({
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      cancelVideoTick(frameHandle);
+      frameHandle = null;
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
   }, [captureMode, facingMode, retryKey, suspended, finalizeDynamicRecording, finalizeStaticRecording]);
@@ -1247,6 +1279,7 @@ const styles: Record<string, React.CSSProperties> = {
     color: '#F3F6F8',
     fontSize: 12,
     fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
     padding: '4px 10px',
     borderRadius: 999,
   },
@@ -1307,6 +1340,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     fontSize: 36,
     fontWeight: 800,
+    fontVariantNumeric: 'tabular-nums',
     boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
   },
   countdownLabel: {
@@ -1369,6 +1403,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 700,
     cursor: 'pointer',
+    transition: 'opacity 150ms ease, background-color 150ms ease',
   },
   secondaryActionBtn: {
     border: '1px solid rgba(255,255,255,0.16)',
@@ -1378,6 +1413,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 700,
     cursor: 'pointer',
+    transition: 'opacity 150ms ease, background-color 150ms ease',
   },
   privacyMicro: {
     fontSize: 11,
@@ -1482,12 +1518,15 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '6px 10px',
     fontSize: 12,
     fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
     cursor: 'pointer',
+    transition: 'opacity 150ms ease',
   },
   trimInfo: {
     fontSize: 11,
     color: '#94A3B8',
     fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
     marginLeft: 'auto',
   },
   emptyClipBox: {

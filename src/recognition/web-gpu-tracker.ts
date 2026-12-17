@@ -23,6 +23,8 @@ export interface WebConnection {
 export interface WebDetectResult {
   observations: HandObservation[];
   inferMs: number;
+  captureTs: number;
+  seq: number;
 }
 
 export interface WebGpuHandTracker {
@@ -41,6 +43,7 @@ export interface WebGpuHandTracker {
 
 let visionModulePromise: Promise<VisionModule> | null = null;
 let sharedTrackerPromise: Promise<WebGpuHandTracker> | null = null;
+let sharedModelBytesPromise: Promise<ArrayBuffer | null> | null = null;
 let imageLandmarkerPromise: Promise<{
   landmarker: HandLandmarkerInstance;
   delegateLabel: string;
@@ -67,6 +70,73 @@ function loadVisionModule(): Promise<VisionModule> {
   return visionModulePromise;
 }
 
+/**
+ * Fetches `DEFAULT_MODEL_URL` once and shares cloned transferable ArrayBuffers across
+ * workers so multi-worker startup incurs a single model download.
+ */
+function getSharedModelBytes(): Promise<ArrayBuffer | null> {
+  if (typeof fetch !== 'function') return Promise.resolve(null);
+  if (!sharedModelBytesPromise) {
+    sharedModelBytesPromise = fetch(DEFAULT_MODEL_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => {
+        sharedModelBytesPromise = null;
+        return null;
+      });
+  }
+  return sharedModelBytesPromise;
+}
+
+function isSoftwareGlRenderer(renderer: string): boolean {
+  return /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(renderer);
+}
+
+function probeOffscreenWebGl2(): { supported: boolean; isSoftware: boolean } {
+  if (typeof OffscreenCanvas === 'undefined') {
+    return { supported: false, isSoftware: false };
+  }
+  try {
+    const canvas = new OffscreenCanvas(1, 1);
+    const gl = canvas.getContext('webgl2', {
+      powerPreference: 'high-performance',
+    }) as WebGL2RenderingContext | null;
+    if (!gl) {
+      return { supported: false, isSoftware: false };
+    }
+    let isSoftware = false;
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+        isSoftware = isSoftwareGlRenderer(renderer);
+      }
+    } catch {
+      // Ignore masked renderer errors.
+    }
+    try {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Ignore context cleanup errors.
+    }
+    return { supported: true, isSoftware };
+  } catch {
+    return { supported: false, isSoftware: false };
+  }
+}
+
+function getTargetCpuPoolSize(): number {
+  if (typeof navigator === 'undefined') return 1;
+  const isMobileWebView =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView);
+  const isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 4;
+  if (isMobileWebView || isMobileUa || cores < 4) {
+    return 1;
+  }
+  return cores >= 8 ? 3 : 2;
+}
+
 function createHighPerfGlCanvas(): {
   canvas: HTMLCanvasElement | OffscreenCanvas;
   gl: WebGL2RenderingContext | null;
@@ -81,12 +151,6 @@ function createHighPerfGlCanvas(): {
   try {
     gl = canvas.getContext('webgl2', {
       powerPreference: 'high-performance',
-      antialias: false,
-      alpha: false,
-      depth: false,
-      stencil: false,
-      preserveDrawingBuffer: false,
-      desynchronized: true,
     }) as WebGL2RenderingContext | null;
   } catch {
     gl = null;
@@ -98,7 +162,7 @@ function createHighPerfGlCanvas(): {
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       if (dbg) {
         const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-        isSoftware = /swiftshader|llvmpipe|software|mesa offscreen/i.test(renderer);
+        isSoftware = isSoftwareGlRenderer(renderer);
       }
     } catch {
       // Ignore masked renderer errors.
@@ -123,6 +187,13 @@ function extractObservations(result: {
     observations.push({ landmarks: pts, handedness: handed });
   }
   return observations;
+}
+
+function average(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < nums.length; i++) sum += nums[i];
+  return sum / nums.length;
 }
 
 // Classic worker script: dynamic `import(bundleUrl)` loads MediaPipe ESM while global `importScripts`
@@ -155,74 +226,70 @@ self.onmessage = async (event) => {
 
   if (msg.type === 'init') {
     try {
-      if (typeof OffscreenCanvas === 'undefined') {
-        throw new Error('OffscreenCanvas unavailable in worker');
-      }
-      const glCanvas = new OffscreenCanvas(1, 1);
-      const gl = glCanvas.getContext('webgl2', {
-        powerPreference: 'high-performance',
-        antialias: false,
-        alpha: false,
-        depth: false,
-        stencil: false,
-        preserveDrawingBuffer: false,
-        desynchronized: true,
-      });
-      if (!gl) {
-        throw new Error('WebGL2 unavailable in worker');
-      }
+      const requestedDelegate = msg.delegate === 'CPU' ? 'CPU' : 'GPU';
+      const initialHands = msg.numHands === 1 ? 1 : 2;
+      currentHands = initialHands;
 
-      glCanvas.addEventListener('webglcontextlost', () => {
-        try {
-          self.postMessage({ type: 'context-lost' });
-        } catch {}
-      });
-
+      let glCanvas = null;
       let isSoftware = false;
-      try {
-        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-        if (dbg) {
-          const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-          isSoftware = /swiftshader|llvmpipe|software|mesa offscreen/i.test(renderer);
+
+      if (requestedDelegate === 'GPU') {
+        if (typeof OffscreenCanvas === 'undefined') {
+          throw new Error('OffscreenCanvas unavailable in worker');
         }
-      } catch {}
+        glCanvas = new OffscreenCanvas(1, 1);
+        const gl = glCanvas.getContext('webgl2', {
+          powerPreference: 'high-performance',
+        });
+        if (!gl) {
+          throw new Error('WebGL2 unavailable in worker');
+        }
+        glCanvas.addEventListener('webglcontextlost', () => {
+          try {
+            self.postMessage({ type: 'context-lost' });
+          } catch {}
+        });
+        try {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          if (dbg) {
+            const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+            isSoftware = /swiftshader|llvmpipe|software|mesa offscreen|microsoft basic render/i.test(renderer);
+          }
+        } catch {}
+      }
 
       const mod = await import(msg.bundleUrl);
       const { FilesetResolver, HandLandmarker } = mod;
       const vision = await FilesetResolver.forVisionTasks(msg.wasmUrl);
 
-      const createWith = (delegate) =>
-        HandLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath: msg.modelUrl, delegate },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.5,
-          minHandPresenceConfidence: 0.4,
-          minTrackingConfidence: 0.35,
-          canvas: glCanvas,
-        });
+      const baseOpts = msg.modelBuffer
+        ? { modelAssetBuffer: new Uint8Array(msg.modelBuffer), delegate: requestedDelegate }
+        : { modelAssetPath: msg.modelUrl, delegate: requestedDelegate };
 
-      let delegateLabel = isSoftware ? 'WebGL2 GPU (SW)' : 'WebGL2 GPU (Worker)';
-      try {
-        landmarker = await createWith('GPU');
-      } catch (gpuErr) {
-        if (isSoftware) {
-          landmarker = await createWith('CPU');
-          delegateLabel = 'WASM CPU (Worker)';
-        } else {
-          throw gpuErr;
-        }
-      }
+      landmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: baseOpts,
+        runningMode: 'VIDEO',
+        numHands: initialHands,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.4,
+        minTrackingConfidence: 0.35,
+        ...(glCanvas ? { canvas: glCanvas } : {}),
+      });
+
+      const delegateLabel =
+        requestedDelegate === 'GPU'
+          ? (isSoftware ? 'WebGL2 GPU (SW)' : 'WebGL2 GPU (Worker)')
+          : 'WASM XNNPACK (Worker)';
 
       const connections = (HandLandmarker.HAND_CONNECTIONS || []).map((c) => ({
         start: c.start,
         end: c.end,
       }));
-      self.postMessage({ type: 'ready', delegateLabel, connections });
+      self.postMessage({ type: 'ready', delegateLabel, isSoftware, connections });
     } catch (err) {
       self.postMessage({
         type: 'init-error',
-        message: err && err.message ? err.message : String(err || 'Worker GPU init failed'),
+        message: err && err.message ? err.message : String(err || 'Worker init failed'),
       });
     }
     return;
@@ -242,18 +309,31 @@ self.onmessage = async (event) => {
     const bitmap = msg.bitmap;
     try {
       if (!landmarker || !bitmap) {
-        self.postMessage({ type: 'result', id: msg.id, observations: [], inferMs: 0 });
+        self.postMessage({
+          type: 'result',
+          id: msg.id,
+          captureTs: msg.captureTs,
+          observations: [],
+          inferMs: 0,
+        });
         return;
       }
       const t0 = performance.now();
       const raw = landmarker.detectForVideo(bitmap, msg.timestampMs);
       const inferMs = performance.now() - t0;
       const observations = toPlainObs(raw);
-      self.postMessage({ type: 'result', id: msg.id, observations, inferMs });
+      self.postMessage({
+        type: 'result',
+        id: msg.id,
+        captureTs: msg.captureTs,
+        observations,
+        inferMs,
+      });
     } catch (err) {
       self.postMessage({
         type: 'detect-error',
         id: msg.id,
+        captureTs: msg.captureTs,
         message: err && err.message ? err.message : String(err || 'Worker inference error'),
       });
     } finally {
@@ -275,35 +355,59 @@ self.onmessage = async (event) => {
 };
 `;
 
-async function createWorkerTracker(): Promise<WebGpuHandTracker> {
-  if (
-    typeof Worker === 'undefined' ||
-    typeof OffscreenCanvas === 'undefined' ||
-    typeof createImageBitmap !== 'function' ||
-    typeof URL === 'undefined' ||
-    typeof Blob === 'undefined'
-  ) {
-    throw new Error('WebGL2 OffscreenCanvas Worker unsupported in this browser.');
-  }
+interface WorkerSlotResult {
+  observations: HandObservation[];
+  inferMs: number;
+  captureTs: number;
+  id: number;
+}
 
+interface WorkerSlot {
+  readonly delegate: 'GPU' | 'CPU';
+  readonly isSoftware: boolean;
+  readonly connections: WebConnection[];
+  readonly delegateLabel: string;
+  busy: boolean;
+  disposed: boolean;
+  detect: (id: number, bitmap: ImageBitmap, captureTs: number) => Promise<WorkerSlotResult | null>;
+  setNumHands: (numHands: 1 | 2) => void;
+  disposeWhenIdle: () => void;
+  forceDispose: () => void;
+}
+
+async function spawnWorkerSlot(
+  delegate: 'GPU' | 'CPU',
+  numHands: 1 | 2,
+  modelBytes: ArrayBuffer | null,
+  onFatalLoss?: (slot: WorkerSlot) => void,
+): Promise<WorkerSlot> {
   const blob = new Blob([WORKER_SCRIPT], { type: 'application/javascript' });
   const blobUrl = URL.createObjectURL(blob);
   const worker = new Worker(blobUrl);
 
-  return await new Promise<WebGpuHandTracker>((resolve, reject) => {
+  return await new Promise<WorkerSlot>((resolve, reject) => {
     let settled = false;
     let disposed = false;
-    let inFlight = false;
-    let reqSeq = 0;
-    let supportsResizeBitmap: boolean | null = null;
-    let captureCanvas: HTMLCanvasElement | null = null;
-    let captureCtx: CanvasRenderingContext2D | null = null;
+    let retiring = false;
+    let lastWorkerTs = 0;
+    let retireTimer: number | null = null;
     let pending: {
       id: number;
-      resolve: (res: WebDetectResult | null) => void;
+      resolve: (res: WorkerSlotResult | null) => void;
     } | null = null;
+    let slotRef: WorkerSlot | null = null;
 
     const cleanup = () => {
+      if (retireTimer !== null) {
+        window.clearTimeout(retireTimer);
+        retireTimer = null;
+      }
+      if (disposed) return;
+      disposed = true;
+      if (slotRef) {
+        slotRef.disposed = true;
+        slotRef.busy = false;
+      }
       try {
         worker.postMessage({ type: 'dispose' });
       } catch {
@@ -313,33 +417,35 @@ async function createWorkerTracker(): Promise<WebGpuHandTracker> {
       URL.revokeObjectURL(blobUrl);
     };
 
+    const resolvePending = (res: WorkerSlotResult | null) => {
+      const p = pending;
+      pending = null;
+      if (slotRef) slotRef.busy = retiring || disposed;
+      p?.resolve(res);
+      if (retiring && !disposed) {
+        cleanup();
+      }
+    };
+
     const timeoutId = window.setTimeout(() => {
       if (!settled) {
         settled = true;
         cleanup();
-        reject(new Error('GPU worker initialization timed out.'));
+        reject(new Error(`${delegate} worker initialization timed out.`));
       }
-    }, 12000);
-
-    const resolvePending = (res: WebDetectResult | null) => {
-      inFlight = false;
-      const p = pending;
-      pending = null;
-      p?.resolve(res);
-    };
+    }, 15000);
 
     worker.onerror = (ev) => {
-      const msg = ev?.message || 'GPU worker crashed.';
+      const msg = ev?.message || `${delegate} worker crashed.`;
       if (!settled) {
         settled = true;
         window.clearTimeout(timeoutId);
         cleanup();
         reject(new Error(msg));
       } else {
-        disposed = true;
-        sharedTrackerPromise = null;
         resolvePending(null);
         cleanup();
+        if (slotRef && onFatalLoss) onFatalLoss(slotRef);
       }
     };
 
@@ -350,104 +456,65 @@ async function createWorkerTracker(): Promise<WebGpuHandTracker> {
       if (data.type === 'ready' && !settled) {
         settled = true;
         window.clearTimeout(timeoutId);
-
-        const tracker: WebGpuHandTracker = {
-          connections: Array.isArray(data.connections) ? data.connections : [],
-          delegateLabel: String(data.delegateLabel || 'WebGL2 GPU (Worker)'),
-          isWorker: true,
-          isBusy: () => inFlight || disposed,
-          setNumHands: async (numHands: 1 | 2) => {
-            if (!disposed) {
-              worker.postMessage({ type: 'setOptions', numHands });
+        const connections: WebConnection[] = Array.isArray(data.connections) ? data.connections : [];
+        const slot: WorkerSlot = {
+          delegate,
+          isSoftware: Boolean(data.isSoftware),
+          connections,
+          delegateLabel: String(
+            data.delegateLabel || (delegate === 'GPU' ? 'WebGL2 GPU (Worker)' : 'WASM XNNPACK (Worker)'),
+          ),
+          busy: false,
+          disposed: false,
+          detect: (id: number, bitmap: ImageBitmap, captureTs: number) => {
+            if (disposed || retiring) {
+              bitmap.close();
+              return Promise.resolve(null);
             }
-          },
-          detectVideoFrame: async (video, maxWidth, timestampMs) => {
-            if (inFlight || disposed) return null;
-            const vw = video.videoWidth;
-            const vh = video.videoHeight;
-            if (!vw || !vh || video.readyState < 2) return null;
-
-            inFlight = true;
-            let bitmap: ImageBitmap | null = null;
-            try {
-              if (vw <= maxWidth) {
-                bitmap = await createImageBitmap(video);
-              } else {
-                const dstW = maxWidth;
-                const dstH = Math.max(1, Math.round((dstW * vh) / vw));
-                if (supportsResizeBitmap !== false) {
-                  try {
-                    const resized = await createImageBitmap(video, {
-                      resizeWidth: dstW,
-                      resizeHeight: dstH,
-                      resizeQuality: 'low',
-                    });
-                    if (resized.width === dstW) {
-                      supportsResizeBitmap = true;
-                      bitmap = resized;
-                    } else {
-                      resized.close();
-                      supportsResizeBitmap = false;
-                    }
-                  } catch {
-                    supportsResizeBitmap = false;
-                  }
-                }
-                if (!bitmap) {
-                  if (!captureCanvas) {
-                    captureCanvas = document.createElement('canvas');
-                    captureCtx = captureCanvas.getContext('2d', {
-                      alpha: false,
-                      desynchronized: true,
-                    });
-                  }
-                  if (captureCanvas.width !== dstW || captureCanvas.height !== dstH) {
-                    captureCanvas.width = dstW;
-                    captureCanvas.height = dstH;
-                  }
-                  if (!captureCtx) {
-                    inFlight = false;
-                    return null;
-                  }
-                  captureCtx.drawImage(video, 0, 0, dstW, dstH);
-                  bitmap = await createImageBitmap(captureCanvas);
-                }
-              }
-
-              if (disposed) {
+            slot.busy = true;
+            const workerTs = Math.max(Math.floor(captureTs), lastWorkerTs + 1);
+            lastWorkerTs = workerTs;
+            return new Promise<WorkerSlotResult | null>((resFrame) => {
+              pending = { id, resolve: resFrame };
+              try {
+                worker.postMessage(
+                  { type: 'detect', id, bitmap, timestampMs: workerTs, captureTs },
+                  [bitmap],
+                );
+              } catch {
                 bitmap.close();
-                inFlight = false;
-                return null;
+                pending = null;
+                slot.busy = retiring || disposed;
+                resFrame(null);
               }
-
-              const id = ++reqSeq;
-              const ts = nextMonotonicTs(timestampMs ?? performance.now());
-              return await new Promise<WebDetectResult | null>((resFrame) => {
-                pending = { id, resolve: resFrame };
-                try {
-                  worker.postMessage({ type: 'detect', id, bitmap, timestampMs: ts }, [bitmap!]);
-                } catch {
-                  bitmap?.close();
-                  pending = null;
-                  inFlight = false;
-                  resFrame(null);
-                }
-              });
-            } catch {
-              bitmap?.close();
-              inFlight = false;
-              return null;
+            });
+          },
+          setNumHands: (nextHands: 1 | 2) => {
+            if (!disposed && !retiring) {
+              worker.postMessage({ type: 'setOptions', numHands: nextHands });
             }
           },
-          dispose: () => {
-            if (disposed) return;
-            disposed = true;
+          disposeWhenIdle: () => {
+            if (disposed || retiring) return;
+            retiring = true;
+            slot.busy = true;
+            if (!pending) {
+              cleanup();
+            } else {
+              retireTimer = window.setTimeout(() => {
+                resolvePending(null);
+                cleanup();
+              }, 1500);
+            }
+          },
+          forceDispose: () => {
+            retiring = true;
             resolvePending(null);
             cleanup();
           },
         };
-
-        resolve(tracker);
+        slotRef = slot;
+        resolve(slot);
         return;
       }
 
@@ -455,15 +522,14 @@ async function createWorkerTracker(): Promise<WebGpuHandTracker> {
         settled = true;
         window.clearTimeout(timeoutId);
         cleanup();
-        reject(new Error(String(data.message || 'Worker GPU initialization failed.')));
+        reject(new Error(String(data.message || `${delegate} worker init failed.`)));
         return;
       }
 
       if (data.type === 'context-lost') {
-        disposed = true;
-        sharedTrackerPromise = null;
         resolvePending(null);
         cleanup();
+        if (slotRef && onFatalLoss) onFatalLoss(slotRef);
         return;
       }
 
@@ -472,9 +538,11 @@ async function createWorkerTracker(): Promise<WebGpuHandTracker> {
           resolvePending({
             observations: Array.isArray(data.observations) ? data.observations : [],
             inferMs: typeof data.inferMs === 'number' ? data.inferMs : 0,
+            captureTs: typeof data.captureTs === 'number' ? data.captureTs : performance.now(),
+            id: data.id,
           });
-        } else {
-          inFlight = false;
+        } else if (slotRef) {
+          slotRef.busy = retiring || disposed;
         }
         return;
       }
@@ -482,19 +550,322 @@ async function createWorkerTracker(): Promise<WebGpuHandTracker> {
       if (data.type === 'detect-error') {
         if (pending && pending.id === data.id) {
           resolvePending(null);
-        } else {
-          inFlight = false;
+        } else if (slotRef) {
+          slotRef.busy = retiring || disposed;
         }
       }
     };
 
-    worker.postMessage({
+    const bufCopy = modelBytes ? modelBytes.slice(0) : null;
+    const initPayload = {
       type: 'init',
+      delegate,
+      numHands,
       bundleUrl: DEFAULT_BUNDLE_URL,
       wasmUrl: DEFAULT_WASM_URL,
       modelUrl: DEFAULT_MODEL_URL,
-    });
+      modelBuffer: bufCopy,
+    };
+    if (bufCopy) {
+      worker.postMessage(initPayload, [bufCopy]);
+    } else {
+      worker.postMessage(initPayload);
+    }
   });
+}
+
+async function createAdaptiveWorkerTracker(): Promise<WebGpuHandTracker> {
+  if (
+    typeof Worker === 'undefined' ||
+    typeof createImageBitmap !== 'function' ||
+    typeof URL === 'undefined' ||
+    typeof Blob === 'undefined'
+  ) {
+    throw new Error('Web Worker ImageBitmap pipeline unsupported in this browser.');
+  }
+
+  const cpuPoolSize = getTargetCpuPoolSize();
+  const modelBytes = await getSharedModelBytes();
+  const glProbe = probeOffscreenWebGl2();
+
+  let disposed = false;
+  let slots: WorkerSlot[] = [];
+  let activeDelegate: 'GPU' | 'CPU' = 'GPU';
+  let currentLabel = 'WebGL2 GPU (Worker)';
+  let activeNumHands: 1 | 2 = 2;
+  let nextSlotIdx = 0;
+  let reqSeq = 0;
+  let lastDeliveredSeq = 0;
+
+  let supportsResizeBitmap: boolean | null = null;
+  let captureCanvas: HTMLCanvasElement | null = null;
+  let captureCtx: CanvasRenderingContext2D | null = null;
+
+  // Adaptive promotion state (GPU -> parallel XNNPACK CPU pool when ANGLE stalls, with safety verify)
+  let promotionAttempted = false;
+  let promotionInFlight = false;
+  let postPromoVerify = false;
+  let prePromoGpuMs = 0;
+  let gpuWarmupSkipped = 0;
+  const gpuHandSamples: number[] = [];
+  const cpuVerifySamples: number[] = [];
+
+  const handleFatalLoss = (lostSlot: WorkerSlot) => {
+    slots = slots.filter((s) => s !== lostSlot);
+    if (slots.length === 0 && !disposed) {
+      disposed = true;
+      sharedTrackerPromise = null;
+    }
+  };
+
+  const spawnCpuPool = async (count: number, numHands: 1 | 2): Promise<WorkerSlot[]> => {
+    const loaders = Array.from({ length: count }, () =>
+      spawnWorkerSlot('CPU', numHands, modelBytes, handleFatalLoss),
+    );
+    return await Promise.all(loaders);
+  };
+
+  // Start CPU pool immediately if WebGL2 is missing or software (e.g. SwiftShader/llvmpipe),
+  // otherwise start fast on a single GPU worker and auto-promote if real 2-hand inference is slow.
+  if (!glProbe.supported || glProbe.isSoftware) {
+    slots = await spawnCpuPool(cpuPoolSize, activeNumHands);
+    activeDelegate = 'CPU';
+    currentLabel = cpuPoolSize > 1 ? `WASM XNNPACK ×${cpuPoolSize}` : 'WASM XNNPACK (Worker)';
+    promotionAttempted = true;
+  } else {
+    try {
+      const gpuSlot = await spawnWorkerSlot('GPU', activeNumHands, modelBytes, handleFatalLoss);
+      if (gpuSlot.isSoftware && cpuPoolSize > 1) {
+        gpuSlot.forceDispose();
+        slots = await spawnCpuPool(cpuPoolSize, activeNumHands);
+        activeDelegate = 'CPU';
+        currentLabel = `WASM XNNPACK ×${cpuPoolSize}`;
+        promotionAttempted = true;
+      } else {
+        slots = [gpuSlot];
+        activeDelegate = 'GPU';
+        currentLabel = gpuSlot.delegateLabel;
+      }
+    } catch {
+      slots = await spawnCpuPool(cpuPoolSize, activeNumHands);
+      activeDelegate = 'CPU';
+      currentLabel = cpuPoolSize > 1 ? `WASM XNNPACK ×${cpuPoolSize}` : 'WASM XNNPACK (Worker)';
+      promotionAttempted = true;
+    }
+  }
+
+  const baseConnections = slots[0]?.connections ?? [];
+
+  const startCpuPromotion = (gpuAvgMs: number) => {
+    if (disposed || promotionAttempted || promotionInFlight || cpuPoolSize < 2) return;
+    promotionAttempted = true;
+    promotionInFlight = true;
+    prePromoGpuMs = gpuAvgMs;
+
+    spawnCpuPool(cpuPoolSize, activeNumHands)
+      .then((newCpuSlots) => {
+        if (disposed) {
+          newCpuSlots.forEach((s) => s.forceDispose());
+          return;
+        }
+        newCpuSlots.forEach((s) => s.setNumHands(activeNumHands));
+        const oldSlots = slots;
+        slots = newCpuSlots;
+        nextSlotIdx = 0;
+        activeDelegate = 'CPU';
+        currentLabel = `WASM XNNPACK ×${newCpuSlots.length}`;
+        promotionInFlight = false;
+        postPromoVerify = true;
+        cpuVerifySamples.length = 0;
+        oldSlots.forEach((s) => s.disposeWhenIdle());
+      })
+      .catch(() => {
+        promotionInFlight = false;
+      });
+  };
+
+  const rollbackToGpu = () => {
+    if (disposed || promotionInFlight) return;
+    promotionInFlight = true;
+    spawnWorkerSlot('GPU', activeNumHands, modelBytes, handleFatalLoss)
+      .then((gpuSlot) => {
+        if (disposed) {
+          gpuSlot.forceDispose();
+          return;
+        }
+        gpuSlot.setNumHands(activeNumHands);
+        const oldSlots = slots;
+        slots = [gpuSlot];
+        nextSlotIdx = 0;
+        activeDelegate = 'GPU';
+        currentLabel = gpuSlot.delegateLabel;
+        promotionInFlight = false;
+        oldSlots.forEach((s) => s.disposeWhenIdle());
+      })
+      .catch(() => {
+        promotionInFlight = false;
+      });
+  };
+
+  const observeSample = (inferMs: number, handCount: number) => {
+    if (handCount === 0 || disposed) return;
+
+    if (activeDelegate === 'GPU' && !promotionAttempted && !promotionInFlight && cpuPoolSize >= 2) {
+      if (gpuWarmupSkipped < 2) {
+        gpuWarmupSkipped += 1;
+        return;
+      }
+      gpuHandSamples.push(inferMs);
+      if (gpuHandSamples.length > 5) gpuHandSamples.shift();
+      const recent3 = gpuHandSamples.slice(-3);
+      const recent3Avg = average(recent3);
+      const rollingAvg = average(gpuHandSamples);
+      if (
+        (recent3.length >= 3 && recent3Avg >= 75) ||
+        (gpuHandSamples.length >= 5 && rollingAvg >= 55)
+      ) {
+        startCpuPromotion(gpuHandSamples.length >= 5 ? rollingAvg : recent3Avg);
+      }
+      return;
+    }
+
+    if (activeDelegate === 'CPU' && postPromoVerify) {
+      cpuVerifySamples.push(inferMs);
+      if (cpuVerifySamples.length >= 6) {
+        postPromoVerify = false;
+        const effectivePoolMs = average(cpuVerifySamples) / Math.max(1, slots.length);
+        if (effectivePoolMs > prePromoGpuMs * 0.95 && glProbe.supported && !glProbe.isSoftware) {
+          rollbackToGpu();
+        }
+      }
+    }
+  };
+
+  const pickIdleSlot = (): WorkerSlot | null => {
+    if (disposed || slots.length === 0) return null;
+    for (let k = 0; k < slots.length; k++) {
+      const idx = (nextSlotIdx + k) % slots.length;
+      const cand = slots[idx];
+      if (!cand.busy && !cand.disposed) {
+        nextSlotIdx = (idx + 1) % slots.length;
+        return cand;
+      }
+    }
+    return null;
+  };
+
+  const extractBitmap = async (
+    video: HTMLVideoElement,
+    maxWidth: number,
+  ): Promise<ImageBitmap | null> => {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (vw <= maxWidth) {
+      return await createImageBitmap(video);
+    }
+
+    const dstW = maxWidth;
+    const dstH = Math.max(1, Math.round((dstW * vh) / vw));
+    if (supportsResizeBitmap !== false) {
+      try {
+        const resized = await createImageBitmap(video, {
+          resizeWidth: dstW,
+          resizeHeight: dstH,
+          resizeQuality: 'low',
+        });
+        if (resized.width === dstW) {
+          supportsResizeBitmap = true;
+          return resized;
+        }
+        resized.close();
+        supportsResizeBitmap = false;
+      } catch {
+        supportsResizeBitmap = false;
+      }
+    }
+
+    if (!captureCanvas) {
+      captureCanvas = document.createElement('canvas');
+      captureCtx = captureCanvas.getContext('2d', {
+        alpha: false,
+        desynchronized: true,
+      });
+    }
+    if (captureCanvas.width !== dstW || captureCanvas.height !== dstH) {
+      captureCanvas.width = dstW;
+      captureCanvas.height = dstH;
+    }
+    if (!captureCtx) return null;
+    captureCtx.drawImage(video, 0, 0, dstW, dstH);
+    return await createImageBitmap(captureCanvas);
+  };
+
+  return {
+    connections: baseConnections,
+    get delegateLabel() {
+      return currentLabel;
+    },
+    isWorker: true,
+    isBusy: () => disposed || slots.length === 0 || slots.every((s) => s.busy || s.disposed),
+    setNumHands: async (numHands: 1 | 2) => {
+      if (numHands !== activeNumHands && !disposed) {
+        activeNumHands = numHands;
+        for (let i = 0; i < slots.length; i++) {
+          slots[i].setNumHands(numHands);
+        }
+      }
+    },
+    detectVideoFrame: async (video, maxWidth, timestampMs) => {
+      if (disposed || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        return null;
+      }
+      const slot = pickIdleSlot();
+      if (!slot) return null;
+
+      // Reserve slot synchronously across `await createImageBitmap` so concurrent frames use another slot.
+      slot.busy = true;
+      let bitmap: ImageBitmap | null = null;
+      try {
+        bitmap = await extractBitmap(video, maxWidth);
+        if (!bitmap || disposed || slot.disposed) {
+          bitmap?.close();
+          slot.busy = false;
+          return null;
+        }
+
+        const seq = ++reqSeq;
+        const captureTs = nextMonotonicTs(timestampMs ?? performance.now());
+        const res = await slot.detect(seq, bitmap, captureTs);
+        bitmap = null;
+        if (!res) return null;
+
+        observeSample(res.inferMs, res.observations.length);
+
+        // Enforce strict chronological output across parallel workers.
+        if (res.id <= lastDeliveredSeq) {
+          return null;
+        }
+        lastDeliveredSeq = res.id;
+        return {
+          observations: res.observations,
+          inferMs: res.inferMs,
+          captureTs: res.captureTs,
+          seq: res.id,
+        };
+      } catch {
+        bitmap?.close();
+        if (!slot.disposed) slot.busy = false;
+        return null;
+      }
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      const toClose = slots;
+      slots = [];
+      toClose.forEach((s) => s.forceDispose());
+    },
+  };
 }
 
 async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
@@ -520,7 +891,7 @@ async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
   let landmarker: HandLandmarkerInstance;
   let delegateLabel = gl ? (isSoftware ? 'WebGL2 GPU (SW)' : 'WebGL2 GPU') : 'WASM CPU';
 
-  if (gl) {
+  if (gl && !isSoftware) {
     try {
       landmarker = await createWith('GPU', true);
     } catch {
@@ -534,11 +905,11 @@ async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
     }
   } else {
     try {
-      landmarker = await createWith('GPU', false);
-      delegateLabel = 'WebGL GPU';
-    } catch {
       landmarker = await createWith('CPU', false);
       delegateLabel = 'WASM CPU';
+    } catch {
+      landmarker = await createWith('GPU', false);
+      delegateLabel = 'WebGL GPU';
     }
   }
 
@@ -548,6 +919,7 @@ async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
   }));
 
   let inFlight = false;
+  let seq = 0;
   let activeHands: 1 | 2 = 2;
   let inferCanvas: HTMLCanvasElement | null = null;
   let inferCtx: CanvasRenderingContext2D | null = null;
@@ -589,13 +961,15 @@ async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
           }
         }
 
-        const ts = nextMonotonicTs(timestampMs ?? performance.now());
+        const captureTs = nextMonotonicTs(timestampMs ?? performance.now());
         const t0 = performance.now();
-        const result = landmarker.detectForVideo(detectInput, ts);
+        const result = landmarker.detectForVideo(detectInput, captureTs);
         const inferMs = performance.now() - t0;
         return {
           observations: extractObservations(result),
           inferMs,
+          captureTs,
+          seq: ++seq,
         };
       } finally {
         inFlight = false;
@@ -612,13 +986,13 @@ async function createMainThreadTracker(): Promise<WebGpuHandTracker> {
 }
 
 /**
- * Shared singleton WebGL2 GPU hand tracker reused across Camera Practice, Sign Guide,
- * Lessons/Quizzes, and Admin Sign Trainer. Prefers a dedicated WebGL2 Worker so 2-hand
- * inference never stalls the UI thread, with automatic high-performance main-thread fallback.
+ * Shared singleton Web hand tracker reused across Camera Practice, Sign Guide, Lessons/Quizzes,
+ * and Admin Sign Trainer. Starts on a dedicated WebGL2 Worker and auto-promotes to a parallel
+ * XNNPACK WASM worker pool on desktops where browser ANGLE D3D11 stalls 2-hand WebGL2.
  */
 export function getSharedWebGpuTracker(): Promise<WebGpuHandTracker> {
   if (!sharedTrackerPromise) {
-    sharedTrackerPromise = createWorkerTracker()
+    sharedTrackerPromise = createAdaptiveWorkerTracker()
       .catch(() => createMainThreadTracker())
       .catch((err) => {
         sharedTrackerPromise = null;

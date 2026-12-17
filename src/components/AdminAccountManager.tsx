@@ -6,10 +6,18 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
+import {
+  AdminActionFooter,
+  AdminBanner,
+  AdminEditorSheet,
+  AdminSearchBar,
+  AdminSegmentedFilter,
+  AdminStatStrip,
+} from '@/components/AdminPrimitives';
 import { Card, Chip, ChunkyButton, StatusBadge } from '@/components/ui';
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
@@ -38,6 +46,8 @@ function samePermissions(a: AccountPermissions, b: AccountPermissions): boolean 
  */
 export function AdminAccountManager() {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isWideGrid = width >= 720;
   const { isAppManager } = useApp();
 
   const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
@@ -89,6 +99,27 @@ export function AdminAccountManager() {
       active = false;
     };
   }, [isAppManager]);
+
+  const roleCounts = useMemo(() => {
+    let admins = 0;
+    let staffOnly = 0;
+    for (const acc of accounts) {
+      const resolved = resolvePermissions(acc);
+      if (acc.is_admin) {
+        admins += 1;
+      } else if (countEnabledPermissions(resolved) > 0) {
+        staffOnly += 1;
+      }
+    }
+    const staffTotal = admins + staffOnly;
+    return {
+      total: accounts.length,
+      admins,
+      staff: staffOnly,
+      staffTotal,
+      learners: accounts.length - staffTotal,
+    };
+  }, [accounts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -158,55 +189,49 @@ export function AdminAccountManager() {
 
   return (
     <View style={styles.root}>
-      <Card style={[styles.infoCard, { backgroundColor: theme.purpleSoft, borderColor: theme.accentPurple }]}>
-        <View style={styles.infoHeader}>
-          <Ionicons name="shield-checkmark" size={20} color={theme.accentPurple} />
-          <Text style={[styles.infoTitle, { color: theme.accentPurple }]}>
-            App Manager account controls
-          </Text>
-        </View>
-        <Text style={[styles.infoBody, { color: theme.text }]}>
-          Customize which Admin Studio tools each user can access. App Manager status can only be
-          changed directly in the database, and App Manager accounts are hidden and protected here.
+      {/* Calm, restrained security note bar */}
+      <View
+        style={[
+          styles.noteBar,
+          { backgroundColor: theme.elevated, borderColor: theme.border },
+        ]}>
+        <Ionicons
+          name="shield-checkmark-outline"
+          size={18}
+          color={theme.accentPurple}
+          style={styles.noteIcon}
+        />
+        <Text style={[styles.noteText, { color: theme.textSecondary }]}>
+          <Text style={{ color: theme.text, fontWeight: '700' }}>App Manager protection: </Text>
+          App Manager status can only be modified in the database, and App Manager accounts are hidden here.
         </Text>
-      </Card>
+      </View>
 
       {statusMsg && (
-        <Card
-          style={{
-            borderColor: statusMsg.tone === 'err' ? theme.accentRed : theme.tint,
-            backgroundColor: statusMsg.tone === 'err' ? theme.redSoft : theme.greenSoft,
-          }}>
-          <View style={styles.statusRow}>
-            <Ionicons
-              name={
-                statusMsg.tone === 'err' ? 'alert-circle-outline' : 'checkmark-circle-outline'
-              }
-              size={18}
-              color={statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen}
-            />
-            <Text
-              style={{
-                flex: 1,
-                color: statusMsg.tone === 'err' ? theme.accentRed : theme.accentGreen,
-                fontWeight: '700',
-                fontSize: 13.5,
-                lineHeight: 19,
-              }}>
-              {statusMsg.text}
-            </Text>
-          </View>
-        </Card>
+        <AdminBanner
+          tone={statusMsg.tone}
+          text={statusMsg.text}
+          onDismiss={() => setStatusMsg(null)}
+        />
       )}
+
+      <AdminStatStrip
+        items={[
+          { label: 'Accounts', value: roleCounts.total, tone: 'neutral' },
+          { label: 'Admins', value: roleCounts.admins, tone: 'indigo' },
+          { label: 'Staff', value: roleCounts.staff, tone: 'info' },
+          { label: 'Learners', value: roleCounts.learners, tone: 'success' },
+        ]}
+      />
 
       <Card style={styles.listCard}>
         <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.flexOne}>
             <Text style={[styles.heading, { color: theme.text }]}>
-              Accounts ({accounts.length})
+              Accounts ({roleCounts.total})
             </Text>
             <Text style={[styles.sub, { color: theme.textSecondary }]}>
-              Tap any user to customize Admin Studio permissions
+              Select any user to customize Admin Studio tool access
             </Text>
           </View>
           <ChunkyButton
@@ -219,43 +244,25 @@ export function AdminAccountManager() {
           />
         </View>
 
-        <View style={[styles.searchBox, { backgroundColor: theme.muted, borderColor: theme.border }]}>
-          <Ionicons name="search" size={18} color={theme.textSecondary} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            autoCapitalize="none"
-            placeholder="Search by name or email…"
-            placeholderTextColor={theme.textSecondary}
-            style={[styles.searchInput, { color: theme.text }]}
-          />
-          {search.length > 0 && (
-            <Pressable
-              onPress={() => setSearch('')}
-              hitSlop={8}
-              style={styles.clearBtn}
-              accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
-            </Pressable>
-          )}
-        </View>
-
-        <View style={styles.chipRow}>
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'staff', label: 'Admins & Staff' },
-              { id: 'learners', label: 'Learners' },
-            ] as const
-          ).map((f) => (
-            <Chip
-              key={f.id}
-              label={f.label}
-              active={roleFilter === f.id}
-              color={Palette.primary}
-              onPress={() => setRoleFilter(f.id)}
+        <View style={isWideGrid ? styles.toolbarRowWide : styles.stackGap}>
+          <View style={isWideGrid ? styles.flexOne : undefined}>
+            <AdminSearchBar
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search by display name or email…"
+              resultCountLabel={`${filtered.length}/${roleCounts.total}`}
             />
-          ))}
+          </View>
+          <AdminSegmentedFilter
+            value={roleFilter}
+            onChange={setRoleFilter}
+            style={isWideGrid ? { minWidth: 300 } : undefined}
+            options={[
+              { id: 'all', label: 'All', count: roleCounts.total },
+              { id: 'staff', label: 'Staff', count: roleCounts.staffTotal },
+              { id: 'learners', label: 'Learners', count: roleCounts.learners },
+            ]}
+          />
         </View>
 
         {loading ? (
@@ -272,12 +279,21 @@ export function AdminAccountManager() {
             const enabledCount = countEnabledPermissions(perms);
             const roleLabel = getRoleLabel(acc);
             const isExpanded = expandedId === acc.id;
+            const hasChanges =
+              isExpanded && (draftIsAdmin !== acc.is_admin || !samePermissions(draftPerms, perms));
             const permSummary =
               enabledCount === PERMISSION_META.length
                 ? 'All permissions'
                 : enabledCount > 0
                   ? `${enabledCount} of ${PERMISSION_META.length} permissions`
                   : 'Learner access';
+
+            const avatarPalette =
+              roleLabel === 'Admin'
+                ? { bg: theme.purpleSoft, fg: theme.accentPurple }
+                : roleLabel === 'Staff'
+                  ? { bg: theme.blueSoft, fg: theme.accentBlue }
+                  : { bg: theme.muted, fg: theme.textSecondary };
 
             return (
               <View
@@ -286,13 +302,13 @@ export function AdminAccountManager() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => openEditor(acc)}
-                  style={styles.accountRow}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
+                  style={({ pressed }) => [styles.accountRow, { opacity: pressed ? 0.8 : 1 }]}>
+                  <View style={[styles.avatar, { backgroundColor: avatarPalette.bg }]}>
+                    <Text style={[styles.avatarText, { color: avatarPalette.fg }]}>
                       {(acc.display_name || acc.email || 'U')[0].toUpperCase()}
                     </Text>
                   </View>
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={styles.flexOne}>
                     <View style={styles.titleRow}>
                       <Text style={[styles.accName, { color: theme.text }]} numberOfLines={1}>
                         {acc.display_name || 'Learner'}
@@ -329,36 +345,47 @@ export function AdminAccountManager() {
                 </Pressable>
 
                 {isExpanded && (
-                  <View
-                    style={[
-                      styles.editorPanel,
-                      { borderColor: theme.tint, backgroundColor: theme.muted },
-                    ]}>
-                    <Text style={[styles.editorLabel, { color: theme.textSecondary }]}>
-                      Quick role preset
-                    </Text>
-                    <View style={styles.chipRow}>
-                      {ROLE_PRESETS.map((preset) => {
-                        const activePreset =
-                          draftIsAdmin === preset.is_admin &&
-                          samePermissions(draftPerms, preset.permissions);
-                        return (
-                          <Chip
-                            key={preset.id}
-                            label={preset.label}
-                            active={activePreset}
-                            color={Palette.primary}
-                            onPress={() => {
-                              setDraftIsAdmin(preset.is_admin);
-                              setDraftPerms({ ...preset.permissions });
-                            }}
-                          />
-                        );
-                      })}
+                  <AdminEditorSheet
+                    title={acc.display_name || acc.email || 'Account permissions'}
+                    subtitle={acc.email}
+                    badge={
+                      hasChanges
+                        ? { label: 'Unsaved changes', tone: 'warning' }
+                        : { label: roleLabel, tone: roleLabel === 'Admin' ? 'indigo' : 'info' }
+                    }
+                    onClose={() => setExpandedId(null)}>
+                    <View style={styles.presetGroup}>
+                      <Text style={[styles.editorLabel, { color: theme.textSecondary }]}>
+                        Quick role preset
+                      </Text>
+                      <View style={styles.chipRow}>
+                        {ROLE_PRESETS.map((preset) => {
+                          const activePreset =
+                            draftIsAdmin === preset.is_admin &&
+                            samePermissions(draftPerms, preset.permissions);
+                          return (
+                            <Chip
+                              key={preset.id}
+                              label={preset.label}
+                              active={activePreset}
+                              color={Palette.primary}
+                              onPress={() => {
+                                setDraftIsAdmin(preset.is_admin);
+                                setDraftPerms({ ...preset.permissions });
+                              }}
+                            />
+                          );
+                        })}
+                      </View>
                     </View>
 
-                    <View style={[styles.permRow, { borderTopColor: theme.border }]}>
-                      <View style={{ flex: 1 }}>
+                    <View
+                      style={[
+                        styles.permCell,
+                        styles.adminStatusCard,
+                        { backgroundColor: theme.card, borderColor: theme.border },
+                      ]}>
+                      <View style={styles.flexOne}>
                         <Text style={[styles.permTitle, { color: theme.text }]}>Admin status</Text>
                         <Text style={[styles.permDesc, { color: theme.textSecondary }]}>
                           Shows Admin badge on profile and grants default admin role
@@ -371,46 +398,44 @@ export function AdminAccountManager() {
                       />
                     </View>
 
-                    <Text style={[styles.editorLabel, { color: theme.textSecondary }]}>
-                      Custom Admin Studio permissions
-                    </Text>
-                    {PERMISSION_META.map((p) => (
-                      <View
-                        key={p.key}
-                        style={[styles.permRow, { borderTopColor: theme.border }]}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.permTitle, { color: theme.text }]}>{p.label}</Text>
-                          <Text style={[styles.permDesc, { color: theme.textSecondary }]}>
-                            {p.description}
-                          </Text>
-                        </View>
-                        <Switch
-                          value={draftPerms[p.key]}
-                          onValueChange={(next) => togglePerm(p.key, next)}
-                          trackColor={{ false: theme.border, true: Palette.primary }}
-                        />
+                    <View style={styles.presetGroup}>
+                      <Text style={[styles.editorLabel, { color: theme.textSecondary }]}>
+                        Custom Admin Studio permissions
+                      </Text>
+                      <View style={isWideGrid ? styles.permGridWide : styles.stackGapSm}>
+                        {PERMISSION_META.map((p) => (
+                          <View
+                            key={p.key}
+                            style={[
+                              styles.permCell,
+                              isWideGrid && styles.permCellWide,
+                              { backgroundColor: theme.card, borderColor: theme.border },
+                            ]}>
+                            <View style={styles.flexOne}>
+                              <Text style={[styles.permTitle, { color: theme.text }]}>
+                                {p.label}
+                              </Text>
+                              <Text style={[styles.permDesc, { color: theme.textSecondary }]}>
+                                {p.description}
+                              </Text>
+                            </View>
+                            <Switch
+                              value={draftPerms[p.key]}
+                              onValueChange={(next) => togglePerm(p.key, next)}
+                              trackColor={{ false: theme.border, true: Palette.primary }}
+                            />
+                          </View>
+                        ))}
                       </View>
-                    ))}
-
-                    <View style={styles.editorActions}>
-                      <ChunkyButton
-                        title="Cancel"
-                        variant="outline"
-                        compact
-                        disabled={busyId === acc.id}
-                        onPress={() => setExpandedId(null)}
-                        style={{ flex: 1 }}
-                      />
-                      <ChunkyButton
-                        title={busyId === acc.id ? 'Saving…' : 'Save permissions'}
-                        variant="green"
-                        compact
-                        disabled={busyId === acc.id}
-                        onPress={() => handleSave(acc)}
-                        style={{ flex: 1.4 }}
-                      />
                     </View>
-                  </View>
+
+                    <AdminActionFooter
+                      onCancel={() => setExpandedId(null)}
+                      saveLabel={busyId === acc.id ? 'Saving…' : 'Save permissions'}
+                      onSave={() => handleSave(acc)}
+                      disabled={busyId === acc.id}
+                    />
+                  </AdminEditorSheet>
                 )}
               </View>
             );
@@ -423,31 +448,34 @@ export function AdminAccountManager() {
 
 const styles = StyleSheet.create({
   root: { gap: Spacing.md },
-  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
-  infoCard: { gap: Spacing.xs },
-  infoHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs + 2 },
-  infoTitle: { fontSize: 15, fontWeight: '700' },
-  infoBody: { fontSize: 13, lineHeight: 19 },
-  listCard: { gap: Spacing.sm + 2 },
+  flexOne: { flex: 1 },
+  stackGap: { gap: Spacing.md },
+  stackGapSm: { gap: Spacing.sm },
+  noteBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 3,
+  },
+  noteIcon: { flexShrink: 0 },
+  noteText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
+  listCard: { gap: Spacing.md },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  heading: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
-  sub: { fontSize: 12, marginTop: 2 },
-  searchBox: {
+  toolbarRowWide: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    minHeight: 46,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
   },
-  searchInput: { flex: 1, fontSize: 14, fontWeight: '600' },
-  clearBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  heading: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.2 },
+  sub: { fontSize: 12, marginTop: 2 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs + 2 },
   loaderWrap: { paddingVertical: Spacing.xl, alignItems: 'center' },
   emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: Spacing.lg },
@@ -461,16 +489,15 @@ const styles = StyleSheet.create({
   avatar: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: Palette.primary,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  avatarText: { fontSize: 15, fontWeight: '800' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  accName: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  accEmail: { fontSize: 12, fontWeight: '600' },
-  accMeta: { fontSize: 11 },
+  accName: { fontSize: 14.5, fontWeight: '700', flexShrink: 1 },
+  accEmail: { fontSize: 12, fontWeight: '600', marginTop: 1 },
+  accMeta: { fontSize: 11.5, marginTop: 1, fontVariant: ['tabular-nums'] },
   expandBtn: {
     width: 36,
     height: 36,
@@ -478,24 +505,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editorPanel: {
-    borderWidth: 1,
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
+  presetGroup: { gap: Spacing.xs + 2 },
+  editorLabel: { fontSize: 12, fontWeight: '700' },
+  adminStatusCard: {
+    borderRadius: Radius.md,
+  },
+  permGridWide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.sm,
   },
-  editorLabel: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-  permRow: {
+  permCell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    minHeight: 56,
   },
-  permTitle: { fontSize: 14, fontWeight: '700' },
+  permCellWide: {
+    flexBasis: '48.8%',
+    flexGrow: 1,
+  },
+  permTitle: { fontSize: 13.5, fontWeight: '700' },
   permDesc: { fontSize: 12, lineHeight: 17, marginTop: 1 },
-  editorActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   lockCard: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xl },
   lockIconWrap: {
     width: 52,
