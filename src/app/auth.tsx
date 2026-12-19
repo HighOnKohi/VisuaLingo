@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AdminBanner } from '@/components/AdminPrimitives';
 import { BrandLogo, Card, Centered, ChunkyButton } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
@@ -15,6 +17,7 @@ export default function AuthScreen() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,7 +74,10 @@ export default function AuthScreen() {
       } else {
         const res = await signUp(email, password, displayName || email.split('@')[0]);
         if (res.needsConfirm) {
-          setNotice('Check your inbox to confirm your email, then sign in.');
+          setNotice(
+            `Account created! Please check ${email.trim()} (and your spam folder) for your VisuaLingo verification email before signing in.`,
+          );
+          setShowPassword(false);
           setMode('signin');
         } else {
           exitAuth();
@@ -136,19 +142,47 @@ export default function AuthScreen() {
             {mode !== 'forgot' && (
               <View style={styles.field}>
                 <Text style={[styles.label, { color: theme.textSecondary }]}>Password</Text>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  placeholder="At least 6 characters"
-                  placeholderTextColor={theme.textSecondary}
-                  style={[styles.input, { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted }]}
-                />
+                <View
+                  style={[
+                    styles.passwordWrap,
+                    { borderColor: theme.border, backgroundColor: theme.muted },
+                  ]}>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    placeholder="At least 6 characters"
+                    placeholderTextColor={theme.textSecondary}
+                    style={[styles.passwordInput, { color: theme.text }]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    hitSlop={8}
+                    onPress={() => setShowPassword((v) => !v)}
+                    style={styles.eyeBtn}>
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={20}
+                      color={theme.textSecondary}
+                    />
+                  </Pressable>
+                </View>
               </View>
             )}
 
-            {error && <Text style={[styles.error, { color: theme.accentRed }]}>{error}</Text>}
-            {notice && <Text style={[styles.notice, { color: theme.accentGreen }]}>{notice}</Text>}
+            {mode === 'signup' && (
+              <AdminBanner
+                tone="info"
+                text="After signing up, check your email inbox (and spam folder) for a VisuaLingo verification link to activate your account."
+              />
+            )}
+
+            {error && <AdminBanner tone="err" text={error} onDismiss={() => setError(null)} />}
+            {notice && <AdminBanner tone="ok" text={notice} onDismiss={() => setNotice(null)} />}
 
             <ChunkyButton
               title={
@@ -169,6 +203,7 @@ export default function AuthScreen() {
               <Pressable
                 onPress={() => {
                   setMode('forgot');
+                  setShowPassword(false);
                   setError(null);
                   setNotice(null);
                 }}
@@ -182,6 +217,7 @@ export default function AuthScreen() {
             <Pressable
               onPress={() => {
                 setMode(mode === 'signin' ? 'signup' : 'signin');
+                setShowPassword(false);
                 setError(null);
                 setNotice(null);
               }}
@@ -217,8 +253,29 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-  error: { fontSize: 13, fontWeight: '700' },
-  notice: { fontSize: 13, fontWeight: '700' },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    minHeight: 48,
+    paddingLeft: Spacing.md + 2,
+    paddingRight: 4,
+  },
+  passwordInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   switchBtn: { alignItems: 'center', minHeight: 44, justifyContent: 'center' },
   switchText: { fontSize: 14, fontWeight: '700' },
 });

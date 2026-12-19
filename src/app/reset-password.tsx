@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -58,6 +59,8 @@ export default function ResetPasswordScreen() {
   const [stageError, setStageError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -212,32 +215,68 @@ export default function ResetPasswordScreen() {
 
                 <View style={styles.field}>
                   <Text style={[styles.label, { color: theme.textSecondary }]}>New Password</Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    placeholder="At least 6 characters"
-                    placeholderTextColor={theme.textSecondary}
+                  <View
                     style={[
-                      styles.input,
-                      { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted },
-                    ]}
-                  />
+                      styles.passwordWrap,
+                      { borderColor: theme.border, backgroundColor: theme.muted },
+                    ]}>
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      placeholder="At least 6 characters"
+                      placeholderTextColor={theme.textSecondary}
+                      style={[styles.passwordInput, { color: theme.text }]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      hitSlop={8}
+                      onPress={() => setShowPassword((v) => !v)}
+                      style={styles.eyeBtn}>
+                      <Ionicons
+                        name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                        size={20}
+                        color={theme.textSecondary}
+                      />
+                    </Pressable>
+                  </View>
                 </View>
 
                 <View style={styles.field}>
                   <Text style={[styles.label, { color: theme.textSecondary }]}>Confirm Password</Text>
-                  <TextInput
-                    value={confirmPassword}
-                    onChangeText={setConfirmPassword}
-                    secureTextEntry
-                    placeholder="Re-enter your new password"
-                    placeholderTextColor={theme.textSecondary}
+                  <View
                     style={[
-                      styles.input,
-                      { color: theme.text, borderColor: theme.border, backgroundColor: theme.muted },
-                    ]}
-                  />
+                      styles.passwordWrap,
+                      { borderColor: theme.border, backgroundColor: theme.muted },
+                    ]}>
+                    <TextInput
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      secureTextEntry={!showConfirm}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      placeholder="Re-enter your new password"
+                      placeholderTextColor={theme.textSecondary}
+                      style={[styles.passwordInput, { color: theme.text }]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showConfirm ? 'Hide password' : 'Show password'}
+                      hitSlop={8}
+                      onPress={() => setShowConfirm((v) => !v)}
+                      style={styles.eyeBtn}>
+                      <Ionicons
+                        name={showConfirm ? 'eye-off-outline' : 'eye-outline'}
+                        size={20}
+                        color={theme.textSecondary}
+                      />
+                    </Pressable>
+                  </View>
                 </View>
 
                 {formError && <Text style={[styles.error, { color: theme.accentRed }]}>{formError}</Text>}
@@ -299,14 +338,28 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   field: { gap: 6 },
   label: { fontSize: 13, fontWeight: '700' },
-  input: {
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
     borderRadius: Radius.md,
     minHeight: 48,
-    paddingHorizontal: Spacing.md + 2,
+    paddingLeft: Spacing.md + 2,
+    paddingRight: 4,
+  },
+  passwordInput: {
+    flex: 1,
+    minWidth: 0,
     paddingVertical: 12,
     fontSize: 15,
     fontWeight: '600',
+  },
+  eyeBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   error: { fontSize: 13, fontWeight: '700' },
 });

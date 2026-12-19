@@ -122,15 +122,26 @@ export default function SettingsScreen() {
                   <StatusBadge label="Learner" tone="neutral" />
                 )}
               </View>
-              {hasAdminAccess && (
+              <View style={styles.accountActions}>
                 <ChunkyButton
-                  title="Open Admin Studio"
-                  variant="green"
-                  icon="construct-outline"
+                  title="Manage account"
+                  variant={hasAdminAccess ? 'outline' : 'green'}
+                  compact
+                  icon="person-circle-outline"
                   fullWidth
-                  onPress={() => router.push('/admin')}
+                  onPress={() => router.push('/account')}
                 />
-              )}
+                {hasAdminAccess && (
+                  <ChunkyButton
+                    title="Open Admin Studio"
+                    variant="green"
+                    compact
+                    icon="construct-outline"
+                    fullWidth
+                    onPress={() => router.push('/admin')}
+                  />
+                )}
+              </View>
             </Card>
           ) : (
             <Card style={styles.card}>
@@ -277,6 +288,7 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 44 },
   userRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  accountActions: { gap: Spacing.sm },
   avatar: {
     width: 44,
     height: 44,

@@ -53,6 +53,7 @@ function RootNavigator() {
         <Stack.Screen name="quiz/[id]" options={{ title: 'Assessment', headerBackTitle: 'Back' }} />
         <Stack.Screen name="resource/[id]" options={{ title: 'Resource', headerBackTitle: 'Resources' }} />
         <Stack.Screen name="auth" options={{ title: 'Account', presentation: 'modal' }} />
+        <Stack.Screen name="account" options={{ title: 'Account Settings', headerBackTitle: 'Profile' }} />
         <Stack.Screen name="auth-callback" options={{ title: 'Verification', headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ title: 'Reset Password' }} />
       </Stack>

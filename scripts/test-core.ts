@@ -40,7 +40,17 @@ import type { Landmark, MlpModel } from '../src/recognition/recognizer.ts';
 import type { GruModel, HandObservation, SeqModel } from '../src/recognition/sequence.ts';
 
 const { effectiveStreak, nextStreak } = await import('../src/lib/dates.ts');
-const { detectResourceType, isSafeHttpUrl, resolveEmbed } = await import('../src/lib/embeds.ts');
+const {
+  buildNativeEmbedDocument,
+  buildNativeVimeoEmbedUrl,
+  buildNativeYouTubeEmbedUrl,
+  detectResourceType,
+  extractYouTubeId,
+  isSafeHttpUrl,
+  NATIVE_EMBED_BASE_URL,
+  resolveEmbed,
+  shouldAllowInEmbedWebView,
+} = await import('../src/lib/embeds.ts');
 const { setActiveBuiltInSignSettings } = await import(
   '../src/recognition/built-in-signs.ts'
 );
@@ -84,6 +94,15 @@ const {
   computeMotionTrail,
   taperedCapsuleSvgPath,
 } = await import('../src/components/hand-overlay-geometry.ts');
+const {
+  evaluatePasswordStrength,
+  formatAccountDate,
+  isInvalidCredentialsError,
+  isReauthRequiredError,
+  validateDisplayName,
+  validateEmailChange,
+  validatePasswordChange,
+} = await import('../src/lib/account.ts');
 
 // 1. Streak logic
 assert.equal(nextStreak(0, null, '2026-12-03'), 1);
@@ -100,8 +119,64 @@ assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
 const yt = resolveEmbed('https://youtu.be/dQw4w9WgXcQ');
 assert.equal(yt.kind, 'youtube');
 assert.equal(yt.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1');
+assert.equal(yt.videoId, 'dQw4w9WgXcQ');
 assert.equal(detectResourceType('https://example.com/chart.png').type, 'image');
 assert.equal(detectResourceType('https://example.com/guide.pdf').type, 'pdf');
+assert.equal(detectResourceType('https://example.com/clip.m3u8').type, 'video');
+assert.equal(extractYouTubeId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractYouTubeId('https://music.youtube.com/watch/?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+assert.equal(extractYouTubeId('https://www.youtube.com/watch?v=bad'), null);
+assert.equal(
+  resolveEmbed('https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv').embedUrl,
+  'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/preview',
+);
+assert.equal(
+  resolveEmbed('https://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQrStUv').embedUrl,
+  'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/preview',
+);
+assert.ok(
+  buildNativeYouTubeEmbedUrl('dQw4w9WgXcQ').startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?'),
+);
+assert.ok(
+  buildNativeYouTubeEmbedUrl('dQw4w9WgXcQ', { standardDomain: true }).startsWith('https://www.youtube.com/embed/dQw4w9WgXcQ?'),
+);
+assert.equal(buildNativeVimeoEmbedUrl('123456789'), 'https://player.vimeo.com/video/123456789?playsinline=1&dnt=1');
+
+const ytDoc = buildNativeEmbedDocument(yt, { title: 'Sign "A" <Demo>' });
+assert.ok(ytDoc !== null);
+assert.equal(ytDoc.baseUrl, NATIVE_EMBED_BASE_URL);
+assert.ok(ytDoc.html.includes('strict-origin-when-cross-origin'));
+assert.ok(ytDoc.html.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ'));
+assert.ok(ytDoc.html.includes('Sign &quot;A&quot; &lt;Demo&gt;'));
+assert.ok(ytDoc.html.includes('youtube-error'));
+
+const ytStdDoc = buildNativeEmbedDocument(yt, { title: 'Fallback', standardYouTubeDomain: true });
+assert.ok(ytStdDoc && ytStdDoc.html.includes('https://www.youtube.com/embed/dQw4w9WgXcQ'));
+
+const vimeoParsed = resolveEmbed('https://vimeo.com/channels/staffpicks/123456789');
+assert.equal(vimeoParsed.kind, 'vimeo');
+assert.equal(vimeoParsed.videoId, '123456789');
+const vimeoDoc = buildNativeEmbedDocument(vimeoParsed, { title: 'Vimeo Demo' });
+assert.ok(vimeoDoc && vimeoDoc.baseUrl === NATIVE_EMBED_BASE_URL && vimeoDoc.html.includes('player.vimeo.com/video/123456789'));
+
+const videoDoc = buildNativeEmbedDocument(resolveEmbed('https://cdn.example.com/lesson.mp4?a=1&b=2'));
+assert.ok(videoDoc && videoDoc.baseUrl === NATIVE_EMBED_BASE_URL);
+assert.ok(videoDoc.html.includes('preload="metadata"') && videoDoc.html.includes('a=1&amp;b=2'));
+assert.ok(videoDoc.html.includes('video-error'));
+
+assert.equal(buildNativeEmbedDocument(resolveEmbed('https://example.com/pic.png')), null);
+assert.equal(buildNativeEmbedDocument(resolveEmbed('https://example.com/article')), null);
+
+assert.equal(shouldAllowInEmbedWebView('youtube', 'about:blank'), true);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://com.visualingo.app/'), true);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), true);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://accounts.google.com/'), true);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'), false);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://youtu.be/dQw4w9WgXcQ'), false);
+assert.equal(shouldAllowInEmbedWebView('youtube', 'https://www.youtube.com/'), false);
+assert.equal(shouldAllowInEmbedWebView('vimeo', 'https://player.vimeo.com/video/123456789'), true);
+assert.equal(shouldAllowInEmbedWebView('vimeo', 'https://vimeo.com/123456789'), false);
+assert.equal(shouldAllowInEmbedWebView('iframe', 'https://drive.google.com/file/d/abc/preview'), true);
 
 // 3. landmarksV1 invariance & MLP forward pass
 const rightHand: Landmark[] = Array.from({ length: 21 }, (_, i) => ({
@@ -1053,6 +1128,76 @@ print(json.dumps({'feats': feats.tolist(), 'probs': probs.tolist(), 'seq': seq_v
       assert.ok(Number.isFinite(trail.endAngleA), `invalid endAngleA for ${label}`);
     }
   }
+}
+
+// 13. Personal account validation & formatting helpers
+{
+  assert.deepEqual(validateDisplayName('  Alex Cruz  '), { ok: true, value: 'Alex Cruz' });
+  assert.equal(validateDisplayName('   ').ok, false);
+  assert.equal(validateDisplayName('A'.repeat(61)).ok, false);
+
+  assert.deepEqual(validateEmailChange('user@example.com', '  NEW@Example.com '), {
+    ok: true,
+    value: 'new@example.com',
+  });
+  assert.equal(validateEmailChange('user@example.com', 'USER@example.com').ok, false);
+  assert.equal(validateEmailChange('user@example.com', 'not-an-email').ok, false);
+
+  assert.equal(
+    validatePasswordChange({
+      currentPassword: '',
+      newPassword: 'Password1!',
+      confirmPassword: 'Password1!',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePasswordChange({
+      currentPassword: 'oldPassword',
+      newPassword: '123',
+      confirmPassword: '123',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePasswordChange({
+      currentPassword: 'samePassword',
+      newPassword: 'samePassword',
+      confirmPassword: 'samePassword',
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePasswordChange({
+      currentPassword: 'oldPassword',
+      newPassword: 'NewPassword1!',
+      confirmPassword: 'MismatchPassword1!',
+    }).ok,
+    false,
+  );
+  assert.deepEqual(
+    validatePasswordChange({
+      currentPassword: 'oldPassword',
+      newPassword: 'NewPassword1!',
+      confirmPassword: 'NewPassword1!',
+    }),
+    { ok: true },
+  );
+
+  assert.equal(evaluatePasswordStrength('abc').score, 0);
+  assert.equal(evaluatePasswordStrength('abcdef').score, 1);
+  assert.ok(evaluatePasswordStrength('Str0ng!Passphrase').score >= 4);
+
+  assert.equal(formatAccountDate('2026-04-09T12:00:00Z'), 'Apr 9, 2026');
+  assert.equal(formatAccountDate('invalid'), '—');
+  assert.equal(formatAccountDate(null), '—');
+
+  assert.equal(isReauthRequiredError(new Error('Password update requires reauthentication')), true);
+  assert.equal(isReauthRequiredError(new Error('Invalid nonce')), true);
+  assert.equal(isReauthRequiredError(new Error('Network timeout')), false);
+
+  assert.equal(isInvalidCredentialsError(new Error('Invalid login credentials')), true);
+  assert.equal(isInvalidCredentialsError(new Error('Email rate limit exceeded')), false);
 }
 
 console.log('All core TypeScript tests passed!');

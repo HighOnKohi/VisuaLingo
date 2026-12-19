@@ -743,3 +743,24 @@ export async function updateAccountPermissions(
   }
   return rows[0];
 }
+
+// ---------------------------------------------------------------------------
+// Self-service personal account management
+// ---------------------------------------------------------------------------
+const PERSONAL_ACCOUNT_MIGRATION =
+  'supabase/migrations/20261219000000_personal_account_management.sql';
+
+export async function resetOwnProgress(): Promise<Profile> {
+  const { data, error } = await requireSupabase().rpc('reset_own_progress');
+  if (error) {
+    throw migrationHintError(error, 'progress reset', PERSONAL_ACCOUNT_MIGRATION);
+  }
+  return data as Profile;
+}
+
+export async function deleteOwnAccount(): Promise<void> {
+  const { error } = await requireSupabase().rpc('delete_own_account');
+  if (error) {
+    throw migrationHintError(error, 'account deletion', PERSONAL_ACCOUNT_MIGRATION);
+  }
+}

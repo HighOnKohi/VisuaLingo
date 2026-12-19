@@ -1,7 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Platform } from 'react-native';
 
+import { isInvalidCredentialsError } from '@/lib/account';
 import {
+  deleteOwnAccount,
   fetchBuiltInSignSettings,
   fetchCustomSigns,
   fetchLessons,
@@ -10,6 +13,7 @@ import {
   fetchResourceCategories,
   fetchResources,
   recordQuiz,
+  resetOwnProgress,
   updateProfile,
 } from '@/lib/api';
 import {
@@ -67,6 +71,14 @@ interface AppContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, displayName: string) => Promise<{ needsConfirm: boolean }>;
   signOut: () => Promise<void>;
+  signOutScope: (scope: 'local' | 'others' | 'global') => Promise<void>;
+  updateAccountProfile: (patch: { display_name?: string }) => Promise<Profile>;
+  changePassword: (opts: { currentPassword: string; newPassword: string; nonce?: string }) => Promise<void>;
+  requestReauthentication: () => Promise<void>;
+  changeEmail: (opts: { newEmail: string; currentPassword: string }) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  resetAccountProgress: () => Promise<void>;
+  deleteAccount: (currentPassword: string) => Promise<void>;
   resetGuestProgress: () => Promise<void>;
 }
 
@@ -93,6 +105,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const language: SignLanguage = 'fsl';
   const userId = session?.user?.id ?? null;
+  const userEmail = session?.user?.email ?? null;
   const isAppManager = Boolean(profile?.is_app_manager);
   const permissions = useMemo(() => resolvePermissions(profile), [profile]);
   const hasAdminAccess = hasAnyAdminAccess(profile);
@@ -299,6 +312,126 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await supabase.auth.signOut();
   }, []);
 
+  const signOutScope = useCallback(async (scope: 'local' | 'others' | 'global') => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut({ scope });
+    if (error) throw error;
+  }, []);
+
+  const verifyCurrentPassword = useCallback(
+    async (currentPassword: string) => {
+      if (!supabase || !userEmail) {
+        throw new Error('You must be signed in to perform this action.');
+      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: userEmail,
+        password: currentPassword,
+      });
+      if (error) {
+        if (isInvalidCredentialsError(error)) {
+          throw new Error('Current password is incorrect.');
+        }
+        throw error;
+      }
+    },
+    [userEmail],
+  );
+
+  const updateAccountProfile = useCallback(
+    async (patch: { display_name?: string }) => {
+      if (!supabase || !userId) {
+        throw new Error('You must be signed in to update your profile.');
+      }
+      const updated = await updateProfile(userId, patch);
+      setProfile(updated);
+      if (patch.display_name !== undefined) {
+        await supabase.auth
+          .updateUser({ data: { display_name: patch.display_name } })
+          .catch(() => {});
+      }
+      return updated;
+    },
+    [userId],
+  );
+
+  const requestReauthentication = useCallback(async () => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.auth.reauthenticate();
+    if (error) throw error;
+  }, []);
+
+  const changePassword = useCallback(
+    async ({
+      currentPassword,
+      newPassword,
+      nonce,
+    }: {
+      currentPassword: string;
+      newPassword: string;
+      nonce?: string;
+    }) => {
+      if (!supabase) throw new Error('Supabase is not configured.');
+      await verifyCurrentPassword(currentPassword);
+      const { error } = await supabase.auth.updateUser(
+        nonce?.trim() ? { password: newPassword, nonce: nonce.trim() } : { password: newPassword },
+      );
+      if (error) throw error;
+    },
+    [verifyCurrentPassword],
+  );
+
+  const changeEmail = useCallback(
+    async ({ newEmail, currentPassword }: { newEmail: string; currentPassword: string }) => {
+      if (!supabase) throw new Error('Supabase is not configured.');
+      await verifyCurrentPassword(currentPassword);
+      const emailRedirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? `${window.location.origin}/auth-callback`
+          : 'visualingo://auth-callback';
+      const { error } = await supabase.auth.updateUser(
+        { email: newEmail.trim().toLowerCase() },
+        { emailRedirectTo },
+      );
+      if (error) throw error;
+    },
+    [verifyCurrentPassword],
+  );
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const redirectTo =
+      Platform.OS === 'web' && typeof window !== 'undefined'
+        ? `${window.location.origin}/reset-password`
+        : 'visualingo://reset-password';
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    if (error) throw error;
+  }, []);
+
+  const resetAccountProgress = useCallback(async () => {
+    if (!supabase || !userId) {
+      throw new Error('You must be signed in to reset your cloud progress.');
+    }
+    const updated = await resetOwnProgress();
+    setProfile(updated);
+    const snap = await fetchProgress(userId, updated.daily_goal_xp ?? settings.daily_goal_xp);
+    setProgress(snap);
+  }, [settings.daily_goal_xp, userId]);
+
+  const deleteAccount = useCallback(
+    async (currentPassword: string) => {
+      if (!supabase || !userId) {
+        throw new Error('You must be signed in to delete your account.');
+      }
+      await verifyCurrentPassword(currentPassword);
+      await deleteOwnAccount();
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      setSession(null);
+      setProfile(null);
+      await loadData(language, null, settings.daily_goal_xp, resolvePermissions(null));
+    },
+    [language, loadData, settings.daily_goal_xp, userId, verifyCurrentPassword],
+  );
+
   const resetGuestProgress = useCallback(async () => {
     await resetLocalProgress();
     await loadData(language, null, settings.daily_goal_xp, resolvePermissions(null));
@@ -331,6 +464,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutScope,
+      updateAccountProfile,
+      changePassword,
+      requestReauthentication,
+      changeEmail,
+      sendPasswordReset,
+      resetAccountProgress,
+      deleteAccount,
       resetGuestProgress,
     }),
     [
@@ -358,6 +499,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutScope,
+      updateAccountProfile,
+      changePassword,
+      requestReauthentication,
+      changeEmail,
+      sendPasswordReset,
+      resetAccountProgress,
+      deleteAccount,
       resetGuestProgress,
     ],
   );

@@ -1687,14 +1687,16 @@ export default function AdminScreen() {
                     )}
 
                     {isSafeHttpUrl(url.trim()) && (
-                      <View style={{ gap: Spacing.sm, alignItems: 'flex-start' }}>
-                        <ChunkyButton
-                          title={showPreview ? 'Hide preview' : 'Preview embed'}
-                          variant="outline"
-                          compact
-                          icon={showPreview ? 'eye-off-outline' : 'eye-outline'}
-                          onPress={() => setShowPreview((p) => !p)}
-                        />
+                      <View style={{ gap: Spacing.sm, width: '100%' }}>
+                        <View style={{ alignSelf: 'flex-start' }}>
+                          <ChunkyButton
+                            title={showPreview ? 'Hide preview' : 'Preview embed'}
+                            variant="outline"
+                            compact
+                            icon={showPreview ? 'eye-off-outline' : 'eye-outline'}
+                            onPress={() => setShowPreview((p) => !p)}
+                          />
+                        </View>
                         {showPreview && (
                           <ResourceEmbed
                             url={url.trim()}

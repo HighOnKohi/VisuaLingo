@@ -137,7 +137,11 @@ export default function AuthCallbackScreen() {
           }
           if (active) {
             setStatus('confirmed');
-            setMessage('Your email has been verified! You can now sign in to VisuaLingo.');
+            setMessage(
+              rawType === 'email_change'
+                ? 'Your email address has been updated! You can now sign in with your new email.'
+                : 'Your email has been verified! You can now sign in to VisuaLingo.',
+            );
           }
           return;
         }

@@ -1,13 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import React from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { hostnameOf, isSafeHttpUrl, resolveEmbed } from '@/lib/embeds';
+import {
+  buildNativeEmbedDocument,
+  hostnameOf,
+  isSafeHttpUrl,
+  NATIVE_EMBED_BASE_URL,
+  resolveEmbed,
+  shouldAllowInEmbedWebView,
+  type ParsedEmbed,
+} from '@/lib/embeds';
 import type { ResourceType } from '@/lib/types';
 
 export interface ResourceEmbedProps {
@@ -28,6 +36,196 @@ export function openExternalUrl(url: string) {
   } else {
     WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
   }
+}
+
+function NativeEmbedWebView({
+  parsed,
+  title,
+  height,
+  openUrl,
+}: {
+  parsed: ParsedEmbed;
+  title: string;
+  height: number;
+  openUrl: string;
+}) {
+  const theme = useTheme();
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [useStandardYouTube, setUseStandardYouTube] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const isVideoLike =
+    parsed.kind === 'youtube' || parsed.kind === 'vimeo' || parsed.kind === 'video';
+
+  // Keep `source` memoized independently of loading/error state so Android RNCWebViewManagerImpl
+  // does not re-call loadDataWithBaseURL() when spinner or overlay state changes.
+  const webViewSource = useMemo(() => {
+    void reloadTick;
+    const doc = buildNativeEmbedDocument(parsed, {
+      title,
+      standardYouTubeDomain: useStandardYouTube,
+    });
+    if (doc) {
+      return { html: doc.html, baseUrl: doc.baseUrl };
+    }
+    return {
+      uri: parsed.embedUrl,
+      headers: { Referer: NATIVE_EMBED_BASE_URL },
+    };
+  }, [parsed, reloadTick, title, useStandardYouTube]);
+
+  const handleRetry = () => {
+    setErrorMsg(null);
+    setLoading(true);
+    setReloadTick((t) => t + 1);
+  };
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    try {
+      const payload = JSON.parse(event.nativeEvent.data) as { type?: string; code?: number };
+      if (payload?.type === 'youtube-error') {
+        const code = Number(payload.code);
+        if ((code === 152 || code === 153) && !useStandardYouTube) {
+          setUseStandardYouTube(true);
+          setLoading(true);
+          setErrorMsg(null);
+          return;
+        }
+        setLoading(false);
+        if (code === 101 || code === 150) {
+          setErrorMsg('The video owner disabled in-app playback.');
+        } else {
+          setErrorMsg('Unable to play this video in-app.');
+        }
+        return;
+      }
+      if (payload?.type === 'video-error') {
+        setLoading(false);
+        setErrorMsg('Could not play this video file in-app.');
+      }
+    } catch {
+      // Ignore unrelated postMessage payloads from embedded sites
+    }
+  };
+
+  return (
+    <View
+      style={[
+        styles.nativeFrame,
+        { height, backgroundColor: isVideoLike ? '#000000' : theme.card },
+      ]}>
+      <WebView
+        key={`${reloadTick}-${useStandardYouTube ? 'std' : 'nc'}`}
+        source={webViewSource}
+        originWhitelist={['https://*', 'http://*']}
+        androidLayerType="hardware"
+        allowsInlineMediaPlayback
+        allowsFullscreenVideo
+        allowsProtectedMedia
+        javaScriptEnabled
+        domStorageEnabled
+        thirdPartyCookiesEnabled
+        mixedContentMode="compatibility"
+        mediaPlaybackRequiresUserAction={false}
+        setSupportMultipleWindows={false}
+        nestedScrollEnabled
+        style={[
+          styles.nativeWebView,
+          { backgroundColor: isVideoLike ? '#000000' : theme.card },
+        ]}
+        onShouldStartLoadWithRequest={(req) => {
+          if (!shouldAllowInEmbedWebView(parsed.kind, req.url)) {
+            openExternalUrl(req.url);
+            return false;
+          }
+          return true;
+        }}
+        onLoadEnd={() => setLoading(false)}
+        onError={() => {
+          setLoading(false);
+          setErrorMsg('Could not load this embedded media in-app.');
+        }}
+        onHttpError={(ev) => {
+          if (
+            ev.nativeEvent.statusCode >= 400 &&
+            ev.nativeEvent.url === parsed.embedUrl &&
+            parsed.kind !== 'iframe'
+          ) {
+            setLoading(false);
+            setErrorMsg('The media host returned an error.');
+          }
+        }}
+        onRenderProcessGone={() => {
+          setLoading(false);
+          setErrorMsg('The video player reloaded unexpectedly.');
+        }}
+        onMessage={handleMessage}
+      />
+
+      {loading && !errorMsg && (
+        <View style={styles.loadingOverlay} pointerEvents="none">
+          <ActivityIndicator color={isVideoLike ? '#FFFFFF' : theme.tint} />
+        </View>
+      )}
+
+      {errorMsg && (
+        <View
+          style={[
+            styles.errorOverlay,
+            { backgroundColor: isVideoLike ? 'rgba(14, 19, 24, 0.94)' : theme.card },
+          ]}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={24}
+            color={isVideoLike ? '#F87171' : Palette.red}
+          />
+          <Text
+            style={[
+              styles.errorTitle,
+              { color: isVideoLike ? '#F3F6F8' : theme.text },
+            ]}>
+            {errorMsg}
+          </Text>
+          <View style={styles.errorActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleRetry}
+              style={[
+                styles.errorBtn,
+                {
+                  borderColor: isVideoLike ? 'rgba(255,255,255,0.28)' : theme.border,
+                  backgroundColor: isVideoLike ? 'rgba(255,255,255,0.08)' : theme.muted,
+                },
+              ]}>
+              <Ionicons
+                name="refresh-outline"
+                size={15}
+                color={isVideoLike ? '#FFFFFF' : theme.text}
+              />
+              <Text
+                style={[
+                  styles.errorBtnText,
+                  { color: isVideoLike ? '#FFFFFF' : theme.text },
+                ]}>
+                Retry
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openExternalUrl(openUrl)}
+              style={[
+                styles.errorBtn,
+                { borderColor: Palette.primary, backgroundColor: Palette.primary },
+              ]}>
+              <Ionicons name="open-outline" size={15} color="#FFFFFF" />
+              <Text style={[styles.errorBtnText, { color: '#FFFFFF' }]}>Open externally</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+    </View>
+  );
 }
 
 export function ResourceEmbed({
@@ -91,34 +289,33 @@ export function ResourceEmbed({
             controls
             loop
             playsInline
+            preload="metadata"
             style={{ width: '100%', height: frameHeight, backgroundColor: '#000', display: 'block' }}
           />
         ) : (
           <iframe
             src={parsed.embedUrl}
             title={title}
-            style={{ width: '100%', height: frameHeight, border: 'none', display: 'block', backgroundColor: '#fff' }}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            style={{
+              width: '100%',
+              height: frameHeight,
+              border: 'none',
+              display: 'block',
+              backgroundColor: parsed.kind === 'youtube' || parsed.kind === 'vimeo' ? '#000' : '#fff',
+            }}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowFullScreen
           />
         )
       ) : (
-        <View style={{ height: frameHeight }}>
-          <WebView
-            source={
-              parsed.kind === 'video'
-                ? {
-                    html: `<!doctype html><html><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh"><video src="${parsed.embedUrl.replace(/"/g, '&quot;')}" controls loop playsinline style="max-width:100%;max-height:100%"></video></body></html>`,
-                  }
-                : { uri: parsed.embedUrl }
-            }
-            allowsInlineMediaPlayback
-            allowsFullscreenVideo
-            javaScriptEnabled
-            domStorageEnabled
-            style={{ flex: 1 }}
-          />
-        </View>
+        <NativeEmbedWebView
+          key={`${parsed.kind}|${parsed.embedUrl}`}
+          parsed={parsed}
+          title={title}
+          height={frameHeight}
+          openUrl={externalUrl ?? url}
+        />
       )}
 
       <View style={[styles.footer, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
@@ -137,9 +334,68 @@ export function ResourceEmbed({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+    alignSelf: 'stretch',
     borderRadius: Radius.lg,
     borderWidth: 2,
     overflow: 'hidden',
+  },
+  nativeFrame: {
+    width: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  nativeWebView: {
+    flex: 1,
+    opacity: 0.99,
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.18)',
+  },
+  errorOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+    gap: Spacing.sm + 2,
+  },
+  errorTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  errorActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  errorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  errorBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   footer: {
     flexDirection: 'row',
